@@ -1,4 +1,4 @@
-"""Content checks for the vibcreates.com landing page, deploy/landing/index.html.
+"""Content checks for the vibcreates.com/lab/ page (the data-projects hub), deploy/landing/lab/index.html.
 
 The page is static copy served straight from the repo, so nothing else keeps its claims honest.
 Each copy test pins a claim that the 2026-11-13 audit found false or stale, so that a later copy
@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-PAGE = Path(__file__).resolve().parents[1] / "deploy/landing/index.html"
+PAGE = Path(__file__).resolve().parents[1] / "deploy/landing/lab/index.html"
 
 # Every tile the page script overwrites from /live/orbital and /live/exo, which is also every
 # tile deploy/landing-snapshot.sh bakes.

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Bake the landing page's cached numbers from the live APIs.
 #
-# deploy/landing/index.html ships hardcoded copies of the numbers its own script fetches from
+# deploy/landing/lab/index.html ships hardcoded copies of the numbers its own script fetches from
 # /live/orbital and /live/exo: the four-tile strip under "Proof, not promises" and the two
 # rails under "The work". They are what the first paint, scrapers, and a no-JS reader see, and
 # what a tile falls back to when its platform is down, so they should equal the live values as
@@ -14,7 +14,7 @@
 #   deploy/landing-snapshot.sh                      # against https://$BASE_DOMAIN from deploy/.env,
 #                                                   # or https://vibcreates.com when that is unset
 #   deploy/landing-snapshot.sh https://other.host   # any origin serving /live/orbital + /live/exo
-#   git add deploy/landing/index.html && git commit -m "Landing: snapshot $(date -u +%F)"
+#   git add deploy/landing/lab/index.html && git commit -m "Landing: snapshot $(date -u +%F)"
 #
 # then pull on the box as usual (README, "Update after a git push"); landing/ is bind-mounted
 # into Caddy, so no image rebuild is involved. Idempotent: a second run against unchanged
@@ -24,7 +24,7 @@ set -euo pipefail
 cd "$(dirname "$0")"                  # deploy/
 set -a; [ -f .env ] && . ./.env; set +a
 
-HTML=landing/index.html
+HTML=landing/lab/index.html
 BASE_URL="${1:-${LANDING_BASE_URL:-https://${BASE_DOMAIN:-vibcreates.com}}}"
 BASE_URL="${BASE_URL%/}"
 
