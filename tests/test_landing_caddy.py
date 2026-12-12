@@ -163,31 +163,30 @@ def test_spa_hosts_answer_probes_and_robots_before_the_proxy(landing):
         for probe in ("/.env", "/.git/config", "/wp-login.php", "/x/.aws/credentials"):
             status, body, _ = _get(host + probe)
             assert (status, body) == (404, b""), (host, probe)
-        status, body, headers = _get(host + "/robots.txt")
-        assert status == 200
-        assert headers["Content-Type"].startswith("text/plain")
-        # the sitemap line names the host the crawler asked ({host} carries no port)
-        assert body.decode().splitlines() == [
-            "User-agent: *", "Allow: /", "", "Sitemap: https://127.0.0.1/sitemap.xml"
-        ]
+    status, body, headers = _get(orbital + "/robots.txt")
+    assert status == 200
+    assert headers["Content-Type"].startswith("text/plain")
+    # the sitemap line names the host the crawler asked ({host} carries no port)
+    assert body.decode().splitlines() == [
+        "User-agent: *", "Allow: /", "", "Sitemap: https://127.0.0.1/sitemap.xml"
+    ]
     # A deep link still reaches the SPA, and a dot inside a segment is not a probe.
     for path in ("/satellites/25544", "/operators/st.engineering"):
         status, body, _ = _get(orbital + path)
         assert (status, body) == (200, SHELL), path
 
 
-def test_orbital_sitemap_comes_from_the_app_and_exo_keeps_its_literal(landing):
-    """orbital's sitemap is built by the app from its route table (api/sitemap.py), so Caddy
-    passes it through; exo's app serves none yet, so Caddy still answers with its literal."""
+def test_sitemaps_come_from_the_apps(landing):
+    """Each app builds its sitemap from its route table, so Caddy passes it through: orbital's
+    stub upstream answers, and exo's, down in this fixture, comes back as the proxy's 502 rather
+    than anything Caddy wrote itself. exo's robots.txt is its app's too."""
     _, _, orbital, exo = landing
     for path in ("/sitemap.xml", "/sitemap-2.xml"):
         status, body, _ = _get(orbital + path)
-        assert (status, body) == (200, SHELL), path  # the stub upstream answered
-    status, body, headers = _get(exo + "/sitemap.xml")
-    assert status == 200
-    assert headers["Content-Type"] == "application/xml; charset=utf-8"
-    assert body.startswith(b'<?xml version="1.0" encoding="UTF-8"?><urlset')
-    assert b"<loc>https://exo.vibcreates.com/</loc>" in body
+        assert (status, body) == (200, SHELL), path
+    for path in ("/sitemap.xml", "/sitemap-2.xml", "/robots.txt"):
+        status, _, _ = _get(exo + path)
+        assert status == 502, path
 
 
 def test_only_a_real_bundle_is_cached_for_a_year(landing):
