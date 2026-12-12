@@ -42,6 +42,16 @@ def current_origin() -> str:
     return json.loads(ROUTES_FILE.read_text(encoding="utf-8"))["site"]["origin"].rstrip("/")
 
 
+def former_origins() -> list[str]:
+    """Origins the app has moved away from (``site.formerOrigins``), kept so a stray copy of one
+    is still caught after the next move takes it off the author's domain."""
+    return json.loads(ROUTES_FILE.read_text(encoding="utf-8"))["site"].get("formerOrigins", [])
+
+
+# the formerOrigins line, which names old hosts on purpose
+_FORMER = re.compile(r'\n\s*"formerOrigins": \[[^\]]*\],?')
+
+
 def normalise(origin: str) -> str:
     """``https://host`` with no path, query, fragment or trailing slash, or ValueError."""
     parts = urlsplit(origin.strip())
@@ -68,13 +78,16 @@ def stray_urls(origin: str) -> list[tuple[str, str]]:
     does not start with ``origin``: a copy of an old origin, an http:// copy of this one, or a
     subdomain of the author's domain that is not the origin. Third-party URLs are not ours and
     are left alone."""
-    origin_host = urlsplit(origin).hostname
+    hosts = {urlsplit(origin).hostname, AUTHOR_DOMAIN}
+    hosts |= {urlsplit(o).hostname for o in former_origins()}
     out: list[tuple[str, str]] = []
     for path in _scanned_files():
         text = path.read_text(encoding="utf-8", errors="replace")
+        if path == ROUTES_FILE:
+            text = _FORMER.sub("", text)
         for url in _URL.findall(text):
             host = (urlsplit(url).hostname or "").lower()
-            ours = host in (origin_host, AUTHOR_DOMAIN) or host.endswith("." + AUTHOR_DOMAIN)
+            ours = host in hosts or host.endswith("." + AUTHOR_DOMAIN)
             if not ours:
                 continue
             if url in AUTHOR_URLS:
@@ -86,14 +99,23 @@ def stray_urls(origin: str) -> list[tuple[str, str]]:
 
 
 def rewrite(old: str, new: str) -> dict[str, int]:
-    """Replace every copy of ``old`` with ``new`` in the origin files: {file: replacements}."""
+    """Replace every copy of ``old`` with ``new`` in the origin files, and record ``old`` under
+    ``site.formerOrigins`` in the table: {file: replacements}."""
+    former = [o for o in dict.fromkeys([*former_origins(), old]) if o != new]
     pattern = re.compile(re.escape(old) + r"(?=[/\"'?#<\s]|$)")
     counts: dict[str, int] = {}
     for path in ORIGIN_FILES:
         text = path.read_text(encoding="utf-8")
+        if path == ROUTES_FILE:
+            text = _FORMER.sub("", text)
         updated, n = pattern.subn(new, text)
-        if n:
-            path.write_text(updated, encoding="utf-8")
+        if path == ROUTES_FILE:
+            # written by hand next to "origin" so the file keeps its layout
+            line = f'"formerOrigins": {json.dumps(former)},' if former else ""
+            updated = re.sub(r'(\n(\s*)"origin": "[^"]*",)',
+                             lambda m: m.group(1) + (f"\n{m.group(2)}{line}" if line else ""),
+                             updated, count=1)
+        path.write_text(updated, encoding="utf-8")
         counts[str(path.relative_to(ROOT))] = n
     return counts
 

@@ -15,6 +15,7 @@ import pytest
 from scripts import set_origin
 
 ORIGIN = set_origin.current_origin()
+FORMER = [o for o in set_origin.former_origins() if o != ORIGIN]
 INDEX = set_origin.ROOT / "web" / "index.html"
 
 
@@ -69,36 +70,44 @@ def test_the_switch_moves_every_copy_and_back_again(scratch):
     before = (routes.read_bytes(), index.read_bytes())
     old_host = ORIGIN.removeprefix("https://")
 
-    assert set_origin.main(["https://OrbitCensus.org/"]) == 0
-    assert set_origin.current_origin() == "https://orbitcensus.org"
-    for path in (routes, index):
-        assert old_host not in path.read_text(), path
+    assert set_origin.main(["https://Moved-Origin.example/"]) == 0
+    assert set_origin.current_origin() == "https://moved-origin.example"
+    # the old host survives only in the table's record of former origins
+    assert old_host not in index.read_text()
+    assert old_host not in set_origin._FORMER.sub("", routes.read_text())
     shell = index.read_text()
-    assert '<link rel="canonical" href="https://orbitcensus.org/" />' in shell
-    assert '"@id": "https://orbitcensus.org/#website"' in shell
+    assert '<link rel="canonical" href="https://moved-origin.example/" />' in shell
+    assert '"@id": "https://moved-origin.example/#website"' in shell
     assert '"@id": "https://vibcreates.com/#vib"' in shell
-    assert set_origin.stray_urls("https://orbitcensus.org") == []
+    assert set_origin.stray_urls("https://moved-origin.example") == []
     # a second run is a no-op
-    assert set_origin.main(["https://orbitcensus.org"]) == 0
+    assert set_origin.main(["https://moved-origin.example"]) == 0
 
+    assert set_origin.former_origins() == [*FORMER, ORIGIN]
+
+    # and back: every copy as it was, with the detour remembered as a former origin
     assert set_origin.main([ORIGIN]) == 0
-    assert (routes.read_bytes(), index.read_bytes()) == before
+    assert index.read_bytes() == before[1]
+    assert set_origin._FORMER.sub("", routes.read_text()) == set_origin._FORMER.sub(
+        "", before[0].decode())
+    assert set_origin.former_origins() == [*FORMER, "https://moved-origin.example"]
+    assert json.loads(routes.read_text())["site"]["origin"] == ORIGIN
 
 
 def test_a_stray_copy_of_the_old_origin_is_caught(scratch):
     routes, _ = scratch
-    assert set_origin.main(["https://orbitcensus.org"]) == 0
+    assert set_origin.main(["https://moved-origin.example"]) == 0
     stray = set_origin.ROOT / "web" / "src" / "Share.tsx"
     stray.write_text(f'const share = "{ORIGIN}/resolver/1";\n')
-    assert set_origin.stray_urls("https://orbitcensus.org") == [
+    assert set_origin.stray_urls("https://moved-origin.example") == [
         ("web/src/Share.tsx", f"{ORIGIN}/resolver/1")
     ]
     assert set_origin.main(["--check"]) == 1
 
 
 @pytest.mark.parametrize("bad", [
-    "http://orbitcensus.org", "orbitcensus.org", "https://orbitcensus.org/app",
-    "https://orbitcensus.org/?x=1", "https://localhost", "https://exa mple.org",
+    "http://moved-origin.example", "moved-origin.example", "https://moved-origin.example/app",
+    "https://moved-origin.example/?x=1", "https://localhost", "https://exa mple.org",
 ])
 def test_an_origin_that_is_not_scheme_and_host_is_refused(bad, scratch):
     routes, _ = scratch
