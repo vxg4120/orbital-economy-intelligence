@@ -42,6 +42,8 @@ SHELL = """<!doctype html>
 # the source table, never the built copy under web/dist (which can lag an edit to public/)
 _PUBLIC_ROUTES = pathlib.Path(__file__).resolve().parent.parent / "web" / "public" / "seo-routes.json"
 ROUTES = seo.load_routes(_PUBLIC_ROUTES)
+# the origin as the table spells it, so a domain move (scripts/set_origin.py) needs no edit here
+ORIGIN = ROUTES.origin
 
 
 def _attr(html, pattern):
@@ -73,7 +75,7 @@ def test_root_gets_the_landing_description():
     root = next(r for r in table["routes"] if r["pattern"] == "/")
     assert h["description"] == root["description"]
     assert h["description"] != table["site"]["description"]
-    assert h["canonical"] == "https://orbital.vibcreates.com/"
+    assert h["canonical"] == f"{ORIGIN}/"
     assert h["og:url"] == h["canonical"]
     assert h["robots"] is None
 
@@ -83,7 +85,7 @@ def test_deep_route_with_param_rewrites_every_tag():
     h = _head(html)
     assert status == 200
     assert h["title"] == "Resolver · Orbital Economy Terminal"
-    assert h["canonical"] == "https://orbital.vibcreates.com/resolver/25544"
+    assert h["canonical"] == f"{ORIGIN}/resolver/25544"
     assert h["og:url"] == h["canonical"]
     assert h["og:title"] == h["twitter:title"] == h["title"]
     assert h["description"].startswith("Search the resolved satellite catalog")
@@ -94,7 +96,7 @@ def test_deep_route_with_param_rewrites_every_tag():
 def test_trailing_slash_matches_and_is_dropped_from_canonical():
     html, status = seo.render_head(SHELL, "/buses/", "", ROUTES)
     assert status == 200
-    assert _head(html)["canonical"] == "https://orbital.vibcreates.com/buses"
+    assert _head(html)["canonical"] == f"{ORIGIN}/buses"
 
 
 def test_static_segment_is_case_insensitive_and_canonical_is_lowercase():
@@ -103,17 +105,17 @@ def test_static_segment_is_case_insensitive_and_canonical_is_lowercase():
     assert status == 200
     assert h["title"] == "Bus benchmarks · Orbital Economy Terminal"
     # The static segment comes from the pattern; the id keeps the case it was asked with.
-    assert h["canonical"] == "https://orbital.vibcreates.com/buses/Starlink-V2-Mini"
+    assert h["canonical"] == f"{ORIGIN}/buses/Starlink-V2-Mini"
 
 
 def test_canonical_keeps_only_the_params_the_route_lists():
     html, _ = seo.render_head(SHELL, "/buses/aerospace-corp", "kind=bus&utm_source=x", ROUTES)
-    assert _head(html)["canonical"] == "https://orbital.vibcreates.com/buses/aerospace-corp?kind=bus"
+    assert _head(html)["canonical"] == f"{ORIGIN}/buses/aerospace-corp?kind=bus"
     html, _ = seo.render_head(SHELL, "/resolver/25544", "kind=bus", ROUTES)
-    assert _head(html)["canonical"] == "https://orbital.vibcreates.com/resolver/25544"
+    assert _head(html)["canonical"] == f"{ORIGIN}/resolver/25544"
     # bytes, as the ASGI scope carries it
     html, _ = seo.render_head(SHELL, "/buses/x", b"kind=manufacturer", ROUTES)
-    assert _head(html)["canonical"] == "https://orbital.vibcreates.com/buses/x?kind=manufacturer"
+    assert _head(html)["canonical"] == f"{ORIGIN}/buses/x?kind=manufacturer"
 
 
 def test_unmatched_path_is_404_noindex_without_canonical():
@@ -185,11 +187,11 @@ def test_deep_link_gets_its_own_head(client):
     assert r.status_code == 200
     h = _head(r.text)
     assert h["title"] == "Bus benchmarks · Orbital Economy Terminal"
-    assert h["canonical"] == "https://orbital.vibcreates.com/buses/x"
+    assert h["canonical"] == f"{ORIGIN}/buses/x"
 
     r = client.get("/buses/starlink-v2-mini?kind=bus")
     assert r.status_code == 200
-    assert _head(r.text)["canonical"] == "https://orbital.vibcreates.com/buses/starlink-v2-mini?kind=bus"
+    assert _head(r.text)["canonical"] == f"{ORIGIN}/buses/starlink-v2-mini?kind=bus"
 
 
 # ---- the prerendered body --------------------------------------------------------------------
