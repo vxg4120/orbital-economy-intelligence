@@ -56,6 +56,9 @@ services:
     environment:
       DATABASE_URL: postgresql://oei:${POSTGRES_PASSWORD:?}@db:5432/exo
       OEI_DATABASE_URL: postgresql://oei:${POSTGRES_PASSWORD:?}@db:5432/oei
+      # exo's links to the satellite app follow orbital's host (exodossier api/queries.py reads
+      # it; an exodossier without that code ignores it)
+      ORBITAL_ORIGIN: https://${ORBITAL_DOMAIN:-orbital.${BASE_DOMAIN}}
     depends_on:
       db:
         condition: service_healthy

@@ -770,3 +770,30 @@ Nothing is running: no workflow, no background job, no uncommitted change in eit
 - [ ] S63359 and S63360 (Electron 63 Kick Stage and Stage 2) look swapped between GCAT and
       CelesTrak. Not reported; needs the element-set history of both first.
 - [ ] The 10 new decay cases have no research dossier. The dossier pass is a separate job.
+
+# Domain-ready SEO, 2026-12-12 (branch claude/domain-ready-seo; the apex domains are not bought)
+
+- [x] Caddy: the app hosts read `{$ORBITAL_DOMAIN}` / `{$EXO_DOMAIN}` (docker-compose defaults
+      them to today's subdomains; `caddy adapt` gives the same JSON as before with today's .env).
+      The move redirects (www -> apex, old subdomain -> 301 same path and query, IndexNow key
+      still 200 on the old host) are in deploy/caddy/move/<app>-on.caddy, imported only with
+      ORBITAL_MOVE / EXO_MOVE=on. Runbook: deploy/README.md "Domain move".
+- [x] One origin: seo-routes.json `site.origin`; `scripts/set_origin.py https://new.domain`
+      rewrites the copies in web/index.html; tests/test_origin.py holds every copy to it.
+- [x] /sitemap.xml served by the app (api/sitemap.py) from the table's origin: the eight
+      sections as before, then active payloads and payload-owning operators; index over
+      /sitemap-N.xml past 45,000 URLs; sections alone when the database is down.
+- [x] Satellite and operator deep links get their own head (api/entity_head.py): title with
+      name and NORAD id, description from the record incl. "the catalogs disagree on its ...",
+      canonical, JSON-LD; unknown id 404 + noindex (was 200). The client leaves that head alone
+      until the location changes.
+- [x] exo's /sitemap.xml and /robots.txt now proxy to exo-api (exodossier 6438a6c on its
+      claude/domain-ready-seo). Ship order: exo-api from that code first, then Caddy.
+- [ ] First deploy of this branch: rebuild oei-api and exo-api, then `docker compose up -d
+      caddy` (a reload alone keeps the old container env, which has no ORBITAL_DOMAIN).
+- [ ] Bus cohort pages (/buses/:slug) still carry the route head and are not in the sitemap:
+      their numbers come from whole-catalog benchmark views, and retired slugs alias or archive.
+- [ ] After a move: the vibcreates.com landing links (deploy/landing) still name the old hosts;
+      update them in a landing change once PR #2 is in.
+- [ ] Measure the satellite head statement on production (it runs the same v_current_claim and
+      GCAT-decay-key reads as GET /api/satellites/{id}, once per id per 15 minutes).
