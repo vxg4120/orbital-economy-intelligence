@@ -13,7 +13,7 @@ import psycopg
 import pytest
 from psycopg.rows import dict_row
 
-from api import seo, sitemap
+from api import cache, seo, sitemap
 from api.routers.sitemap import optional_db
 
 with warnings.catch_warnings():
@@ -153,6 +153,25 @@ def test_numbered_parts_404_unless_the_sitemap_is_chunked(client_with, monkeypat
     assert ET.fromstring(client.get("/sitemap.xml").text).tag.endswith("sitemapindex")
     assert len(_urls(client_with(sats=range(1, 4)).get("/sitemap-2.xml").text)) == 5
     assert client_with(sats=range(1, 4)).get("/sitemap-3.xml").status_code == 404
+
+
+def test_head_is_answered_like_get(client_with):
+    """Validators and uptime checks probe with HEAD; a GET-only route would let it fall through
+    to the SPA's not-found shell."""
+    r = client_with(sats=[25544]).head("/sitemap.xml")
+    assert r.status_code == 200
+    assert r.headers["content-type"] == "application/xml; charset=utf-8"
+    assert client_with().head("/sitemap-1.xml").status_code == 404
+
+
+def test_with_the_cache_on_no_request_connection_is_opened(monkeypatch):
+    """The warm list never reads the request connection, so none is opened: a warm sitemap
+    costs no connect and an outage cannot hold it up."""
+    from api.routers import sitemap as router
+
+    monkeypatch.setattr(cache, "_enabled", True)
+    monkeypatch.setattr(router, "get_db", lambda: pytest.fail("must not connect"))
+    assert list(router.optional_db()) == [None]
 
 
 def test_with_the_database_down_the_sections_are_still_served(client_with):
