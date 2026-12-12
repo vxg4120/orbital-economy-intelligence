@@ -82,8 +82,24 @@ function propertyMeta(property: string) {
   };
 }
 
-/** Write one location's metadata into the document head. */
+/** Write one location's metadata into the document head.
+ *
+ *  A satellite's or an operator's deep link arrives with a head the server wrote for that entity
+ *  (api/entity_head.py: its own title, description, canonical, JSON-LD, or a noindex when the id
+ *  names nothing), marked with data-entity set to the path it was written for. While the location
+ *  is still that path the head is left as it is, so a crawler that runs script reads the same
+ *  head as one that does not; on the first navigation elsewhere the entity's JSON-LD and marker
+ *  go and the route table takes over. */
 export function applyRouteMeta(pathname: string, search = ""): void {
+  const marked = document.head.querySelector("[data-entity]");
+  if (marked && marked.getAttribute("data-entity") === pathname) return;
+  if (marked) {
+    document.head
+      .querySelectorAll('script[type="application/ld+json"][data-entity]')
+      .forEach((el) => el.remove());
+    document.head.querySelectorAll("[data-entity]").forEach((el) => el.removeAttribute("data-entity"));
+  }
+
   const meta = metaFor(pathname);
   const canonical = canonicalFor(pathname, search);
 
@@ -126,6 +142,23 @@ export function applyRouteMeta(pathname: string, search = ""): void {
     return l;
   });
   setMeta('meta[property="og:url"]', "content", canonical, propertyMeta("og:url"));
+}
+
+/** A satellite's tab title; api/entity_head.py satellite_title writes the same string into the
+ *  server-rendered head, so the tab reads the same before and after the app takes over. */
+export function satelliteTitle(
+  name: string,
+  norad: number | null | undefined,
+  cospar?: string | null,
+): string {
+  if (norad !== null && norad !== undefined) return `${name} (NORAD ${norad}) · ${SITE_NAME}`;
+  if (cospar) return `${name} (${cospar}) · ${SITE_NAME}`;
+  return `${name} · ${SITE_NAME}`;
+}
+
+/** An operator's tab title; api/entity_head.py operator_title writes the same string. */
+export function operatorTitle(name: string): string {
+  return `${name} · Satellite operator · ${SITE_NAME}`;
 }
 
 /** A view that knows more than the route table (a resolved satellite's name, an operator, a bus

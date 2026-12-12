@@ -93,8 +93,9 @@ if (_WEB_DIST / "index.html").exists():
     # Imported lazily so the API has no hard dependency on the SPA being built.
     from fastapi.responses import HTMLResponse
     from fastapi.staticfiles import StaticFiles
+    from starlette.concurrency import run_in_threadpool
 
-    from api import seo
+    from api import entity_head, seo
 
     # The shell and the route table are read once: every fallback response is a rewrite of
     # the same string, and a deploy ships a new image rather than editing dist in place.
@@ -122,21 +123,31 @@ if (_WEB_DIST / "index.html").exists():
             # was the one shell served verbatim from web/dist (its build-time head, no cache
             # header) rather than rendered like every other path
             if not is_api and path in ("", ".", "index.html"):
-                return self._shell("", scope)
+                return await self._shell("", scope)
             try:
                 response = await super().get_response(path, scope)
             except StarletteHTTPException as exc:
                 if is_api or exc.status_code != 404:
                     raise
-                return self._shell(path, scope)
+                return await self._shell(path, scope)
             if response.status_code == 404 and not is_api:
-                response = self._shell(path, scope)
+                response = await self._shell(path, scope)
             return response
 
         @staticmethod
-        def _shell(path, scope):
+        async def _shell(path, scope):
+            # a satellite's or an operator's deep link gets that entity's own head (one cached
+            # read, off the event loop); every other path, and any lookup the database cannot
+            # answer, gets its route's head
+            m = seo.match(_ROUTES, "/" + path)
+            entity = None
+            if m is not None:
+                entity = await run_in_threadpool(
+                    entity_head.lookup, m.route.pattern, m.params, _ROUTES.origin,
+                    _ROUTES.site_name,
+                )
             body, status = seo.render_head(
-                _SHELL, "/" + path, scope.get("query_string", b""), _ROUTES
+                _SHELL, "/" + path, scope.get("query_string", b""), _ROUTES, entity
             )
             # never heuristically cached: a deploy renames the hashed assets the shell loads
             return HTMLResponse(body, status_code=status, headers={"cache-control": "no-cache"})

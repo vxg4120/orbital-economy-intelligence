@@ -140,6 +140,11 @@ _REGISTRY: list[WarmCache] = []
 _enabled = True
 
 
+def is_enabled() -> bool:
+    """Whether process-level caching is on (off under pytest; see set_enabled)."""
+    return _enabled
+
+
 def set_enabled(enabled: bool) -> None:
     """Turn warm caching on or off process-wide."""
     global _enabled
