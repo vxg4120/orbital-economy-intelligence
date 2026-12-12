@@ -26,10 +26,16 @@
 	}
 	respond @probe 404
 
-	# /sitemap.xml is not answered here: each app builds its own from its route table's origin,
-	# so a domain move cannot leave stale <loc>s (orbital: api/sitemap.py; exo:
-	# api/routers/sitemap.py). exo's app serves /robots.txt as well; orbital's is answered in
-	# its host block below.
+	# Crawlers asking for robots.txt were handed the SPA shell with a 200. The Sitemap line names
+	# the host that was asked, so it follows a domain move on its own. /sitemap.xml itself goes
+	# to the app, which builds it from its route table's origin (orbital: api/sitemap.py), unless
+	# the host block answers it first (exo, below).
+	respond /robots.txt <<TXT
+		User-agent: *
+		Allow: /
+
+		Sitemap: https://{host}/sitemap.xml
+		TXT 200
 
 	# Vite names every bundle by its content hash (index-vraI7x54.js), so a changed file is a new
 	# URL and a year of caching can never serve a stale one; index.html lives outside /assets/
@@ -134,15 +140,6 @@ www.{$BASE_DOMAIN} {
 		Permissions-Policy "camera=(), microphone=(), geolocation=(self)"
 	}
 
-	# Crawlers asking for robots.txt were handed the SPA shell with a 200. The Sitemap line names
-	# the host that was asked, so it follows a domain move on its own.
-	respond /robots.txt <<TXT
-		User-agent: *
-		Allow: /
-
-		Sitemap: https://{host}/sitemap.xml
-		TXT 200
-
 	import spa oei-api:8600
 }
 
@@ -163,6 +160,13 @@ www.{$BASE_DOMAIN} {
 		Referrer-Policy "strict-origin-when-cross-origin"
 		Permissions-Policy "camera=(), microphone=(), geolocation=()"
 	}
+
+	# exo's sitemap stays a literal until exo-api running on the box serves its own /sitemap.xml
+	# and /robots.txt (exodossier api/routers/sitemap.py). Removing these two lines before then
+	# hands crawlers the SPA shell; deploy/README.md "Handing exo's sitemap to its app" has the
+	# order and the check. The <loc>s name the host that was asked, so an exo move needs no edit.
+	header /sitemap.xml Content-Type "application/xml; charset=utf-8"
+	respond /sitemap.xml `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://{host}/</loc><changefreq>daily</changefreq><priority>1.0</priority></url><url><loc>https://{host}/search</loc><changefreq>daily</changefreq></url><url><loc>https://{host}/conflicts</loc><changefreq>daily</changefreq></url><url><loc>https://{host}/lightcurves</loc><changefreq>weekly</changefreq></url><url><loc>https://{host}/followup</loc><changefreq>daily</changefreq></url><url><loc>https://{host}/about</loc><changefreq>monthly</changefreq></url></urlset>` 200
 
 	import spa exo-api:8700
 }

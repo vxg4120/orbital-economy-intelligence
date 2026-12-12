@@ -163,30 +163,33 @@ def test_spa_hosts_answer_probes_and_robots_before_the_proxy(landing):
         for probe in ("/.env", "/.git/config", "/wp-login.php", "/x/.aws/credentials"):
             status, body, _ = _get(host + probe)
             assert (status, body) == (404, b""), (host, probe)
-    status, body, headers = _get(orbital + "/robots.txt")
-    assert status == 200
-    assert headers["Content-Type"].startswith("text/plain")
-    # the sitemap line names the host the crawler asked ({host} carries no port)
-    assert body.decode().splitlines() == [
-        "User-agent: *", "Allow: /", "", "Sitemap: https://127.0.0.1/sitemap.xml"
-    ]
+        status, body, headers = _get(host + "/robots.txt")
+        assert status == 200
+        assert headers["Content-Type"].startswith("text/plain")
+        # the sitemap line names the host the crawler asked ({host} carries no port)
+        assert body.decode().splitlines() == [
+            "User-agent: *", "Allow: /", "", "Sitemap: https://127.0.0.1/sitemap.xml"
+        ]
     # A deep link still reaches the SPA, and a dot inside a segment is not a probe.
     for path in ("/satellites/25544", "/operators/st.engineering"):
         status, body, _ = _get(orbital + path)
         assert (status, body) == (200, SHELL), path
 
 
-def test_sitemaps_come_from_the_apps(landing):
-    """Each app builds its sitemap from its route table, so Caddy passes it through: orbital's
-    stub upstream answers, and exo's, down in this fixture, comes back as the proxy's 502 rather
-    than anything Caddy wrote itself. exo's robots.txt is its app's too."""
+def test_orbital_sitemap_comes_from_the_app_and_exo_keeps_its_literal(landing):
+    """orbital's sitemap is built by the app from its route table (api/sitemap.py), so Caddy
+    passes it through; exo's app serves none yet, so Caddy still answers with its literal."""
     _, _, orbital, exo = landing
     for path in ("/sitemap.xml", "/sitemap-2.xml"):
         status, body, _ = _get(orbital + path)
-        assert (status, body) == (200, SHELL), path
-    for path in ("/sitemap.xml", "/sitemap-2.xml", "/robots.txt"):
-        status, _, _ = _get(exo + path)
-        assert status == 502, path
+        assert (status, body) == (200, SHELL), path  # the stub upstream answered
+    status, body, headers = _get(exo + "/sitemap.xml")
+    assert status == 200
+    assert headers["Content-Type"] == "application/xml; charset=utf-8"
+    assert body.startswith(b'<?xml version="1.0" encoding="UTF-8"?><urlset')
+    # the <loc>s name the host that was asked, so an exo move needs no edit here
+    assert f"<loc>https://{exo.removeprefix('http://').split(':')[0]}/</loc>".encode() in body
+    assert b"vibcreates.com" not in body
 
 
 def test_only_a_real_bundle_is_cached_for_a_year(landing):
@@ -343,3 +346,53 @@ def test_www_on_a_new_apex_redirects_to_the_apex(moved):
 def test_the_landing_host_is_untouched_by_a_move(moved):
     status, body, _ = _host_get(moved, "vibcreates.test", "/")
     assert status == 200 and b"<html" in body.lower()
+
+
+def test_a_moved_exo_sitemap_literal_names_the_new_apex(moved):
+    status, body, _ = _host_get(moved, "exodossier.test", "/sitemap.xml")
+    assert status == 200
+    assert b"<loc>https://exodossier.test/</loc>" in body
+
+
+# ---- the move switches refuse a mistake ----------------------------------------------------------
+
+def _adapt(tmp_path, **env):
+    """(exit code, stderr) of `caddy adapt` on the real files with today's hosts and ``env``."""
+    binary = os.environ.get("CADDY_BIN") or shutil.which("caddy")
+    if not binary:
+        pytest.skip("set CADDY_BIN for real Caddy integration checks")
+    shutil.copytree(ROOT / "deploy/caddy", tmp_path / "caddy")
+    full = {
+        **{k: v for k, v in os.environ.items() if not k.endswith(("_MOVE", "_DOMAIN"))},
+        "BASE_DOMAIN": "vibcreates.com",
+        "ACME_EMAIL": "ops@example.com",
+        "ORBITAL_DOMAIN": "orbital.vibcreates.com",
+        "EXO_DOMAIN": "exo.vibcreates.com",
+        "XDG_DATA_HOME": str(tmp_path / "data"),
+        "XDG_CONFIG_HOME": str(tmp_path / "config"),
+        **env,
+    }
+    done = subprocess.run(
+        [binary, "adapt", "--config", str(tmp_path / "caddy/Caddyfile"), "--adapter", "caddyfile"],
+        capture_output=True, text=True, env=full, timeout=30,
+    )
+    return done.returncode, done.stderr
+
+
+def test_todays_hosts_with_both_switches_off_adapt(tmp_path):
+    assert _adapt(tmp_path, ORBITAL_MOVE="off", EXO_MOVE="off")[0] == 0
+
+
+@pytest.mark.parametrize("flag", ["ORBITAL_MOVE", "EXO_MOVE"])
+def test_a_move_switched_on_while_the_domain_is_still_the_old_host_is_refused(tmp_path, flag):
+    """The 301 block and the app block would both claim the old host: Caddy refuses the config
+    rather than serve a redirect loop."""
+    code, err = _adapt(tmp_path, **{flag: "on"})
+    assert code != 0
+    assert "ambiguous site definition" in err
+
+
+def test_a_move_switch_that_is_neither_on_nor_off_is_refused(tmp_path):
+    code, err = _adapt(tmp_path, ORBITAL_MOVE="yes")
+    assert code != 0
+    assert "File to import not found" in err and "move/orbital-yes.caddy" in err

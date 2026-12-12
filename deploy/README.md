@@ -275,11 +275,30 @@ variables is such a change: a container started before them has no `ORBITAL_DOMA
 `caddy validate` in the sequence above fails with "server block without any key" instead of
 reloading. Recreate Caddy for that deploy.
 
-The apps serve their own `/sitemap.xml` (orbital: `api/sitemap.py`; exo:
-`api/routers/sitemap.py`, which serves `/robots.txt` too), built from each app's origin, and
-Caddy passes those paths through. Rebuild `oei-api` and `exo-api` from code that has those
-routes **before** Caddy picks up a Caddyfile without the sitemap literals, or crawlers get the
-SPA shell for a while.
+Orbital serves its own `/sitemap.xml` (`api/sitemap.py`), built from its origin, and Caddy
+passes the path through; its `robots.txt` is Caddy's, with a `Sitemap:` line naming the host
+that was asked. Exo's sitemap and `robots.txt` are still Caddy literals in exo's host block;
+their `<loc>`s and `Sitemap:` line also name the host that was asked, so they follow an exo move
+with no edit.
+
+#### Handing exo's sitemap to its app
+
+The exodossier branch `claude/domain-ready-seo` adds `/sitemap.xml` and `/robots.txt` to exo's
+app (`api/routers/sitemap.py`). Once that is merged **and running on the box**, the literal can
+go. Order matters: if Caddy stops answering those paths while the old exo-api still runs, the
+app answers them with the SPA shell and a 200, which is what crawlers got before the literals.
+
+```bash
+cd ~/apps/exodossier && git pull && cd ~/apps/space/deploy
+docker compose build exo-api && docker compose up -d exo-api
+# both must print <?xml / User-agent before you go on
+docker compose exec exo-api python -c "import urllib.request as u; print(u.urlopen('http://127.0.0.1:8700/sitemap.xml').read()[:5])"
+docker compose exec exo-api python -c "import urllib.request as u; print(u.urlopen('http://127.0.0.1:8700/robots.txt').read()[:10])"
+```
+
+Only then, in a commit here: delete the `header /sitemap.xml` and `respond /sitemap.xml` lines
+from exo's host block, and move the `respond /robots.txt` block out of the `(spa)` snippet into
+orbital's host block; then reload Caddy with the sequence above.
 
 ### Domain move
 
@@ -332,7 +351,16 @@ git commit -am "Origin: https://orbitcensus.org"         # merge to main when re
 (exo has its own `scripts/set_origin.py`; run it there with `https://exodossier.org`.)
 Merging this does nothing to the live site until the image is rebuilt in step 5.
 
-**5. Cut over, outside the 07:10 and 19:10 UTC windows.** On the box, from `space/deploy`:
+**5. Cut over, outside the 07:10 and 19:10 UTC windows.** First save the old sitemap: once the
+old host redirects, its `/sitemap.xml` 301s to the new one, which lists only new URLs, and the
+old URL list is needed for IndexNow in step 7.
+
+```bash
+curl -s https://orbital.vibcreates.com/sitemap.xml > ~/old-orbital-sitemap.xml  # [exo.]
+```
+
+If it is a sitemap index (`<sitemapindex>`), save each `sitemap-N.xml` it names as well. Then on
+the box, from `space/deploy`:
 
 ```bash
 cd ~/apps/space && git pull && cd deploy
@@ -367,9 +395,11 @@ python3 ../scripts/check_landing.py https://vibcreates.com                     #
 - Google: in the **old subdomain's own URL-prefix property** (`https://orbital.vibcreates.com/`,
   verified by HTML tag on 2026-11-22; not a `vibcreates.com` Domain property, which would move the landing
   too), Settings → **Change of address** → pick the new property. It checks the 301s on a few
-  URLs. Then submit `https://orbitcensus.org/sitemap.xml` in the new property, and keep the old
-  property's sitemap submitted for a few weeks so Google recrawls the old URLs into the 301s.
-- Bing and the other IndexNow engines: POST the old URLs (from the old sitemap) with
+  URLs. Then submit `https://orbitcensus.org/sitemap.xml` in the new property. Do not resubmit
+  the old property's sitemap: it now redirects to another host, and Change of Address plus the
+  301s are what move the old URLs.
+- Bing and the other IndexNow engines: POST the old URLs (the `<loc>`s in
+  `~/old-orbital-sitemap.xml`, saved in step 5) with
   `"host": "orbital.vibcreates.com"` and the new ones with `"host": "orbitcensus.org"` to
   `https://api.indexnow.org/indexnow`, key `8772f058e23a0521b19e03d2f3b9b89c`, with
   `keyLocation` on the matching host (the key file answers on both). Bing Webmaster Tools also
