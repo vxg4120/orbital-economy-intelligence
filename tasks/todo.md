@@ -797,3 +797,21 @@ Nothing is running: no workflow, no background job, no uncommitted change in eit
       update them in a landing change once PR #2 is in.
 - [ ] Measure the satellite head statement on production (it runs the same v_current_claim and
       GCAT-decay-key reads as GET /api/satellites/{id}, once per id per 15 minutes).
+
+# Domain-ready SEO review fixes, 2026-12-12 (same branch)
+
+- [x] Correction to the item above: exo's /sitemap.xml and /robots.txt are Caddy literals
+      again (766d902 reverted in eff55a0); nothing enforced "exo-api first". The literal's
+      <loc>s now name the requested host, so an exo move needs no edit. Handing them to exo's
+      app is a later step: deploy/README.md "Handing exo's sitemap to its app".
+- [x] /sitemap.xml and /sitemap-N.xml answer HEAD; no request connection when the warm cache
+      answers.
+- [x] A merged satellite id 301s to its survivor (merge_log, links excluded, chains followed).
+- [x] Entity-head lookups: connect_timeout 2 s, statement_timeout 1.5 s, generic head on timeout.
+- [x] Client: a trailing slash no longer strips the server's entity head.
+- [x] Runbook: save the old sitemap before cutover for IndexNow; do not resubmit it after.
+- [ ] Time the merge-log read on production: merge_log has no index on merged_id, so a miss is
+      a scan of it (bounded by the 1.5 s statement timeout and cached 15 minutes per id). If it
+      is slow, add a migration with an index on merge_log (merged_id).
+- [ ] Hand exo's sitemap and robots.txt to exo-api once exodossier claude/domain-ready-seo is
+      merged and running on the box.
