@@ -82,6 +82,13 @@ function propertyMeta(property: string) {
   };
 }
 
+/** The server matches /resolver/25544/ as /resolver/25544 and marks the head with the latter,
+ *  so a trailing slash on either side is not a different location. */
+function samePath(a: string, b: string): boolean {
+  const trim = (p: string) => (p.length > 1 ? p.replace(/\/+$/, "") || "/" : p);
+  return trim(a) === trim(b);
+}
+
 /** Write one location's metadata into the document head.
  *
  *  A satellite's or an operator's deep link arrives with a head the server wrote for that entity
@@ -92,7 +99,7 @@ function propertyMeta(property: string) {
  *  go and the route table takes over. */
 export function applyRouteMeta(pathname: string, search = ""): void {
   const marked = document.head.querySelector("[data-entity]");
-  if (marked && marked.getAttribute("data-entity") === pathname) return;
+  if (marked && samePath(marked.getAttribute("data-entity") ?? "", pathname)) return;
   if (marked) {
     document.head
       .querySelectorAll('script[type="application/ld+json"][data-entity]')

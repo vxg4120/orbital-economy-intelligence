@@ -181,6 +181,20 @@ describe("applyRouteMeta over a server-written entity head", () => {
     expect(calls).toEqual([]);
   });
 
+  it("treats a trailing slash on the location as the same path", () => {
+    // /resolver/25544/ is served with the head the server wrote for /resolver/25544
+    const { doc, calls } = fakeDocument(head("/resolver/25544"));
+    const saved = globalThis.document;
+    globalThis.document = doc as unknown as Document;
+    try {
+      applyRouteMeta("/resolver/25544/");
+    } finally {
+      globalThis.document = saved;
+    }
+    expect(doc.title).toBe("server title");
+    expect(calls).toEqual([]);
+  });
+
   it("drops the entity's JSON-LD and marker and writes the route head on the way out", () => {
     const { doc, els, calls } = fakeDocument(head("/resolver/25544"));
     const saved = globalThis.document;
