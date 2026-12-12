@@ -103,9 +103,25 @@ def test_a_satellite_description_is_built_from_its_fields():
     head = entity_head.satellite_head(ISS, ORIGIN, SITE)
     assert head.description == (
         "ISS (ZARYA) (NORAD 25544, COSPAR 1998-067A) is a payload launched on 1998-11-20 and "
-        "owned by NASA. Status: active. Identifier crosswalk, ownership history and every "
-        "source's claims, resolved from SATCAT, GCAT and Space-Track.")
+        "owned by NASA. Status: active. From SATCAT, GCAT and Space-Track.")
     assert head.canonical_path == "/resolver/7"
+
+
+def test_descriptions_put_the_facts_first_and_the_boilerplate_only_where_it_fits():
+    """Snippets show about 160 characters: the page's long blurb follows short facts, a short
+    one follows longer facts, and facts that fill the budget alone are never cut."""
+    bare = {**ISS, "canonical_name": "X", "cospar_id": None, "norad_id": None,
+            "object_type": "PAYLOAD", "launch_date": None, "operator_name": None,
+            "canonical_status": None}
+    assert entity_head.satellite_head(bare, ORIGIN, SITE).description == (
+        "X is a payload. Identifier crosswalk, ownership history and every source's claims, "
+        "resolved from SATCAT, GCAT and Space-Track.")
+    long_name = {**ISS, "canonical_name": "N" * 150}
+    d = entity_head.satellite_head(long_name, ORIGIN, SITE).description
+    assert d.startswith("N" * 150) and d.endswith("Status: active.")
+    for row in (ISS, bare):
+        assert len(entity_head.satellite_head(row, ORIGIN, SITE).description) <= (
+            entity_head.DESCRIPTION_BUDGET)
 
 
 def test_a_reentered_object_says_when_and_missing_fields_are_left_out():
@@ -198,8 +214,7 @@ def test_an_operator_head_reads_like_the_league_table():
     assert head.title == "SpaceX · Satellite operator · Orbital Economy Terminal"
     assert head.description == (
         "SpaceX (US, commercial) owns 9,876 cataloged objects: 7,500 active and 8,000 still in "
-        "orbit. Part of Holding Co. Fleet by status and orbital regime, ownership hierarchy and "
-        "acquisition history, resolved from SATCAT, GCAT and Space-Track.")
+        "orbit. Part of Holding Co. From SATCAT, GCAT and Space-Track.")
     assert head.jsonld["about"] == {
         "@type": "Organization", "@id": f"{ORIGIN}/operators/3#organization", "name": "SpaceX",
         "parentOrganization": {"@type": "Organization", "name": "Holding Co"}}
@@ -257,7 +272,35 @@ def test_lookup_reads_one_row_by_id_and_closes_its_connection():
     head = _lookup(SAT, {"satelliteId": "7"}, conn)
     assert isinstance(head, entity_head.EntityHead) and head.canonical_path == "/resolver/7"
     assert conn.queries == [(7,)] and conn.closed == 1
-    assert _lookup(SAT, {"satelliteId": "8"}, _StubConn(None)) is entity_head.NOT_FOUND
+    missing = _StubConn(None)
+    assert _lookup(SAT, {"satelliteId": "8"}, missing) is entity_head.NOT_FOUND
+    assert missing.queries == [(8,), (8,)]  # the card, then the merge log
+    op_missing = _StubConn(None)
+    assert _lookup("/operators/:operatorId?", {"operatorId": "8"}, op_missing) is (
+        entity_head.NOT_FOUND)
+    assert op_missing.queries == [(8,)]  # operators are not merged: no second read
+
+
+def test_a_merged_satellite_id_moves_to_its_survivor():
+    class Merged(_StubConn):
+        def execute(self, sql, params):
+            super().execute(sql, params)
+            self.row = {"satellite_id": 9} if "merge_log" in sql else None
+
+    assert _lookup(SAT, {"satelliteId": "8"}, Merged(None)) == entity_head.Moved("/resolver/9")
+
+
+def test_the_lookup_connection_is_time_limited(monkeypatch):
+    seen = {}
+
+    def fake_get_conn(**kwargs):
+        seen.update(kwargs)
+        return _StubConn(ISS)
+
+    monkeypatch.setattr(entity_head, "get_conn", fake_get_conn)
+    entity_head._connect()
+    assert seen == {"connect_timeout": entity_head.CONNECT_TIMEOUT_S,
+                    "options": f"-c statement_timeout={entity_head.STATEMENT_TIMEOUT_MS}"}
 
 
 def test_lookup_refuses_ids_that_are_not_plain_numbers_without_a_query():
@@ -288,7 +331,7 @@ def test_lookups_are_cached_including_misses(monkeypatch):
         missing = _StubConn(None)
         assert _lookup(SAT, {"satelliteId": "8"}, missing) is entity_head.NOT_FOUND
         assert _lookup(SAT, {"satelliteId": "8"}, missing) is entity_head.NOT_FOUND
-        assert (conn.queries, missing.queries) == ([(7,)], [(8,)])
+        assert (conn.queries, missing.queries) == ([(7,)], [(8,), (8,)])
         monkeypatch.setattr(entity_head, "MAX_ENTRIES", 1)
         _lookup(SAT, {"satelliteId": "9"}, _StubConn(ISS))
         assert len(entity_head._cached) == 1
@@ -304,12 +347,18 @@ def client(monkeypatch):
     from api.main import app
 
     rows = {7: ISS}
+    merged = {6: {"satellite_id": 7}}  # 6 was merged into 7
 
     def connect():
         class Conn(_StubConn):
             def execute(self, sql, params):
                 super().execute(sql, params)
-                self.row = rows.get(params[0]) if "FROM satellite s" in sql else SPACEX
+                if "merge_log" in sql:
+                    self.row = merged.get(params[0])
+                elif "FROM satellite s" in sql:
+                    self.row = rows.get(params[0])
+                else:
+                    self.row = SPACEX
 
         return Conn(None)
 
@@ -333,6 +382,21 @@ def test_an_operator_deep_link_is_served_with_its_own_head(client):
     r = client.get("/operators/3")
     assert r.status_code == 200
     assert _head(r.text)["title"] == "SpaceX · Satellite operator · Orbital Economy Terminal"
+
+
+@_needs_spa
+def test_a_merged_satellite_301s_to_its_survivor_with_the_query(client):
+    r = client.get("/resolver/6?utm_source=x", follow_redirects=False)
+    assert r.status_code == 301
+    assert r.headers["location"] == "/resolver/7?utm_source=x"
+
+
+@_needs_spa
+def test_a_trailing_slash_is_served_the_entity_head_marked_for_the_bare_path(client):
+    # web/src/seo.ts compares the marker with location.pathname ignoring a trailing slash
+    r = client.get("/resolver/7/")
+    assert r.status_code == 200
+    assert _head(r.text)["canonical"] == f"{ORIGIN}/resolver/7"
 
 
 @_needs_spa
@@ -433,3 +497,26 @@ def test_heads_from_the_lookup_statements_against_a_seeded_graph(conn):
         missing = cur.fetchone()["id"]
     assert entity_head.lookup(SAT, {"satelliteId": str(missing)}, ORIGIN, SITE,
                               connect=lambda: _Borrowed(conn)) is entity_head.NOT_FOUND
+
+    # merged twice (missing -> missing+1 -> sat), with a link row that is not a merge: the
+    # survivor at the end of the chain that still exists
+    with conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO merge_log (surviving_id, merged_id, rule_fired) VALUES "
+            "(%(a)s, %(a)s, 'link'), (%(b)s, %(a)s, 'test'), (%(s)s, %(b)s, 'test')",
+            {"a": missing, "b": missing + 1, "s": sat})
+    assert entity_head.lookup(SAT, {"satelliteId": str(missing)}, ORIGIN, SITE,
+                              connect=lambda: _Borrowed(conn)) == (
+        entity_head.Moved(f"/resolver/{sat}"))
+
+
+@pytest.mark.db
+def test_the_lookup_connection_carries_its_statement_timeout(db_conn):
+    conn = entity_head._connect()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SHOW statement_timeout")
+            assert cur.fetchone()["statement_timeout"] == (
+                f"{entity_head.STATEMENT_TIMEOUT_MS}ms")
+    finally:
+        conn.close()

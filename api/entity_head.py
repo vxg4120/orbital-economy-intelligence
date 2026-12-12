@@ -7,7 +7,8 @@ reads the entity and writes a head of its own: a title with the name (and NORAD 
 description assembled from real fields (identifiers, type, launch date, owner, status, and the
 attributes the catalogs disagree on), a canonical URL and a small JSON-LD block.
 
-Cost: one statement per lookup, by primary key, on its own short read-only connection, and
+Cost: one statement per lookup, by primary key, on its own short read-only connection (connect
+and statement both time-limited; a timeout is a database error, below), and
 the result (a miss included) is kept for ``TTL_S`` in a bounded in-process cache, so a crawler
 walking the sitemap costs one read per entity per quarter hour. The data only moves when the
 nightly rebuilds the graph.
@@ -15,8 +16,10 @@ nightly rebuilds the graph.
 Safety: every value goes through the same HTML escaping as the route heads, and the JSON-LD is
 serialised with <, > and & escaped so no value can close its script element. An id that is not
 a plain number, or names nothing, is ``NOT_FOUND``: the page is served with the not-found head,
-a noindex and a 404, as an unknown path is. A database error is not a miss: the route's generic
-head is served with a 200, as before this module existed.
+a noindex and a 404, as an unknown path is. A satellite id the nightly merged into another is
+``Moved``: a 301 to the survivor's card, so an indexed URL keeps its standing. A database
+error is not a miss: the route's generic head is served with a 200, as before this module
+existed.
 
 Bus pages (/buses/:slug) keep their generic head: a cohort's numbers come from whole-catalog
 benchmark views and a retired slug can alias or archive (api/routers/buses.py), which is not one
@@ -25,13 +28,11 @@ indexed read.
 
 from __future__ import annotations
 
-import json
 import logging
 import threading
 import time
 from collections import OrderedDict
 from collections.abc import Callable
-from dataclasses import dataclass
 from typing import Any
 
 import psycopg
@@ -39,6 +40,7 @@ from psycopg.rows import dict_row
 
 from api import cache
 from api.routers.satellites import _comparable_claims, _conflict_attributes
+from api.seo import NOT_FOUND, EntityHead, Moved, _NotFound, jsonld_script
 from common.db import get_conn
 from identity.decay_claims import GCAT_DECAY_KEYS_SQL
 
@@ -48,20 +50,9 @@ TTL_S = 900.0
 MAX_ENTRIES = 4096
 
 
-@dataclass(frozen=True)
-class EntityHead:
-    title: str
-    description: str
-    canonical_path: str
-    jsonld: dict
-
-
-class _NotFound:
-    def __repr__(self) -> str:
-        return "NOT_FOUND"
-
-
-NOT_FOUND = _NotFound()
+# The result types live in api/seo.py, which renders them without importing the database layer;
+# re-exported here because every caller of lookup() compares against them.
+__all__ = ["NOT_FOUND", "EntityHead", "Moved", "jsonld_script", "lookup"]
 
 # ---- satellite ------------------------------------------------------------------------------
 
@@ -95,6 +86,29 @@ LEFT JOIN LATERAL (
 WHERE s.satellite_id = %s
 """
 
+# A satellite id that names nothing may have been merged into another by the nightly
+# (identity/merge.py logs the merge, then deletes the shell). Its page was a 200, maybe indexed
+# and in the sitemap, so it redirects to the survivor rather than going 404. Follows a chain of
+# merges (a survivor merged again later) to the last survivor that still exists. merge_log also
+# records links, with surviving_id = merged_id; those are not merges. Runs only on a miss.
+_MERGED_SQL = """
+WITH RECURSIVE chain(id, depth) AS (
+    SELECT * FROM (
+        SELECT surviving_id, 1 FROM merge_log
+        WHERE merged_id = %s AND surviving_id <> merged_id
+        ORDER BY merged_at DESC, merge_id DESC LIMIT 1) first
+    UNION ALL
+    SELECT nxt.surviving_id, c.depth + 1
+    FROM chain c CROSS JOIN LATERAL (
+        SELECT surviving_id FROM merge_log
+        WHERE merged_id = c.id AND surviving_id <> merged_id
+        ORDER BY merged_at DESC, merge_id DESC LIMIT 1) nxt
+    WHERE c.depth < 8
+)
+SELECT c.id AS satellite_id FROM chain c JOIN satellite s ON s.satellite_id = c.id
+ORDER BY c.depth DESC LIMIT 1
+"""
+
 _TYPE_WORDS = {"PAYLOAD": "payload", "ROCKET_BODY": "rocket body", "DEBRIS": "debris object"}
 _ATTR_WORDS = {"decay_date": "decay date", "launch_date": "launch date",
                "object_type": "object type", "cospar_id": "COSPAR id"}
@@ -112,6 +126,20 @@ def satellite_title(row: dict, site_name: str) -> str:
 
 def _join(words: list[str]) -> str:
     return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1]
+
+
+# Result snippets show roughly the first 160 characters. The entity's own facts come first and
+# are never cut; the page's boilerplate follows only as far as it fits, in a short form if the
+# long one does not.
+DESCRIPTION_BUDGET = 160
+_SHORT_TAIL = "From SATCAT, GCAT and Space-Track."
+
+
+def _with_tail(facts: str, tail: str) -> str:
+    for t in (tail, _SHORT_TAIL):
+        if len(facts) + 1 + len(t) <= DESCRIPTION_BUDGET:
+            return f"{facts} {t}"
+    return facts
 
 
 def satellite_description(row: dict, conflicts: list[str]) -> str:
@@ -135,9 +163,9 @@ def satellite_description(row: dict, conflicts: list[str]) -> str:
     if conflicts:
         words = [_ATTR_WORDS.get(a, a.replace("_", " ")) for a in conflicts]
         sentences.append(f"The catalogs disagree on its {_join(words)}.")
-    sentences.append("Identifier crosswalk, ownership history and every source's claims, "
-                     "resolved from SATCAT, GCAT and Space-Track.")
-    return " ".join(sentences)
+    return _with_tail(" ".join(sentences),
+                      "Identifier crosswalk, ownership history and every source's claims, "
+                      "resolved from SATCAT, GCAT and Space-Track.")
 
 
 def satellite_head(row: dict, origin: str, site_name: str) -> EntityHead:
@@ -225,9 +253,9 @@ def operator_description(row: dict) -> str:
     sentences = [first]
     if row.get("parent_name"):
         sentences.append(f"Part of {row['parent_name']}.")
-    sentences.append("Fleet by status and orbital regime, ownership hierarchy and acquisition "
-                     "history, resolved from SATCAT, GCAT and Space-Track.")
-    return " ".join(sentences)
+    return _with_tail(" ".join(sentences),
+                      "Fleet by status and orbital regime, ownership hierarchy and acquisition "
+                      "history, resolved from SATCAT, GCAT and Space-Track.")
 
 
 def operator_head(row: dict, origin: str, site_name: str) -> EntityHead:
@@ -254,14 +282,19 @@ def operator_head(row: dict, origin: str, site_name: str) -> EntityHead:
 
 # ---- lookup ---------------------------------------------------------------------------------
 
-# route pattern -> (param, SQL, head builder)
-_ENTITY_ROUTES: dict[str, tuple[str, str, Callable[[dict, str, str], EntityHead]]] = {
-    "/resolver/:satelliteId?": ("satelliteId", _SATELLITE_SQL, satellite_head),
-    "/operators/:operatorId?": ("operatorId", _OPERATOR_SQL, operator_head),
+# route pattern -> (param, SQL, head builder, merged-id SQL and path prefix, or None)
+_ENTITY_ROUTES: dict[
+    str, tuple[str, str, Callable[[dict, str, str], EntityHead], tuple[str, str] | None]
+] = {
+    "/resolver/:satelliteId?": ("satelliteId", _SATELLITE_SQL, satellite_head,
+                                (_MERGED_SQL, "/resolver/")),
+    "/operators/:operatorId?": ("operatorId", _OPERATOR_SQL, operator_head, None),
 }
 
+Result = EntityHead | Moved | _NotFound
+
 _lock = threading.Lock()
-_cached: OrderedDict[tuple[str, int], tuple[float, EntityHead | _NotFound]] = OrderedDict()
+_cached: OrderedDict[tuple[str, int], tuple[float, Result]] = OrderedDict()
 
 
 def clear_cache() -> None:
@@ -269,8 +302,16 @@ def clear_cache() -> None:
         _cached.clear()
 
 
+# A head is not worth holding a page for: a connect that stalls (a paused container, a network
+# hiccup) or a statement that runs long gives up and the generic route head is served, so a
+# crawler walking the sitemap during a slow spell cannot pin the shared threadpool.
+CONNECT_TIMEOUT_S = 2
+STATEMENT_TIMEOUT_MS = 1500
+
+
 def _connect() -> psycopg.Connection:
-    conn = get_conn()
+    conn = get_conn(connect_timeout=CONNECT_TIMEOUT_S,
+                    options=f"-c statement_timeout={STATEMENT_TIMEOUT_MS}")
     conn.row_factory = dict_row
     conn.read_only = True
     return conn
@@ -278,13 +319,14 @@ def _connect() -> psycopg.Connection:
 
 def lookup(pattern: str, params: dict[str, str], origin: str, site_name: str,
            connect: Callable[[], psycopg.Connection] | None = None
-           ) -> EntityHead | _NotFound | None:
-    """The head for an entity route's id: an EntityHead, NOT_FOUND, or None for "not an entity
-    route, no id, or the database could not answer" (the generic route head applies)."""
+           ) -> Result | None:
+    """The head for an entity route's id: an EntityHead, Moved (a satellite merged into
+    another; the caller redirects), NOT_FOUND, or None for "not an entity route, no id, or the
+    database could not answer" (the generic route head applies)."""
     spec = _ENTITY_ROUTES.get(pattern)
     if spec is None:
         return None
-    param, sql, build = spec
+    param, sql, build, merged = spec
     raw = params.get(param)
     if raw is None:
         return None
@@ -306,6 +348,10 @@ def lookup(pattern: str, params: dict[str, str], origin: str, site_name: str,
             with conn.cursor() as cur:
                 cur.execute(sql, (key[1],))
                 row = cur.fetchone()
+                survivor = None
+                if row is None and merged is not None:
+                    cur.execute(merged[0], (key[1],))
+                    survivor = cur.fetchone()
         finally:
             conn.close()
     except (psycopg.Error, OSError) as exc:
@@ -313,7 +359,13 @@ def lookup(pattern: str, params: dict[str, str], origin: str, site_name: str,
         log.warning("entity head lookup failed for %s %s (%s); serving the route head",
                     *key, exc)
         return None
-    result = NOT_FOUND if row is None else build(row, origin, site_name)
+    result: Result
+    if row is not None:
+        result = build(row, origin, site_name)
+    elif survivor is not None:
+        result = Moved(f"{merged[1]}{_first(survivor)}")
+    else:
+        result = NOT_FOUND
     if use_cache:
         with _lock:
             _cached[key] = (now + TTL_S, result)
@@ -323,8 +375,6 @@ def lookup(pattern: str, params: dict[str, str], origin: str, site_name: str,
     return result
 
 
-def jsonld_script(data: dict) -> str:
-    """A <script type="application/ld+json"> whose content cannot end the element early."""
-    body = (json.dumps(data, ensure_ascii=False, separators=(",", ":"))
-            .replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026"))
-    return f'<script type="application/ld+json" data-entity>{body}</script>'
+def _first(row):
+    # dict rows from _connect, tuples from a plain connection
+    return next(iter(row.values())) if isinstance(row, dict) else row[0]

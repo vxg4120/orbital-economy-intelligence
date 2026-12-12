@@ -152,6 +152,54 @@ def canonical_for(routes: Routes, m: Match, query_string: str = "") -> str:
     return f"{routes.origin}{path}" + (f"?{urlencode(kept)}" if kept else "")
 
 
+def section_paths(routes: Routes) -> list[tuple[Route, str]]:
+    """Every indexable section of the table, in table order, with its path: a route with no
+    required id and no ``noindex`` (the app's sitemap, api/sitemap.py, lists these)."""
+    out: list[tuple[Route, str]] = []
+    for r in routes.routes:
+        if r.noindex or any(_PARAM.match(seg) and not seg.endswith("?")
+                            for seg in r.pattern.strip("/").split("/")):
+            continue
+        out.append((r, _generate_path(r.pattern, {})))
+    return out
+
+
+# ---- entity heads ---------------------------------------------------------------------------
+# What api/entity_head.py hands render_head for an entity route's id. Defined here, not there,
+# so this renderer stays free of the database layer that module reads through.
+
+
+@dataclass(frozen=True)
+class EntityHead:
+    title: str
+    description: str
+    canonical_path: str
+    jsonld: dict
+
+
+@dataclass(frozen=True)
+class Moved:
+    """The id was merged into another entity: a permanent redirect to the survivor's path."""
+    path: str
+
+
+class _NotFound:
+    def __repr__(self) -> str:
+        return "NOT_FOUND"
+
+
+NOT_FOUND = _NotFound()
+
+Entity = EntityHead | Moved | _NotFound | None
+
+
+def jsonld_script(data: dict) -> str:
+    """A <script type="application/ld+json"> whose content cannot end the element early."""
+    body = (json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+            .replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026"))
+    return f'<script type="application/ld+json" data-entity>{body}</script>'
+
+
 # ---- head rewriting -------------------------------------------------------------------------
 
 _TITLE = re.compile(r"<title>.*?</title>", re.S)
@@ -179,7 +227,8 @@ def _set(shell: str, key: str, value: str) -> str:
 
 
 def render_head(
-    shell: str, path: str, query_string: str = "", routes: Routes | None = None, entity=None
+    shell: str, path: str, query_string: str = "", routes: Routes | None = None,
+    entity: Entity = None,
 ) -> tuple[str, int]:
     """The shell with its head rewritten for ``path``: (html, status).
 
@@ -192,10 +241,9 @@ def render_head(
     with a 404, as for an unmatched path. Either way the canonical link (or the robots tag)
     carries ``data-entity`` set to the requested path, which tells the client (web/src/seo.ts)
     that this head was written for that location, so it leaves the head alone until the user
-    navigates elsewhere. None keeps the route's head.
+    navigates elsewhere. None keeps the route's head, and so does Moved, which the caller
+    answers with a redirect before rendering anything (api/main.py).
     """
-    from api import entity_head  # imported here: it pulls in the database layer
-
     if routes is None:
         routes = load_routes()
     if isinstance(query_string, bytes):
@@ -205,10 +253,10 @@ def render_head(
         return _not_found(shell, routes), 404
     # the path as the browser's location.pathname spells it, which the client compares
     marker = f' data-entity="{html.escape(quote(path, safe=_PATH_SAFE + "/"), quote=True)}"'
-    if entity is entity_head.NOT_FOUND:
+    if entity is NOT_FOUND:
         return _not_found(shell, routes, marker=marker), 404
 
-    if isinstance(entity, entity_head.EntityHead):
+    if isinstance(entity, EntityHead):
         title, description = entity.title, entity.description
     else:
         entity = None
@@ -234,7 +282,7 @@ def render_head(
     out = _CANONICAL.sub(f'<link rel="canonical" href="{esc}"{marker} />\n    ', out, count=1)
     out = _set(out, "og:url", canonical)
     if entity is not None:
-        out = out.replace("</head>", f"{entity_head.jsonld_script(entity.jsonld)}\n  </head>", 1)
+        out = out.replace("</head>", f"{jsonld_script(entity.jsonld)}\n  </head>", 1)
     return out, 200
 
 

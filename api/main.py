@@ -91,7 +91,7 @@ def health():
 _WEB_DIST = pathlib.Path(__file__).resolve().parent.parent / "web" / "dist"
 if (_WEB_DIST / "index.html").exists():
     # Imported lazily so the API has no hard dependency on the SPA being built.
-    from fastapi.responses import HTMLResponse
+    from fastapi.responses import HTMLResponse, RedirectResponse
     from fastapi.staticfiles import StaticFiles
     from starlette.concurrency import run_in_threadpool
 
@@ -146,9 +146,12 @@ if (_WEB_DIST / "index.html").exists():
                     entity_head.lookup, m.route.pattern, m.params, _ROUTES.origin,
                     _ROUTES.site_name,
                 )
-            body, status = seo.render_head(
-                _SHELL, "/" + path, scope.get("query_string", b""), _ROUTES, entity
-            )
+            query = scope.get("query_string", b"")
+            if isinstance(entity, seo.Moved):
+                # a satellite merged into another: its old URL keeps its standing on the survivor
+                qs = query.decode("latin-1") if isinstance(query, bytes) else query
+                return RedirectResponse(entity.path + (f"?{qs}" if qs else ""), status_code=301)
+            body, status = seo.render_head(_SHELL, "/" + path, query, _ROUTES, entity)
             # never heuristically cached: a deploy renames the hashed assets the shell loads
             return HTMLResponse(body, status_code=status, headers={"cache-control": "no-cache"})
 

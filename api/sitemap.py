@@ -26,7 +26,7 @@ from xml.sax.saxutils import escape
 import psycopg
 
 from api import cache
-from api.seo import _PARAM, Routes, _generate_path
+from api.seo import Routes, section_paths
 
 log = logging.getLogger(__name__)
 
@@ -83,13 +83,7 @@ _entities = cache.register("sitemap-entities", entity_entries)
 
 def static_entries(routes: Routes) -> list[Entry]:
     """Every indexable section of the route table, in table order."""
-    out: list[Entry] = []
-    for r in routes.routes:
-        if r.noindex or any(_PARAM.match(seg) and not seg.endswith("?")
-                            for seg in r.pattern.strip("/").split("/")):
-            continue
-        out.append(Entry(_generate_path(r.pattern, {}), r.changefreq, r.priority))
-    return out
+    return [Entry(path, r.changefreq, r.priority) for r, path in section_paths(routes)]
 
 
 def entries(routes: Routes, db) -> list[Entry]:
