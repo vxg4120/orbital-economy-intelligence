@@ -9,11 +9,12 @@ import pathlib
 import warnings
 import xml.etree.ElementTree as ET
 
+import psycopg
 import pytest
 from psycopg.rows import dict_row
 
 from api import seo, sitemap
-from api.deps import get_db
+from api.routers.sitemap import optional_db
 
 with warnings.catch_warnings():
     warnings.simplefilter("ignore")
@@ -125,12 +126,14 @@ class _StubDB:
 def client_with():
     from api.main import app
 
-    def make(sats=(), ops=()):
-        app.dependency_overrides[get_db] = lambda: _StubDB(sats, ops)
+    def make(sats=(), ops=(), db=None):
+        # db: a stand-in connection, or "down" for no connection at all
+        db = db or _StubDB(sats, ops)
+        app.dependency_overrides[optional_db] = lambda: None if db == "down" else db
         return TestClient(app)
 
     yield make
-    app.dependency_overrides.pop(get_db, None)
+    app.dependency_overrides.pop(optional_db, None)
 
 
 def test_the_app_serves_xml_with_sections_and_entities(client_with):
@@ -150,6 +153,23 @@ def test_numbered_parts_404_unless_the_sitemap_is_chunked(client_with, monkeypat
     assert ET.fromstring(client.get("/sitemap.xml").text).tag.endswith("sitemapindex")
     assert len(_urls(client_with(sats=range(1, 4)).get("/sitemap-2.xml").text)) == 5
     assert client_with(sats=range(1, 4)).get("/sitemap-3.xml").status_code == 404
+
+
+def test_with_the_database_down_the_sections_are_still_served(client_with):
+    r = client_with(db="down").get("/sitemap.xml")
+    assert r.status_code == 200
+    assert [loc for loc, _, _ in _urls(r.text)] == [
+        f"{ORIGIN}{e.path}" for e in sitemap.static_entries(ROUTES)]
+
+
+def test_a_failing_entity_read_is_not_a_500(client_with):
+    class _Down(_StubDB):
+        def execute(self, *_):
+            raise psycopg.OperationalError("database is down")
+
+    r = client_with(db=_Down((), ())).get("/sitemap.xml")
+    assert r.status_code == 200
+    assert len(_urls(r.text)) == len(sitemap.static_entries(ROUTES))
 
 
 # ---- the entity list against a database ----------------------------------------------------

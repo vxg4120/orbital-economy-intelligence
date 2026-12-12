@@ -19,11 +19,16 @@ when the nightly rebuilds the graph.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from xml.sax.saxutils import escape
 
+import psycopg
+
 from api import cache
 from api.seo import _PARAM, Routes, _generate_path
+
+log = logging.getLogger(__name__)
 
 CHUNK = 45_000
 _NS = "http://www.sitemaps.org/schemas/sitemap/0.9"
@@ -88,7 +93,15 @@ def static_entries(routes: Routes) -> list[Entry]:
 
 
 def entries(routes: Routes, db) -> list[Entry]:
-    return static_entries(routes) + _entities.get(db)
+    """The sections, then the entity pages. ``db`` is None when no connection could be opened:
+    a warm list is still served, and with none the sections alone, never a 500, so a crawler
+    that arrives while the database is down still reads a valid sitemap."""
+    try:
+        found = _entities.get(db) if db is not None or cache.is_enabled() else []
+    except psycopg.Error:
+        log.warning("sitemap: database unavailable; serving the sections alone", exc_info=True)
+        found = []
+    return static_entries(routes) + found
 
 
 def _urlset(origin: str, items: list[Entry]) -> str:

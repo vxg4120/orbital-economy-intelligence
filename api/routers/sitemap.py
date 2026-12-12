@@ -5,7 +5,9 @@ and never the shell. The XML itself is built in api/sitemap.py.
 """
 
 import functools
+from collections.abc import Iterator
 
+import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Response
 
 from api import seo, sitemap
@@ -21,6 +23,21 @@ def _routes() -> seo.Routes:
     return seo.load_routes()
 
 
+def optional_db() -> Iterator[psycopg.Connection | None]:
+    """api.deps.get_db, or None when no connection can be opened (api.sitemap.entries then
+    serves what it can rather than a 500)."""
+    gen = get_db()
+    try:
+        conn = next(gen)
+    except psycopg.OperationalError:
+        yield None
+        return
+    try:
+        yield conn
+    finally:
+        gen.close()
+
+
 def _xml(body: str | None) -> Response:
     if body is None:
         raise HTTPException(status_code=404, detail="no such sitemap")
@@ -28,13 +45,13 @@ def _xml(body: str | None) -> Response:
 
 
 @router.get("/sitemap.xml", include_in_schema=False)
-def sitemap_xml(db=Depends(get_db)):
+def sitemap_xml(db=Depends(optional_db)):
     routes = _routes()
     return _xml(sitemap.render(routes, sitemap.entries(routes, db)))
 
 
 @router.get("/sitemap-{part}.xml", include_in_schema=False)
-def sitemap_part(part: str, db=Depends(get_db)):
+def sitemap_part(part: str, db=Depends(optional_db)):
     # a crawler's /sitemap-x.xml is a missing file (404), not a malformed request (422)
     if not part.isascii() or not part.isdigit() or len(part) > 6:
         raise HTTPException(status_code=404, detail="no such sitemap")

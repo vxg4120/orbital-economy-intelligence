@@ -308,8 +308,10 @@ def lookup(pattern: str, params: dict[str, str], origin: str, site_name: str,
                 row = cur.fetchone()
         finally:
             conn.close()
-    except (psycopg.Error, OSError):
-        log.exception("entity head lookup failed for %s %s; serving the route head", *key)
+    except (psycopg.Error, OSError) as exc:
+        # one line, not a traceback: during an outage every deep link would log one
+        log.warning("entity head lookup failed for %s %s (%s); serving the route head",
+                    *key, exc)
         return None
     result = NOT_FOUND if row is None else build(row, origin, site_name)
     if use_cache:
