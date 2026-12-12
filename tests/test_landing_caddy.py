@@ -176,6 +176,20 @@ def test_spa_hosts_answer_probes_and_robots_before_the_proxy(landing):
         assert (status, body) == (200, SHELL), path
 
 
+def test_orbital_sitemap_comes_from_the_app_and_exo_keeps_its_literal(landing):
+    """orbital's sitemap is built by the app from its route table (api/sitemap.py), so Caddy
+    passes it through; exo's app serves none yet, so Caddy still answers with its literal."""
+    _, _, orbital, exo = landing
+    for path in ("/sitemap.xml", "/sitemap-2.xml"):
+        status, body, _ = _get(orbital + path)
+        assert (status, body) == (200, SHELL), path  # the stub upstream answered
+    status, body, headers = _get(exo + "/sitemap.xml")
+    assert status == 200
+    assert headers["Content-Type"] == "application/xml; charset=utf-8"
+    assert body.startswith(b'<?xml version="1.0" encoding="UTF-8"?><urlset')
+    assert b"<loc>https://exo.vibcreates.com/</loc>" in body
+
+
 def test_only_a_real_bundle_is_cached_for_a_year(landing):
     """Bundles are content-hashed, so a year of caching can never serve a stale one. But a
     missing bundle comes back as the SPA shell with a 200; cached immutably under its hashed

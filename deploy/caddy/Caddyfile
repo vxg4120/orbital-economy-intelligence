@@ -26,16 +26,16 @@
 	}
 	respond @probe 404
 
-	# Crawlers asking for robots.txt or sitemap.xml were handed the SPA shell with a 200, which
-	# search engines read as a broken sitemap. Each host passes its sitemap body as {args[1]}.
+	# Crawlers asking for robots.txt were handed the SPA shell with a 200. The Sitemap line names
+	# the host that was asked, so it follows a domain move on its own. /sitemap.xml itself goes
+	# to the app, which builds it from its route table's origin (orbital: api/sitemap.py), unless
+	# the host block answers it first (exo, below).
 	respond /robots.txt <<TXT
 		User-agent: *
 		Allow: /
 
 		Sitemap: https://{host}/sitemap.xml
 		TXT 200
-	header /sitemap.xml Content-Type "application/xml; charset=utf-8"
-	respond /sitemap.xml {args[1]} 200
 
 	# Vite names every bundle by its content hash (index-vraI7x54.js), so a changed file is a new
 	# URL and a year of caching can never serve a stale one; index.html lives outside /assets/
@@ -140,7 +140,7 @@ www.{$BASE_DOMAIN} {
 		Permissions-Policy "camera=(), microphone=(), geolocation=(self)"
 	}
 
-	import spa oei-api:8600 `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://orbital.vibcreates.com/</loc><changefreq>daily</changefreq><priority>1.0</priority></url><url><loc>https://orbital.vibcreates.com/resolver</loc><changefreq>daily</changefreq></url><url><loc>https://orbital.vibcreates.com/conflicts</loc><changefreq>daily</changefreq></url><url><loc>https://orbital.vibcreates.com/operators</loc><changefreq>daily</changefreq></url><url><loc>https://orbital.vibcreates.com/review</loc><changefreq>weekly</changefreq></url><url><loc>https://orbital.vibcreates.com/buses</loc><changefreq>daily</changefreq></url><url><loc>https://orbital.vibcreates.com/reachability</loc><changefreq>daily</changefreq></url><url><loc>https://orbital.vibcreates.com/filings</loc><changefreq>daily</changefreq></url></urlset>`
+	import spa oei-api:8600
 }
 
 # ExoDossier — exoplanet candidate vetting
@@ -161,7 +161,13 @@ www.{$BASE_DOMAIN} {
 		Permissions-Policy "camera=(), microphone=(), geolocation=()"
 	}
 
-	import spa exo-api:8700 `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://exo.vibcreates.com/</loc><changefreq>daily</changefreq><priority>1.0</priority></url><url><loc>https://exo.vibcreates.com/search</loc><changefreq>daily</changefreq></url><url><loc>https://exo.vibcreates.com/conflicts</loc><changefreq>daily</changefreq></url><url><loc>https://exo.vibcreates.com/lightcurves</loc><changefreq>weekly</changefreq></url><url><loc>https://exo.vibcreates.com/followup</loc><changefreq>daily</changefreq></url><url><loc>https://exo.vibcreates.com/about</loc><changefreq>monthly</changefreq></url></urlset>`
+	# exo's sitemap is still this literal: its app does not serve /sitemap.xml yet. Once it does,
+	# delete these two lines and the request falls through to exo-api like orbital's. The <loc>s
+	# spell the host out, so they must change with an exo move until then.
+	header /sitemap.xml Content-Type "application/xml; charset=utf-8"
+	respond /sitemap.xml `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://exo.vibcreates.com/</loc><changefreq>daily</changefreq><priority>1.0</priority></url><url><loc>https://exo.vibcreates.com/search</loc><changefreq>daily</changefreq></url><url><loc>https://exo.vibcreates.com/conflicts</loc><changefreq>daily</changefreq></url><url><loc>https://exo.vibcreates.com/lightcurves</loc><changefreq>weekly</changefreq></url><url><loc>https://exo.vibcreates.com/followup</loc><changefreq>daily</changefreq></url><url><loc>https://exo.vibcreates.com/about</loc><changefreq>monthly</changefreq></url></urlset>` 200
+
+	import spa exo-api:8700
 }
 
 # Domain move switches. "off" imports a file that defines nothing; "on" imports the www -> apex

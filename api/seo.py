@@ -33,6 +33,9 @@ class Route:
     end: bool = True
     noindex: bool = False
     canonical_params: tuple[str, ...] = ()
+    # for the app's sitemap (api/sitemap.py); absent leaves the tag out
+    changefreq: str | None = None
+    priority: str | None = None
 
 
 @dataclass(frozen=True)
@@ -69,6 +72,8 @@ def parse_routes(data: dict) -> Routes:
             end=r.get("end", True),
             noindex=bool(r.get("noindex", False)),
             canonical_params=tuple(r.get("canonicalParams", ())),
+            changefreq=r.get("changefreq"),
+            priority=r.get("priority"),
         )
         if route.pattern == "*":
             not_found = route
