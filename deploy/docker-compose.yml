@@ -70,6 +70,12 @@ services:
     environment:
       BASE_DOMAIN: ${BASE_DOMAIN:?set BASE_DOMAIN in .env}
       ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL in .env}
+      # Each app's host. Unset, they stay the subdomains served since launch; README "Domain move"
+      # covers pointing one at its own apex and turning on its *_MOVE redirects.
+      ORBITAL_DOMAIN: ${ORBITAL_DOMAIN:-orbital.${BASE_DOMAIN}}
+      EXO_DOMAIN: ${EXO_DOMAIN:-exo.${BASE_DOMAIN}}
+      ORBITAL_MOVE: ${ORBITAL_MOVE:-off}
+      EXO_MOVE: ${EXO_MOVE:-off}
     volumes:
       # Mount the directory: git/editor atomic file replacement must remain visible
       # inside the container when Caddy validates/reloads its configuration.

@@ -1,6 +1,13 @@
 # Caddy reverse proxy with automatic Let's Encrypt TLS.
-# {$BASE_DOMAIN} / {$ACME_EMAIL} are injected from the caddy container environment
-# (set in .env). Certs auto-provision once the A records point here and 80/443 are open.
+# {$BASE_DOMAIN}, {$ACME_EMAIL}, {$ORBITAL_DOMAIN}, {$EXO_DOMAIN}, {$ORBITAL_MOVE} and
+# {$EXO_MOVE} are injected from the caddy container environment (set in .env; docker-compose.yml
+# fills the defaults). Certs auto-provision once the A records point here and 80/443 are open.
+#
+# Each app's host is its own variable, so moving an app to a new domain is a config change.
+# Unset, ORBITAL_DOMAIN is orbital.{$BASE_DOMAIN} and EXO_DOMAIN is exo.{$BASE_DOMAIN}, the hosts
+# served since launch. The redirects that go with a move (www to the new apex, and a 301 from the
+# old subdomain to the new apex) live in move/<app>-on.caddy and are imported only when that
+# app's *_MOVE flag is "on" (bottom of this file). deploy/README.md "Domain move" has the order.
 
 {
 	email {$ACME_EMAIL}
@@ -112,7 +119,7 @@ www.{$BASE_DOMAIN} {
 }
 
 # Satellite platform — Orbital Economy Intelligence
-orbital.{$BASE_DOMAIN} {
+{$ORBITAL_DOMAIN} {
 	log {
 		output file /data/access/orbital.log {
 			roll_size 25MiB
@@ -137,7 +144,7 @@ orbital.{$BASE_DOMAIN} {
 }
 
 # ExoDossier — exoplanet candidate vetting
-exo.{$BASE_DOMAIN} {
+{$EXO_DOMAIN} {
 	log {
 		output file /data/access/exo.log {
 			roll_size 25MiB
@@ -156,3 +163,9 @@ exo.{$BASE_DOMAIN} {
 
 	import spa exo-api:8700 `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://exo.vibcreates.com/</loc><changefreq>daily</changefreq><priority>1.0</priority></url><url><loc>https://exo.vibcreates.com/search</loc><changefreq>daily</changefreq></url><url><loc>https://exo.vibcreates.com/conflicts</loc><changefreq>daily</changefreq></url><url><loc>https://exo.vibcreates.com/lightcurves</loc><changefreq>weekly</changefreq></url><url><loc>https://exo.vibcreates.com/followup</loc><changefreq>daily</changefreq></url><url><loc>https://exo.vibcreates.com/about</loc><changefreq>monthly</changefreq></url></urlset>`
 }
+
+# Domain move switches. "off" imports a file that defines nothing; "on" imports the www -> apex
+# redirect for the new apex and the 301 from the old subdomain (path and query kept). Any other
+# value names a file that does not exist, so Caddy refuses the config instead of guessing.
+import move/orbital-{$ORBITAL_MOVE:off}.caddy
+import move/exo-{$EXO_MOVE:off}.caddy
