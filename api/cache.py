@@ -91,6 +91,13 @@ class WarmCache:
         # No value yet (first request during a cold start, or every refresh so far has failed).
         return self._refresh(only_if_missing=True)
 
+    def peek(self) -> Any:
+        """The warm value, or None when none has been computed yet. Never touches the database:
+        for a caller that would rather serve something generic than wait on a cold compute (the
+        server-rendered /starlink head, api/starlink_head.py)."""
+        with self._lock:
+            return self._value if self._has_value else None
+
     def _refresh(self, *, only_if_missing: bool = False) -> Any:
         # Serialize computations, but keep the payload lock free during database work so warm
         # readers never wait on a refresh. Cold callers recheck after waiting: another request

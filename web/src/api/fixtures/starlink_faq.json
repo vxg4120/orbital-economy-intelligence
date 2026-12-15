@@ -1,0 +1,47 @@
+{
+  "_comment": "Expected FAQ for starlink.json: api/starlink_head.py faq() and web/src/views/Starlink.tsx starlinkFaq() must both produce exactly this (tests/test_starlink_head.py, web/src/__tests__/starlink.test.tsx).",
+  "with_status": [
+    {
+      "q": "How many Starlink satellites are in orbit?",
+      "a": "6,865 as of Oct 16, 2026: every Starlink satellite launched by that date that has no recorded reentry on or before it. Of those, 6,465 have an active latest status in the catalogs (a catalog status, not a SpaceX figure)."
+    },
+    {
+      "q": "How many Starlink satellites have been launched?",
+      "a": "10,260 from the first launch on May 24, 2019 through Oct 16, 2026, 1,740 of them in 2026."
+    },
+    {
+      "q": "How many Starlink satellites have reentered or fallen back to Earth?",
+      "a": "3,395 had reentered the atmosphere by Oct 16, 2026: 965 in 2026 and 92 in the 30 days to Oct 16, 2026."
+    },
+    {
+      "q": "Which satellites count as Starlink here?",
+      "a": "Payloads whose catalog name begins with Starlink, Direct-to-Cell satellites included. A newly launched satellite counts once a catalog lists it under a Starlink name. The TINTIN prototypes are not counted, and neither are the rocket bodies and debris from Starlink launches."
+    },
+    {
+      "q": "Why does this count differ from other Starlink counts?",
+      "a": "This page counts payloads by name, through the latest catalog update. Counts that go by owner, such as the constellation race on the Overview, can count a new satellite only once a catalog names its owner, and that attribution lags behind new launches. Operator figures and other trackers can also differ in what they count as in orbit."
+    }
+  ],
+  "without_status": [
+    {
+      "q": "How many Starlink satellites are in orbit?",
+      "a": "6,865 as of Oct 16, 2026: every Starlink satellite launched by that date that has no recorded reentry on or before it."
+    },
+    {
+      "q": "How many Starlink satellites have been launched?",
+      "a": "10,260 from the first launch on May 24, 2019 through Oct 16, 2026, 1,740 of them in 2026."
+    },
+    {
+      "q": "How many Starlink satellites have reentered or fallen back to Earth?",
+      "a": "3,395 had reentered the atmosphere by Oct 16, 2026: 965 in 2026 and 92 in the 30 days to Oct 16, 2026."
+    },
+    {
+      "q": "Which satellites count as Starlink here?",
+      "a": "Payloads whose catalog name begins with Starlink, Direct-to-Cell satellites included. A newly launched satellite counts once a catalog lists it under a Starlink name. The TINTIN prototypes are not counted, and neither are the rocket bodies and debris from Starlink launches."
+    },
+    {
+      "q": "Why does this count differ from other Starlink counts?",
+      "a": "This page counts payloads by name, through the latest catalog update. Counts that go by owner, such as the constellation race on the Overview, can count a new satellite only once a catalog names its owner, and that attribution lags behind new launches. Operator figures and other trackers can also differ in what they count as in orbit."
+    }
+  ]
+}

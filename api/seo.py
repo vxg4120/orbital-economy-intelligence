@@ -175,6 +175,11 @@ class EntityHead:
     description: str
     canonical_path: str
     jsonld: dict
+    # Optional prerendered body for the page (HTML the builder has already escaped), written
+    # into the .prerender block in place of the route's heading and description; the site nav
+    # still follows it. A page with live numbers (/starlink, api/starlink_head.py) sets it so
+    # what a crawler reads in the body is what the head and the JSON-LD say.
+    body: str | None = None
 
 
 @dataclass(frozen=True)
@@ -262,7 +267,8 @@ def render_head(
         entity = None
         title, description = m.route.title, m.route.description
     out = _apply_text(shell, title, description)
-    out = _fill_root(out, routes, title, description)
+    out = _fill_root(out, routes, title, description,
+                     inner=entity.body if entity is not None else None)
     out = _ROBOTS.sub("", out)
     if m.route.noindex:
         # a matched route the table keeps out of the index: served, but with no canonical and
@@ -329,7 +335,10 @@ def _heading(routes: Routes, title: str) -> str:
     return title[: -len(suffix)] if title.endswith(suffix) else title
 
 
-def _fill_root(shell: str, routes: Routes, title: str, description: str) -> str:
+def _fill_root(shell: str, routes: Routes, title: str, description: str,
+               inner: str | None = None) -> str:
+    """Fill #root with the heading and description (or ``inner``, prerendered HTML the caller
+    has already escaped) and the site nav."""
     links = []
     for r in routes.routes:
         # a route that needs an id has no page of its own to link to
@@ -339,11 +348,11 @@ def _fill_root(shell: str, routes: Routes, title: str, description: str) -> str:
         path = _generate_path(r.pattern, {})
         label = "Overview" if path == "/" else _heading(routes, r.title)
         links.append(f'<li><a href="{html.escape(path, quote=True)}">{html.escape(label)}</a></li>')
-    block = (
-        '<div id="root"{attrs}><div class="prerender">'
-        f"<h1>{html.escape(_heading(routes, title))}</h1>"
-        f"<p>{html.escape(description)}</p>"
-        f'<nav aria-label="{html.escape(routes.site_name, quote=True)}"><ul>{"".join(links)}</ul></nav>'
-        "<!-- /prerender --></div></div>"
-    )
+    if inner is None:
+        inner = (f"<h1>{html.escape(_heading(routes, title))}</h1>"
+                 f"<p>{html.escape(description)}</p>")
+    nav = (f'<nav aria-label="{html.escape(routes.site_name, quote=True)}">'
+           f'<ul>{"".join(links)}</ul></nav>')
+    block = ('<div id="root"{attrs}><div class="prerender">' + inner + nav
+             + "<!-- /prerender --></div></div>")
     return _ROOT_DIV.sub(lambda m: block.replace("{attrs}", m.group("attrs"), 1), shell, count=1)

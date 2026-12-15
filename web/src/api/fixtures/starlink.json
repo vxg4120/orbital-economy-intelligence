@@ -1,0 +1,778 @@
+{
+  "as_of": "2026-10-16",
+  "in_orbit": 6865,
+  "operational": 6465,
+  "launched_total": 10260,
+  "reentered_total": 3395,
+  "year": 2026,
+  "launched_ytd": 1740,
+  "reentered_ytd": 965,
+  "reentered_30d": 92,
+  "first_launch": "2019-05-24",
+  "monthly": [
+    {
+      "month": "2019-05",
+      "launched": 60,
+      "reentered": 0,
+      "in_orbit": 60,
+      "partial": false
+    },
+    {
+      "month": "2019-06",
+      "launched": 0,
+      "reentered": 0,
+      "in_orbit": 60,
+      "partial": false
+    },
+    {
+      "month": "2019-07",
+      "launched": 0,
+      "reentered": 0,
+      "in_orbit": 60,
+      "partial": false
+    },
+    {
+      "month": "2019-08",
+      "launched": 0,
+      "reentered": 0,
+      "in_orbit": 60,
+      "partial": false
+    },
+    {
+      "month": "2019-09",
+      "launched": 0,
+      "reentered": 0,
+      "in_orbit": 60,
+      "partial": false
+    },
+    {
+      "month": "2019-10",
+      "launched": 0,
+      "reentered": 0,
+      "in_orbit": 60,
+      "partial": false
+    },
+    {
+      "month": "2019-11",
+      "launched": 60,
+      "reentered": 0,
+      "in_orbit": 120,
+      "partial": false
+    },
+    {
+      "month": "2019-12",
+      "launched": 0,
+      "reentered": 0,
+      "in_orbit": 120,
+      "partial": false
+    },
+    {
+      "month": "2020-01",
+      "launched": 60,
+      "reentered": 0,
+      "in_orbit": 180,
+      "partial": false
+    },
+    {
+      "month": "2020-02",
+      "launched": 60,
+      "reentered": 0,
+      "in_orbit": 240,
+      "partial": false
+    },
+    {
+      "month": "2020-03",
+      "launched": 80,
+      "reentered": 0,
+      "in_orbit": 320,
+      "partial": false
+    },
+    {
+      "month": "2020-04",
+      "launched": 60,
+      "reentered": 0,
+      "in_orbit": 380,
+      "partial": false
+    },
+    {
+      "month": "2020-05",
+      "launched": 60,
+      "reentered": 0,
+      "in_orbit": 440,
+      "partial": false
+    },
+    {
+      "month": "2020-06",
+      "launched": 80,
+      "reentered": 0,
+      "in_orbit": 520,
+      "partial": false
+    },
+    {
+      "month": "2020-07",
+      "launched": 60,
+      "reentered": 0,
+      "in_orbit": 580,
+      "partial": false
+    },
+    {
+      "month": "2020-08",
+      "launched": 60,
+      "reentered": 0,
+      "in_orbit": 640,
+      "partial": false
+    },
+    {
+      "month": "2020-09",
+      "launched": 80,
+      "reentered": 0,
+      "in_orbit": 720,
+      "partial": false
+    },
+    {
+      "month": "2020-10",
+      "launched": 60,
+      "reentered": 0,
+      "in_orbit": 780,
+      "partial": false
+    },
+    {
+      "month": "2020-11",
+      "launched": 60,
+      "reentered": 0,
+      "in_orbit": 840,
+      "partial": false
+    },
+    {
+      "month": "2020-12",
+      "launched": 80,
+      "reentered": 0,
+      "in_orbit": 920,
+      "partial": false
+    },
+    {
+      "month": "2021-01",
+      "launched": 80,
+      "reentered": 15,
+      "in_orbit": 985,
+      "partial": false
+    },
+    {
+      "month": "2021-02",
+      "launched": 80,
+      "reentered": 10,
+      "in_orbit": 1055,
+      "partial": false
+    },
+    {
+      "month": "2021-03",
+      "launched": 100,
+      "reentered": 15,
+      "in_orbit": 1140,
+      "partial": false
+    },
+    {
+      "month": "2021-04",
+      "launched": 80,
+      "reentered": 10,
+      "in_orbit": 1210,
+      "partial": false
+    },
+    {
+      "month": "2021-05",
+      "launched": 80,
+      "reentered": 15,
+      "in_orbit": 1275,
+      "partial": false
+    },
+    {
+      "month": "2021-06",
+      "launched": 100,
+      "reentered": 10,
+      "in_orbit": 1365,
+      "partial": false
+    },
+    {
+      "month": "2021-07",
+      "launched": 80,
+      "reentered": 15,
+      "in_orbit": 1430,
+      "partial": false
+    },
+    {
+      "month": "2021-08",
+      "launched": 80,
+      "reentered": 10,
+      "in_orbit": 1500,
+      "partial": false
+    },
+    {
+      "month": "2021-09",
+      "launched": 100,
+      "reentered": 15,
+      "in_orbit": 1585,
+      "partial": false
+    },
+    {
+      "month": "2021-10",
+      "launched": 80,
+      "reentered": 10,
+      "in_orbit": 1655,
+      "partial": false
+    },
+    {
+      "month": "2021-11",
+      "launched": 80,
+      "reentered": 15,
+      "in_orbit": 1720,
+      "partial": false
+    },
+    {
+      "month": "2021-12",
+      "launched": 100,
+      "reentered": 10,
+      "in_orbit": 1810,
+      "partial": false
+    },
+    {
+      "month": "2022-01",
+      "launched": 100,
+      "reentered": 25,
+      "in_orbit": 1885,
+      "partial": false
+    },
+    {
+      "month": "2022-02",
+      "launched": 100,
+      "reentered": 20,
+      "in_orbit": 1965,
+      "partial": false
+    },
+    {
+      "month": "2022-03",
+      "launched": 120,
+      "reentered": 25,
+      "in_orbit": 2060,
+      "partial": false
+    },
+    {
+      "month": "2022-04",
+      "launched": 100,
+      "reentered": 20,
+      "in_orbit": 2140,
+      "partial": false
+    },
+    {
+      "month": "2022-05",
+      "launched": 100,
+      "reentered": 25,
+      "in_orbit": 2215,
+      "partial": false
+    },
+    {
+      "month": "2022-06",
+      "launched": 120,
+      "reentered": 20,
+      "in_orbit": 2315,
+      "partial": false
+    },
+    {
+      "month": "2022-07",
+      "launched": 100,
+      "reentered": 25,
+      "in_orbit": 2390,
+      "partial": false
+    },
+    {
+      "month": "2022-08",
+      "launched": 100,
+      "reentered": 20,
+      "in_orbit": 2470,
+      "partial": false
+    },
+    {
+      "month": "2022-09",
+      "launched": 120,
+      "reentered": 25,
+      "in_orbit": 2565,
+      "partial": false
+    },
+    {
+      "month": "2022-10",
+      "launched": 100,
+      "reentered": 20,
+      "in_orbit": 2645,
+      "partial": false
+    },
+    {
+      "month": "2022-11",
+      "launched": 100,
+      "reentered": 25,
+      "in_orbit": 2720,
+      "partial": false
+    },
+    {
+      "month": "2022-12",
+      "launched": 120,
+      "reentered": 20,
+      "in_orbit": 2820,
+      "partial": false
+    },
+    {
+      "month": "2023-01",
+      "launched": 120,
+      "reentered": 35,
+      "in_orbit": 2905,
+      "partial": false
+    },
+    {
+      "month": "2023-02",
+      "launched": 120,
+      "reentered": 30,
+      "in_orbit": 2995,
+      "partial": false
+    },
+    {
+      "month": "2023-03",
+      "launched": 140,
+      "reentered": 35,
+      "in_orbit": 3100,
+      "partial": false
+    },
+    {
+      "month": "2023-04",
+      "launched": 120,
+      "reentered": 30,
+      "in_orbit": 3190,
+      "partial": false
+    },
+    {
+      "month": "2023-05",
+      "launched": 120,
+      "reentered": 35,
+      "in_orbit": 3275,
+      "partial": false
+    },
+    {
+      "month": "2023-06",
+      "launched": 140,
+      "reentered": 30,
+      "in_orbit": 3385,
+      "partial": false
+    },
+    {
+      "month": "2023-07",
+      "launched": 120,
+      "reentered": 35,
+      "in_orbit": 3470,
+      "partial": false
+    },
+    {
+      "month": "2023-08",
+      "launched": 120,
+      "reentered": 30,
+      "in_orbit": 3560,
+      "partial": false
+    },
+    {
+      "month": "2023-09",
+      "launched": 140,
+      "reentered": 35,
+      "in_orbit": 3665,
+      "partial": false
+    },
+    {
+      "month": "2023-10",
+      "launched": 120,
+      "reentered": 30,
+      "in_orbit": 3755,
+      "partial": false
+    },
+    {
+      "month": "2023-11",
+      "launched": 120,
+      "reentered": 35,
+      "in_orbit": 3840,
+      "partial": false
+    },
+    {
+      "month": "2023-12",
+      "launched": 140,
+      "reentered": 30,
+      "in_orbit": 3950,
+      "partial": false
+    },
+    {
+      "month": "2024-01",
+      "launched": 140,
+      "reentered": 55,
+      "in_orbit": 4035,
+      "partial": false
+    },
+    {
+      "month": "2024-02",
+      "launched": 140,
+      "reentered": 50,
+      "in_orbit": 4125,
+      "partial": false
+    },
+    {
+      "month": "2024-03",
+      "launched": 160,
+      "reentered": 55,
+      "in_orbit": 4230,
+      "partial": false
+    },
+    {
+      "month": "2024-04",
+      "launched": 140,
+      "reentered": 50,
+      "in_orbit": 4320,
+      "partial": false
+    },
+    {
+      "month": "2024-05",
+      "launched": 140,
+      "reentered": 55,
+      "in_orbit": 4405,
+      "partial": false
+    },
+    {
+      "month": "2024-06",
+      "launched": 160,
+      "reentered": 50,
+      "in_orbit": 4515,
+      "partial": false
+    },
+    {
+      "month": "2024-07",
+      "launched": 140,
+      "reentered": 55,
+      "in_orbit": 4600,
+      "partial": false
+    },
+    {
+      "month": "2024-08",
+      "launched": 140,
+      "reentered": 50,
+      "in_orbit": 4690,
+      "partial": false
+    },
+    {
+      "month": "2024-09",
+      "launched": 160,
+      "reentered": 55,
+      "in_orbit": 4795,
+      "partial": false
+    },
+    {
+      "month": "2024-10",
+      "launched": 140,
+      "reentered": 50,
+      "in_orbit": 4885,
+      "partial": false
+    },
+    {
+      "month": "2024-11",
+      "launched": 140,
+      "reentered": 55,
+      "in_orbit": 4970,
+      "partial": false
+    },
+    {
+      "month": "2024-12",
+      "launched": 160,
+      "reentered": 50,
+      "in_orbit": 5080,
+      "partial": false
+    },
+    {
+      "month": "2025-01",
+      "launched": 160,
+      "reentered": 85,
+      "in_orbit": 5155,
+      "partial": false
+    },
+    {
+      "month": "2025-02",
+      "launched": 160,
+      "reentered": 80,
+      "in_orbit": 5235,
+      "partial": false
+    },
+    {
+      "month": "2025-03",
+      "launched": 180,
+      "reentered": 85,
+      "in_orbit": 5330,
+      "partial": false
+    },
+    {
+      "month": "2025-04",
+      "launched": 160,
+      "reentered": 80,
+      "in_orbit": 5410,
+      "partial": false
+    },
+    {
+      "month": "2025-05",
+      "launched": 160,
+      "reentered": 85,
+      "in_orbit": 5485,
+      "partial": false
+    },
+    {
+      "month": "2025-06",
+      "launched": 180,
+      "reentered": 80,
+      "in_orbit": 5585,
+      "partial": false
+    },
+    {
+      "month": "2025-07",
+      "launched": 160,
+      "reentered": 85,
+      "in_orbit": 5660,
+      "partial": false
+    },
+    {
+      "month": "2025-08",
+      "launched": 160,
+      "reentered": 80,
+      "in_orbit": 5740,
+      "partial": false
+    },
+    {
+      "month": "2025-09",
+      "launched": 180,
+      "reentered": 85,
+      "in_orbit": 5835,
+      "partial": false
+    },
+    {
+      "month": "2025-10",
+      "launched": 160,
+      "reentered": 80,
+      "in_orbit": 5915,
+      "partial": false
+    },
+    {
+      "month": "2025-11",
+      "launched": 160,
+      "reentered": 85,
+      "in_orbit": 5990,
+      "partial": false
+    },
+    {
+      "month": "2025-12",
+      "launched": 180,
+      "reentered": 80,
+      "in_orbit": 6090,
+      "partial": false
+    },
+    {
+      "month": "2026-01",
+      "launched": 180,
+      "reentered": 105,
+      "in_orbit": 6165,
+      "partial": false
+    },
+    {
+      "month": "2026-02",
+      "launched": 180,
+      "reentered": 100,
+      "in_orbit": 6245,
+      "partial": false
+    },
+    {
+      "month": "2026-03",
+      "launched": 200,
+      "reentered": 105,
+      "in_orbit": 6340,
+      "partial": false
+    },
+    {
+      "month": "2026-04",
+      "launched": 180,
+      "reentered": 100,
+      "in_orbit": 6420,
+      "partial": false
+    },
+    {
+      "month": "2026-05",
+      "launched": 180,
+      "reentered": 105,
+      "in_orbit": 6495,
+      "partial": false
+    },
+    {
+      "month": "2026-06",
+      "launched": 200,
+      "reentered": 100,
+      "in_orbit": 6595,
+      "partial": false
+    },
+    {
+      "month": "2026-07",
+      "launched": 180,
+      "reentered": 105,
+      "in_orbit": 6670,
+      "partial": false
+    },
+    {
+      "month": "2026-08",
+      "launched": 180,
+      "reentered": 100,
+      "in_orbit": 6750,
+      "partial": false
+    },
+    {
+      "month": "2026-09",
+      "launched": 200,
+      "reentered": 105,
+      "in_orbit": 6845,
+      "partial": false
+    },
+    {
+      "month": "2026-10",
+      "launched": 60,
+      "reentered": 40,
+      "in_orbit": 6865,
+      "partial": true
+    }
+  ],
+  "recent_launches": [
+    {
+      "date": "2026-10-14",
+      "payloads": 28,
+      "lead_satellite_id": 900100,
+      "lead_name": "STARLINK-99000"
+    },
+    {
+      "date": "2026-10-11",
+      "payloads": 24,
+      "lead_satellite_id": 900070,
+      "lead_name": "STARLINK-98970"
+    },
+    {
+      "date": "2026-10-08",
+      "payloads": 27,
+      "lead_satellite_id": 900040,
+      "lead_name": "STARLINK-98940"
+    },
+    {
+      "date": "2026-10-05",
+      "payloads": 29,
+      "lead_satellite_id": 900010,
+      "lead_name": "STARLINK-98910"
+    },
+    {
+      "date": "2026-10-02",
+      "payloads": 24,
+      "lead_satellite_id": 899980,
+      "lead_name": "STARLINK-98880"
+    },
+    {
+      "date": "2026-09-29",
+      "payloads": 21,
+      "lead_satellite_id": 899950,
+      "lead_name": "STARLINK-98850"
+    },
+    {
+      "date": "2026-09-26",
+      "payloads": 28,
+      "lead_satellite_id": 899920,
+      "lead_name": "STARLINK-98820"
+    },
+    {
+      "date": "2026-09-23",
+      "payloads": 24,
+      "lead_satellite_id": 899890,
+      "lead_name": "STARLINK-98790"
+    },
+    {
+      "date": "2026-09-20",
+      "payloads": 27,
+      "lead_satellite_id": 899860,
+      "lead_name": "STARLINK-98760"
+    },
+    {
+      "date": "2026-09-17",
+      "payloads": 1,
+      "lead_satellite_id": 899830,
+      "lead_name": "STARLINK DTC-900"
+    }
+  ],
+  "recent_reentries": [
+    {
+      "satellite_id": 800500,
+      "name": "STARLINK-1100",
+      "norad_id": 44700,
+      "date": "2026-10-16",
+      "launched": "2020-01-07"
+    },
+    {
+      "satellite_id": 800499,
+      "name": "STARLINK-1107",
+      "norad_id": 44711,
+      "date": "2026-10-15",
+      "launched": "2019-11-11"
+    },
+    {
+      "satellite_id": 800498,
+      "name": "STARLINK-1114",
+      "norad_id": 44722,
+      "date": "2026-10-14",
+      "launched": "2020-01-07"
+    },
+    {
+      "satellite_id": 800497,
+      "name": "STARLINK-1121",
+      "norad_id": null,
+      "date": "2026-10-13",
+      "launched": "2019-11-11"
+    },
+    {
+      "satellite_id": 800496,
+      "name": "STARLINK-1128",
+      "norad_id": 44744,
+      "date": "2026-10-12",
+      "launched": "2020-01-07"
+    },
+    {
+      "satellite_id": 800495,
+      "name": "STARLINK-1135",
+      "norad_id": 44755,
+      "date": "2026-10-11",
+      "launched": null
+    },
+    {
+      "satellite_id": 800494,
+      "name": "STARLINK-1142",
+      "norad_id": 44766,
+      "date": "2026-10-10",
+      "launched": "2020-01-07"
+    },
+    {
+      "satellite_id": 800493,
+      "name": "STARLINK-1149",
+      "norad_id": 44777,
+      "date": "2026-10-09",
+      "launched": "2019-11-11"
+    },
+    {
+      "satellite_id": 800492,
+      "name": "STARLINK-1156",
+      "norad_id": 44788,
+      "date": "2026-10-08",
+      "launched": "2020-01-07"
+    },
+    {
+      "satellite_id": 800491,
+      "name": "STARLINK-1163",
+      "norad_id": 44799,
+      "date": "2026-10-07",
+      "launched": "2019-11-11"
+    }
+  ]
+}
