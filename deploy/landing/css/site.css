@@ -143,9 +143,14 @@ footer .row{display:flex; flex-wrap:wrap; gap:10px 26px; justify-content:space-b
 .article h2{margin-top:40px}
 .article ul{padding-left:22px}
 .article li{margin-bottom:8px}
+.article h3{margin-top:28px; margin-bottom:8px}
+.article ol{padding-left:22px}
+.article li ul{margin-top:8px}
+.article code{font-family:var(--mono); font-size:.88em; background:var(--plate); padding:1px 5px}
 .stats{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; margin:24px 0}
 .stats div{background:var(--plate); border:1px solid var(--line-2); padding:16px 18px}
 .stats .v{font-family:var(--serif); font-size:1.6rem; font-weight:600}
+.stats .v small{font-size:1rem; color:var(--muted); font-weight:400}
 .stats .l{font-size:.93rem; color:var(--muted)}
 @media (max-width:640px){ .stats{grid-template-columns:1fr} }
 .note{border-left:3px solid var(--gold); padding:4px 0 4px 16px; color:var(--muted); font-size:.97rem}
