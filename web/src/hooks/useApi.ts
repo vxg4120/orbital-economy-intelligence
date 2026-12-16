@@ -38,9 +38,12 @@ export function useApi<T>(
   // the key the rows on screen were fetched under
   const keyRef = useRef(keepKey);
 
-  // loader identity changes every render; gate the effect on caller-supplied deps.
+  // The effect is gated on the caller's deps, not on the loader's identity. The loader is
+  // wrapped so a new run exists whenever the deps change, even when the caller passes the same
+  // function every render (useCallback(loader, deps) would hand that same function back, and
+  // the effect would never rerun).
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const run = useCallback(loader, deps);
+  const run = useCallback(() => loader(), deps);
 
   useEffect(() => {
     let cancelled = false;

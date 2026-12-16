@@ -8,7 +8,8 @@ name: CI
 #                    metrics layer, runs the FULL suite (including @pytest.mark.db tests), then
 #                    regenerates the Data Quality report from the committed synthetic fixtures and
 #                    uploads it as a build artifact.
-#   web            — the SPA: pnpm install, the vitest unit tests, then tsc + vite build.
+#   web            — the SPA: pnpm install, the vitest unit tests, tsc + vite build, then the
+#                    Python tests that serve the built shell.
 #
 # The repo is local-only today; this file runs whenever the project is eventually pushed to GitHub.
 # No live network pulls ever happen in CI — HTTP is mocked with the small fixtures in tests/.
@@ -161,3 +162,20 @@ jobs:
 
       - name: Type-check and build
         run: pnpm build
+
+      # The tests that serve the built SPA (the per-route head, the 404 shell, the root page)
+      # skip wherever web/dist is absent, which is every Python job above. They run here, on the
+      # build just made; REQUIRE_WEB_DIST turns a missing build into a failure, not a skip.
+      - name: Set up Python 3.14
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: Served-shell tests against the build
+        working-directory: .
+        env:
+          REQUIRE_WEB_DIST: "1"
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+          pytest -W error -rs tests/test_seo_head.py tests/test_api_main.py

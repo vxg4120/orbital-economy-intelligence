@@ -5,6 +5,7 @@ need no build. The TestClient tests need the built SPA at web/dist and are skipp
 """
 
 import json
+import os
 import pathlib
 import re
 import warnings
@@ -18,8 +19,10 @@ with warnings.catch_warnings():
     from fastapi.testclient import TestClient
 
 _WEB_DIST = pathlib.Path(__file__).resolve().parent.parent / "web" / "dist"
+# CI's web job builds the SPA and sets REQUIRE_WEB_DIST, so there a missing build fails these
+# tests instead of skipping them.
 _needs_spa = pytest.mark.skipif(
-    not (_WEB_DIST / "index.html").exists(),
+    not (_WEB_DIST / "index.html").exists() and not os.environ.get("REQUIRE_WEB_DIST"),
     reason="SPA not built at web/dist; catch-all mount is absent",
 )
 
