@@ -154,3 +154,10 @@ footer .row{display:flex; flex-wrap:wrap; gap:10px 26px; justify-content:space-b
 .stats .l{font-size:.93rem; color:var(--muted)}
 @media (max-width:640px){ .stats{grid-template-columns:1fr} }
 .note{border-left:3px solid var(--gold); padding:4px 0 4px 16px; color:var(--muted); font-size:.97rem}
+
+/* offer pages (/checkup/, /tracking/, /chatgpt/): price cards sit two up inside the reading column */
+.article .offers{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media (max-width:640px){ .article .offers{grid-template-columns:1fr} }
+.offer h3 a{text-decoration-thickness:1px; text-underline-offset:3px}
+.article .offer h3{margin-top:0}
+.article .offers{margin-bottom:22px}
