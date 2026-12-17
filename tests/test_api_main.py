@@ -6,6 +6,7 @@ passes. When the mount IS present, unknown /api/* paths must keep their real JSO
 being swallowed into the 200 HTML shell (which the JSON client can't parse).
 """
 
+import os
 import pathlib
 import warnings
 
@@ -18,8 +19,10 @@ with warnings.catch_warnings():
 from api.main import app
 
 _WEB_DIST = pathlib.Path(__file__).resolve().parent.parent / "web" / "dist"
+# CI's web job builds the SPA and sets REQUIRE_WEB_DIST, so there a missing build fails these
+# tests instead of skipping them.
 _needs_spa = pytest.mark.skipif(
-    not (_WEB_DIST / "index.html").exists(),
+    not (_WEB_DIST / "index.html").exists() and not os.environ.get("REQUIRE_WEB_DIST"),
     reason="SPA not built at web/dist; catch-all mount is absent",
 )
 

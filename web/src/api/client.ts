@@ -232,8 +232,12 @@ function synthDetail(id: number): SatelliteDetail {
   };
 }
 
-function paginate<Row>(all: Row[], total: number, limit: number, offset: number): Paginated<Row> {
-  return { rows: all.slice(offset, offset + limit), total };
+// The fixtures keep the real corpus's totals but ship one page of rows, so a total taken from
+// the fixture would offer pages the mock cannot fill and land on "Nothing on this page", a state
+// that means the list shrank. The total counts the rows the mock can serve; the stat strip and
+// the tab badges still show the snapshot's counts.
+function paginate<Row>(all: Row[], limit: number, offset: number): Paginated<Row> {
+  return { rows: all.slice(offset, offset + limit), total: all.length };
 }
 
 function sortOperators(rows: OperatorRow[], sort: OperatorSort): OperatorRow[] {
@@ -517,7 +521,7 @@ export function getSatellite(id: number): Promise<SatelliteDetail> {
 export function getConflictsStatus(limit: number, offset: number): Promise<Paginated<StatusConflictRow>> {
   if (MOCK) {
     const f = conflictsStatusFixture as Paginated<StatusConflictRow>;
-    return delay(paginate(f.rows, f.total, limit, offset));
+    return delay(paginate(f.rows, limit, offset));
   }
   return realGet<Paginated<StatusConflictRow>>("/conflicts/status", { limit, offset });
 }
@@ -525,7 +529,7 @@ export function getConflictsStatus(limit: number, offset: number): Promise<Pagin
 export function getConflictsDecay(limit: number, offset: number): Promise<Paginated<DecayConflictRow>> {
   if (MOCK) {
     const f = conflictsDecayFixture as Paginated<DecayConflictRow>;
-    return delay(paginate(f.rows, f.total, limit, offset));
+    return delay(paginate(f.rows, limit, offset));
   }
   return realGet<Paginated<DecayConflictRow>>("/conflicts/decay", { limit, offset });
 }
@@ -533,7 +537,7 @@ export function getConflictsDecay(limit: number, offset: number): Promise<Pagina
 export function getConflictsStale(limit: number, offset: number): Promise<Paginated<StaleOwnerRow>> {
   if (MOCK) {
     const f = conflictsStaleFixture as Paginated<StaleOwnerRow>;
-    return delay(paginate(f.rows, f.total, limit, offset));
+    return delay(paginate(f.rows, limit, offset));
   }
   return realGet<Paginated<StaleOwnerRow>>("/conflicts/stale-owners", { limit, offset });
 }
@@ -541,7 +545,7 @@ export function getConflictsStale(limit: number, offset: number): Promise<Pagina
 export function getOperators(limit: number, offset: number, sort: OperatorSort): Promise<OperatorsResponse> {
   if (MOCK) {
     const sorted = sortOperators(operatorRows, sort);
-    return delay(paginate(sorted, (operatorsFixture as OperatorsResponse).total, limit, offset));
+    return delay(paginate(sorted, limit, offset));
   }
   return realGet<OperatorsResponse>("/operators", { limit, offset, sort });
 }
