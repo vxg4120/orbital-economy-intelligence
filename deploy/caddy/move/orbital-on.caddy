@@ -1,0 +1,28 @@
+# Orbital has moved to {$ORBITAL_DOMAIN}. Imported by the Caddyfile only when ORBITAL_MOVE=on,
+# which is the cutover itself: ORBITAL_DOMAIN must already name the new apex by then, or the old
+# subdomain below would be defined twice and Caddy refuses the config (it never loops).
+
+# www -> apex for the new domain (an A record for www points here too)
+www.{$ORBITAL_DOMAIN} {
+	redir https://{$ORBITAL_DOMAIN}{uri} permanent
+}
+
+# The old subdomain: every path goes to the same path on the new apex with a 301, query kept
+# ({uri} is path plus query), so links and the indexed URLs carry over and Search Console's
+# Change of Address can read the redirects. The IndexNow key file still answers here with a 200,
+# so the old URLs can be resubmitted after the move and engines recrawl them into the 301s.
+orbital.{$BASE_DOMAIN} {
+	log {
+		output file /data/access/orbital-legacy.log {
+			roll_size 25MiB
+			roll_keep 5
+		}
+		format json
+	}
+	handle /8772f058e23a0521b19e03d2f3b9b89c.txt {
+		reverse_proxy oei-api:8600
+	}
+	handle {
+		redir https://{$ORBITAL_DOMAIN}{uri} permanent
+	}
+}

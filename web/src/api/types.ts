@@ -1081,3 +1081,46 @@ export interface StoriesResponse {
   };
   storms: { day: string; level: string; kp_max: number }[]; // newest first
 }
+
+/* ---- GET /api/starlink (api/routers/starlink.py) ----
+   The Starlink hub. A Starlink satellite is a PAYLOAD whose name starts with "Starlink"
+   (TINTIN prototypes excluded), not a SpaceX-owned payload: the name rule keeps counting
+   through launches the catalogs have not attributed to an owner yet. */
+export interface StarlinkMonth {
+  month: string; // YYYY-MM
+  launched: number;
+  reentered: number;
+  in_orbit: number; // at month end, or at as_of for the partial month
+  partial: boolean; // the month has not ended yet
+}
+
+export interface StarlinkLaunch {
+  date: string;
+  payloads: number;
+  lead_satellite_id: number;
+  lead_name: string;
+}
+
+export interface StarlinkReentry {
+  satellite_id: number;
+  name: string;
+  norad_id: number | null;
+  date: string;
+  launched: string | null;
+}
+
+export interface StarlinkResponse {
+  as_of: string;
+  in_orbit: number; // launched <= as_of and not reentered by as_of
+  operational: number | null; // of those, latest canonical status ACTIVE; null when unavailable
+  launched_total: number;
+  reentered_total: number;
+  year: number; // calendar year of as_of
+  launched_ytd: number;
+  reentered_ytd: number;
+  reentered_30d: number; // decay date in (as_of - 30 days, as_of]
+  first_launch: string | null;
+  monthly: StarlinkMonth[]; // first launch month through as_of's month, oldest first
+  recent_launches: StarlinkLaunch[]; // newest first, up to 10
+  recent_reentries: StarlinkReentry[]; // newest first, up to 10
+}

@@ -33,13 +33,13 @@ import { EmptyState } from "./States";
    ============================================================================= */
 
 /** A column with a 4px rounded data end and a square foot on the baseline. */
-function colPath(x: number, y: number, w: number, h: number): string {
+export function colPath(x: number, y: number, w: number, h: number): string {
   const r = Math.min(4, w / 2, h);
   return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`;
 }
 
 /** Clean axis ticks from zero: steps of 1, 2 or 5 times a power of ten, three or four of them. */
-function niceTicks(max: number, target = 3): number[] {
+export function niceTicks(max: number, target = 3): number[] {
   const raw = Math.max(1, max) / target;
   const pow = 10 ** Math.floor(Math.log10(raw));
   const step = [1, 2, 5, 10].map((k) => k * pow).find((s) => s >= raw) ?? 10 * pow;
@@ -49,7 +49,7 @@ function niceTicks(max: number, target = 3): number[] {
   return ticks;
 }
 
-function compactTick(v: number): string {
+export function compactTick(v: number): string {
   return v >= 1000 ? `${Math.round(v / 100) / 10}K` : String(v);
 }
 
@@ -674,6 +674,11 @@ export function ConstellationRace({ s }: { s: StoriesResponse }) {
               <span className="race__today">
                 today, with a company owner: <span className="num">{fmtInt(c.in_orbit_now)}</span>
               </span>
+              {c.key === "starlink" ? (
+                <Link to="/starlink" className="race__hub">
+                  Starlink counted by name, through the latest catalog update →
+                </Link>
+              ) : null}
             </div>
           );
         })}

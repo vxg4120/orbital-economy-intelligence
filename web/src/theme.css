@@ -4044,3 +4044,45 @@ button {
     min-height: 44px;
   }
 }
+
+/* =============================================================================
+   Starlink hub (views/Starlink.tsx). Six tiles in three columns; the FAQ reads
+   as question and answer pairs. Existing tokens only.
+   ============================================================================= */
+.race__hub {
+  font-size: var(--fs-xs);
+}
+.grid--stats-3 {
+  grid-template-columns: repeat(3, 1fr);
+}
+.faq {
+  margin: 0;
+}
+.faq__q {
+  margin: 18px 0 4px;
+  font-size: var(--fs-base);
+  font-weight: 500;
+  color: var(--ink);
+}
+.faq__q:first-child {
+  margin-top: 0;
+}
+.faq__a {
+  margin: 0;
+  max-width: 68ch;
+  color: var(--ink-dim);
+  line-height: 1.55;
+}
+@media (max-width: 900px) {
+  .grid--stats-3 {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+@media (max-width: 560px) {
+  .grid--stats-3 {
+    grid-template-columns: 1fr;
+  }
+}
+.faq__a + .faq__a {
+  margin-top: 10px;
+}

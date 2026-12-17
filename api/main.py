@@ -24,6 +24,8 @@ from api.routers import (
     reentries,
     review,
     satellites,
+    sitemap,
+    starlink,
     stats,
     stories,
 )
@@ -73,7 +75,11 @@ app.include_router(reachability.router, prefix="/api")
 app.include_router(filings.router, prefix="/api")
 app.include_router(environment.router, prefix="/api")
 app.include_router(stories.router, prefix="/api")
+app.include_router(starlink.router, prefix="/api")
 app.include_router(reentries.router, prefix="/api")
+# /sitemap.xml at the root, before the SPA's catch-all below (the XML is built from the route
+# table's origin, so a domain move cannot leave stale <loc>s behind)
+app.include_router(sitemap.router)
 
 
 @app.get("/api/health", tags=["health"])
@@ -87,10 +93,11 @@ def health():
 _WEB_DIST = pathlib.Path(__file__).resolve().parent.parent / "web" / "dist"
 if (_WEB_DIST / "index.html").exists():
     # Imported lazily so the API has no hard dependency on the SPA being built.
-    from fastapi.responses import HTMLResponse
+    from fastapi.responses import HTMLResponse, RedirectResponse
     from fastapi.staticfiles import StaticFiles
+    from starlette.concurrency import run_in_threadpool
 
-    from api import seo
+    from api import entity_head, seo
 
     # The shell and the route table are read once: every fallback response is a rewrite of
     # the same string, and a deploy ships a new image rather than editing dist in place.
@@ -118,22 +125,35 @@ if (_WEB_DIST / "index.html").exists():
             # was the one shell served verbatim from web/dist (its build-time head, no cache
             # header) rather than rendered like every other path
             if not is_api and path in ("", ".", "index.html"):
-                return self._shell("", scope)
+                return await self._shell("", scope)
             try:
                 response = await super().get_response(path, scope)
             except StarletteHTTPException as exc:
                 if is_api or exc.status_code != 404:
                     raise
-                return self._shell(path, scope)
+                return await self._shell(path, scope)
             if response.status_code == 404 and not is_api:
-                response = self._shell(path, scope)
+                response = await self._shell(path, scope)
             return response
 
         @staticmethod
-        def _shell(path, scope):
-            body, status = seo.render_head(
-                _SHELL, "/" + path, scope.get("query_string", b""), _ROUTES
-            )
+        async def _shell(path, scope):
+            # a satellite's or an operator's deep link gets that entity's own head (one cached
+            # read, off the event loop); every other path, and any lookup the database cannot
+            # answer, gets its route's head
+            m = seo.match(_ROUTES, "/" + path)
+            entity = None
+            if m is not None:
+                entity = await run_in_threadpool(
+                    entity_head.lookup, m.route.pattern, m.params, _ROUTES.origin,
+                    _ROUTES.site_name,
+                )
+            query = scope.get("query_string", b"")
+            if isinstance(entity, seo.Moved):
+                # a satellite merged into another: its old URL keeps its standing on the survivor
+                qs = query.decode("latin-1") if isinstance(query, bytes) else query
+                return RedirectResponse(entity.path + (f"?{qs}" if qs else ""), status_code=301)
+            body, status = seo.render_head(_SHELL, "/" + path, query, _ROUTES, entity)
             # never heuristically cached: a deploy renames the hashed assets the shell loads
             return HTMLResponse(body, status_code=status, headers={"cache-control": "no-cache"})
 

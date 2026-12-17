@@ -1,6 +1,8 @@
 """Real Caddy routing checks; set CADDY_BIN to a local binary to enable."""
 
+import http.client
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -70,7 +72,7 @@ def landing(tmp_path):
         "admin off\n\tauto_https off\n\tpersist_config off\n\tskip_install_trust",
     )
     for host, port in zip(
-        ("www.{$BASE_DOMAIN}", "orbital.{$BASE_DOMAIN}", "exo.{$BASE_DOMAIN}"), ports[1:]
+        ("www.{$BASE_DOMAIN}", "{$ORBITAL_DOMAIN}", "{$EXO_DOMAIN}"), ports[1:]
     ):
         config = config.replace(host, f"http://127.0.0.1:{port}")
     base_url = f"http://127.0.0.1:{ports[0]}"
@@ -81,8 +83,10 @@ def landing(tmp_path):
     config = config.replace("exo-api:8700", "127.0.0.1:1")
     caddyfile = tmp_path / "Caddyfile"
     caddyfile.write_text(config)
+    # the domain-move imports resolve next to the Caddyfile; the flags stay unset, so "off"
+    shutil.copytree(ROOT / "deploy/caddy/move", tmp_path / "move")
     env = {
-        **os.environ,
+        **{k: v for k, v in os.environ.items() if not k.endswith("_MOVE")},
         "XDG_DATA_HOME": str(tmp_path / "data"),
         "XDG_CONFIG_HOME": str(tmp_path / "config"),
     }
@@ -162,11 +166,30 @@ def test_spa_hosts_answer_probes_and_robots_before_the_proxy(landing):
         status, body, headers = _get(host + "/robots.txt")
         assert status == 200
         assert headers["Content-Type"].startswith("text/plain")
-        assert body.decode().splitlines() == ["User-agent: *", "Allow: /"]
+        # the sitemap line names the host the crawler asked ({host} carries no port)
+        assert body.decode().splitlines() == [
+            "User-agent: *", "Allow: /", "", "Sitemap: https://127.0.0.1/sitemap.xml"
+        ]
     # A deep link still reaches the SPA, and a dot inside a segment is not a probe.
     for path in ("/satellites/25544", "/operators/st.engineering"):
         status, body, _ = _get(orbital + path)
         assert (status, body) == (200, SHELL), path
+
+
+def test_orbital_sitemap_comes_from_the_app_and_exo_keeps_its_literal(landing):
+    """orbital's sitemap is built by the app from its route table (api/sitemap.py), so Caddy
+    passes it through; exo's app serves none yet, so Caddy still answers with its literal."""
+    _, _, orbital, exo = landing
+    for path in ("/sitemap.xml", "/sitemap-2.xml"):
+        status, body, _ = _get(orbital + path)
+        assert (status, body) == (200, SHELL), path  # the stub upstream answered
+    status, body, headers = _get(exo + "/sitemap.xml")
+    assert status == 200
+    assert headers["Content-Type"] == "application/xml; charset=utf-8"
+    assert body.startswith(b'<?xml version="1.0" encoding="UTF-8"?><urlset')
+    # the <loc>s name the host that was asked, so an exo move needs no edit here
+    assert f"<loc>https://{exo.removeprefix('http://').split(':')[0]}/</loc>".encode() in body
+    assert b"vibcreates.com" not in body
 
 
 def test_only_a_real_bundle_is_cached_for_a_year(landing):
@@ -188,3 +211,188 @@ def test_only_a_real_bundle_is_cached_for_a_year(landing):
     status, _, headers = _get(orbital + "/")
     assert status == 200
     assert headers.get_all("Cache-Control") == ["no-cache"]  # the shell, as the app sent it
+
+
+# ---- the domain move ---------------------------------------------------------------------------
+# deploy/caddy/move/<app>-on.caddy holds the redirects for moving an app to its own apex, and the
+# Caddyfile imports it only when <APP>_MOVE=on. This runs the real files with both flags on, the
+# apps on new apexes and BASE_DOMAIN standing in for vibcreates.com, and every site on one port:
+# Caddy picks the site from the Host header.
+
+KEY = "/8772f058e23a0521b19e03d2f3b9b89c.txt"
+
+
+@pytest.fixture
+def moved(tmp_path):
+    binary = os.environ.get("CADDY_BIN") or shutil.which("caddy")
+    if not binary:
+        pytest.skip("set CADDY_BIN for real Caddy integration checks")
+
+    class Upstream(BaseHTTPRequestHandler):
+        """The app: the IndexNow key file at the root, and the SPA shell for everything else."""
+
+        def do_GET(self):
+            body = KEY.strip("/").removesuffix(".txt").encode() if self.path == KEY else SHELL
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain" if self.path == KEY else "text/html")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_):
+            pass
+
+    upstream = ThreadingHTTPServer(("127.0.0.1", 0), Upstream)
+    thread = threading.Thread(target=upstream.serve_forever, daemon=True)
+    thread.start()
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+
+    shutil.copytree(ROOT / "deploy/caddy", tmp_path / "caddy")
+    for path in (tmp_path / "caddy").rglob("*"):
+        if not path.is_file():
+            continue
+        text = path.read_text()
+        text = text.replace(
+            "email {$ACME_EMAIL}",
+            "admin off\n\tauto_https off\n\tpersist_config off\n\tskip_install_trust",
+        )
+        # every site address (a line that opens a block on a {$VAR} host) served over plain HTTP
+        text = re.sub(r"^(\S*\{\$\w+\}) \{$", rf"http://\1:{port} {{", text, flags=re.M)
+        text = text.replace("/srv/landing", str(ROOT / "deploy/landing"))
+        text = text.replace("/data/access", str(tmp_path / "logs"))
+        for upstream_host in ("oei-api:8600", "exo-api:8700"):
+            text = text.replace(upstream_host, f"127.0.0.1:{upstream.server_port}")
+        path.write_text(text)
+    env = {
+        **os.environ,
+        "BASE_DOMAIN": "vibcreates.test",
+        "ORBITAL_DOMAIN": "orbitcensus.test",
+        "EXO_DOMAIN": "exodossier.test",
+        "ORBITAL_MOVE": "on",
+        "EXO_MOVE": "on",
+        "XDG_DATA_HOME": str(tmp_path / "data"),
+        "XDG_CONFIG_HOME": str(tmp_path / "config"),
+    }
+    sock.close()
+    with (tmp_path / "caddy.log").open("w") as log:
+        process = subprocess.Popen(
+            [binary, "run", "--config", str(tmp_path / "caddy/Caddyfile"), "--adapter", "caddyfile"],
+            stdout=log, stderr=log, env=env,
+        )
+        try:
+            for _ in range(100):
+                if process.poll() is not None:
+                    pytest.fail((tmp_path / "caddy.log").read_text())
+                try:
+                    _host_get(port, "orbitcensus.test", "/")
+                    break
+                except OSError:
+                    time.sleep(0.05)
+            else:
+                pytest.fail("Caddy did not start within 5 seconds")
+            yield port
+        finally:
+            process.terminate()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+            upstream.shutdown()
+            upstream.server_close()
+            thread.join(timeout=5)
+
+
+def _host_get(port, host, path):
+    """(status, body, headers) for one request to a named site, redirects NOT followed."""
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=15)
+    try:
+        conn.request("GET", path, headers={"Host": host})
+        response = conn.getresponse()
+        return response.status, response.read(), response.headers
+    finally:
+        conn.close()
+
+
+def test_moved_apps_serve_on_their_new_apex(moved):
+    for host in ("orbitcensus.test", "exodossier.test"):
+        status, body, _ = _host_get(moved, host, "/satellites/25544")
+        assert (status, body) == (200, SHELL), host
+
+
+def test_the_old_subdomains_301_to_the_same_path_and_query_on_the_new_apex(moved):
+    for old, new in (("orbital.vibcreates.test", "orbitcensus.test"),
+                     ("exo.vibcreates.test", "exodossier.test")):
+        for path in ("/", "/resolver/25544", "/buses/x?kind=bus&utm_source=y", "/sitemap.xml"):
+            status, _, headers = _host_get(moved, old, path)
+            assert status == 301, (old, path)
+            assert headers["Location"] == f"https://{new}{path}", (old, path)
+
+
+def test_the_indexnow_key_still_answers_on_the_old_subdomains(moved):
+    for old in ("orbital.vibcreates.test", "exo.vibcreates.test"):
+        status, body, _ = _host_get(moved, old, KEY)
+        assert (status, body) == (200, b"8772f058e23a0521b19e03d2f3b9b89c"), old
+
+
+def test_www_on_a_new_apex_redirects_to_the_apex(moved):
+    for apex in ("orbitcensus.test", "exodossier.test"):
+        status, _, headers = _host_get(moved, f"www.{apex}", "/operators/7?x=1")
+        assert status == 301
+        assert headers["Location"] == f"https://{apex}/operators/7?x=1"
+
+
+def test_the_landing_host_is_untouched_by_a_move(moved):
+    status, body, _ = _host_get(moved, "vibcreates.test", "/")
+    assert status == 200 and b"<html" in body.lower()
+
+
+def test_a_moved_exo_sitemap_literal_names_the_new_apex(moved):
+    status, body, _ = _host_get(moved, "exodossier.test", "/sitemap.xml")
+    assert status == 200
+    assert b"<loc>https://exodossier.test/</loc>" in body
+
+
+# ---- the move switches refuse a mistake ----------------------------------------------------------
+
+def _adapt(tmp_path, **env):
+    """(exit code, stderr) of `caddy adapt` on the real files with today's hosts and ``env``."""
+    binary = os.environ.get("CADDY_BIN") or shutil.which("caddy")
+    if not binary:
+        pytest.skip("set CADDY_BIN for real Caddy integration checks")
+    shutil.copytree(ROOT / "deploy/caddy", tmp_path / "caddy")
+    full = {
+        **{k: v for k, v in os.environ.items() if not k.endswith(("_MOVE", "_DOMAIN"))},
+        "BASE_DOMAIN": "vibcreates.com",
+        "ACME_EMAIL": "ops@example.com",
+        "ORBITAL_DOMAIN": "orbital.vibcreates.com",
+        "EXO_DOMAIN": "exo.vibcreates.com",
+        "XDG_DATA_HOME": str(tmp_path / "data"),
+        "XDG_CONFIG_HOME": str(tmp_path / "config"),
+        **env,
+    }
+    done = subprocess.run(
+        [binary, "adapt", "--config", str(tmp_path / "caddy/Caddyfile"), "--adapter", "caddyfile"],
+        capture_output=True, text=True, env=full, timeout=30,
+    )
+    return done.returncode, done.stderr
+
+
+def test_todays_hosts_with_both_switches_off_adapt(tmp_path):
+    assert _adapt(tmp_path, ORBITAL_MOVE="off", EXO_MOVE="off")[0] == 0
+
+
+@pytest.mark.parametrize("flag", ["ORBITAL_MOVE", "EXO_MOVE"])
+def test_a_move_switched_on_while_the_domain_is_still_the_old_host_is_refused(tmp_path, flag):
+    """The 301 block and the app block would both claim the old host: Caddy refuses the config
+    rather than serve a redirect loop."""
+    code, err = _adapt(tmp_path, **{flag: "on"})
+    assert code != 0
+    assert "ambiguous site definition" in err
+
+
+def test_a_move_switch_that_is_neither_on_nor_off_is_refused(tmp_path):
+    code, err = _adapt(tmp_path, ORBITAL_MOVE="yes")
+    assert code != 0
+    assert "File to import not found" in err and "move/orbital-yes.caddy" in err
