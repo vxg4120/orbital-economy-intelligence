@@ -33,6 +33,9 @@ class Route:
     end: bool = True
     noindex: bool = False
     canonical_params: tuple[str, ...] = ()
+    # for the app's sitemap (api/sitemap.py); absent leaves the tag out
+    changefreq: str | None = None
+    priority: str | None = None
 
 
 @dataclass(frozen=True)
@@ -69,6 +72,8 @@ def parse_routes(data: dict) -> Routes:
             end=r.get("end", True),
             noindex=bool(r.get("noindex", False)),
             canonical_params=tuple(r.get("canonicalParams", ())),
+            changefreq=r.get("changefreq"),
+            priority=r.get("priority"),
         )
         if route.pattern == "*":
             not_found = route
@@ -147,6 +152,54 @@ def canonical_for(routes: Routes, m: Match, query_string: str = "") -> str:
     return f"{routes.origin}{path}" + (f"?{urlencode(kept)}" if kept else "")
 
 
+def section_paths(routes: Routes) -> list[tuple[Route, str]]:
+    """Every indexable section of the table, in table order, with its path: a route with no
+    required id and no ``noindex`` (the app's sitemap, api/sitemap.py, lists these)."""
+    out: list[tuple[Route, str]] = []
+    for r in routes.routes:
+        if r.noindex or any(_PARAM.match(seg) and not seg.endswith("?")
+                            for seg in r.pattern.strip("/").split("/")):
+            continue
+        out.append((r, _generate_path(r.pattern, {})))
+    return out
+
+
+# ---- entity heads ---------------------------------------------------------------------------
+# What api/entity_head.py hands render_head for an entity route's id. Defined here, not there,
+# so this renderer stays free of the database layer that module reads through.
+
+
+@dataclass(frozen=True)
+class EntityHead:
+    title: str
+    description: str
+    canonical_path: str
+    jsonld: dict
+
+
+@dataclass(frozen=True)
+class Moved:
+    """The id was merged into another entity: a permanent redirect to the survivor's path."""
+    path: str
+
+
+class _NotFound:
+    def __repr__(self) -> str:
+        return "NOT_FOUND"
+
+
+NOT_FOUND = _NotFound()
+
+Entity = EntityHead | Moved | _NotFound | None
+
+
+def jsonld_script(data: dict) -> str:
+    """A <script type="application/ld+json"> whose content cannot end the element early."""
+    body = (json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+            .replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026"))
+    return f'<script type="application/ld+json" data-entity>{body}</script>'
+
+
 # ---- head rewriting -------------------------------------------------------------------------
 
 _TITLE = re.compile(r"<title>.*?</title>", re.S)
@@ -173,11 +226,23 @@ def _set(shell: str, key: str, value: str) -> str:
     return _META[key].sub(lambda m: m.group(1) + html.escape(value, quote=True) + m.group(2), shell)
 
 
-def render_head(shell: str, path: str, query_string: str = "", routes: Routes | None = None) -> tuple[str, int]:
+def render_head(
+    shell: str, path: str, query_string: str = "", routes: Routes | None = None,
+    entity: Entity = None,
+) -> tuple[str, int]:
     """The shell with its head rewritten for ``path``: (html, status).
 
     A matched route gets its title, description, canonical and social tags. An unmatched path
     gets the not-found title and description, no canonical, no og:url, a ``noindex`` and a 404.
+
+    ``entity`` is what api/entity_head.py found for an entity route's id, if anything: an
+    EntityHead replaces the route's title and description with the entity's own, pins the
+    canonical to the entity's path and adds its JSON-LD; NOT_FOUND serves the not-found head
+    with a 404, as for an unmatched path. Either way the canonical link (or the robots tag)
+    carries ``data-entity`` set to the requested path, which tells the client (web/src/seo.ts)
+    that this head was written for that location, so it leaves the head alone until the user
+    navigates elsewhere. None keeps the route's head, and so does Moved, which the caller
+    answers with a redirect before rendering anything (api/main.py).
     """
     if routes is None:
         routes = load_routes()
@@ -185,21 +250,19 @@ def render_head(shell: str, path: str, query_string: str = "", routes: Routes | 
         query_string = query_string.decode("latin-1")
     m = match(routes, path)
     if m is None:
-        nf = routes.not_found
-        title = nf.title if nf else f"Page not found · {routes.site_name}"
-        desc = nf.description if nf else "Nothing resolves at this address."
-        out = _apply_text(shell, title, desc)
-        out = _fill_root(out, routes, title, desc)
-        out = _CANONICAL.sub("", out)
-        out = _OG_URL_TAG.sub("", out)
-        out = _ROBOTS.sub("", out)
-        out = out.replace(
-            "</head>", '<meta name="robots" content="noindex" data-route-meta />\n  </head>', 1
-        )
-        return out, 404
+        return _not_found(shell, routes), 404
+    # the path as the browser's location.pathname spells it, which the client compares
+    marker = f' data-entity="{html.escape(quote(path, safe=_PATH_SAFE + "/"), quote=True)}"'
+    if entity is NOT_FOUND:
+        return _not_found(shell, routes, marker=marker), 404
 
-    out = _apply_text(shell, m.route.title, m.route.description)
-    out = _fill_root(out, routes, m.route.title, m.route.description)
+    if isinstance(entity, EntityHead):
+        title, description = entity.title, entity.description
+    else:
+        entity = None
+        title, description = m.route.title, m.route.description
+    out = _apply_text(shell, title, description)
+    out = _fill_root(out, routes, title, description)
     out = _ROBOTS.sub("", out)
     if m.route.noindex:
         # a matched route the table keeps out of the index: served, but with no canonical and
@@ -210,11 +273,31 @@ def render_head(shell: str, path: str, query_string: str = "", routes: Routes | 
             "</head>", '<meta name="robots" content="noindex" data-route-meta />\n  </head>', 1
         )
         return out, 200
-    canonical = canonical_for(routes, m, query_string)
+    if entity is not None:
+        canonical = routes.origin + entity.canonical_path
+    else:
+        canonical = canonical_for(routes, m, query_string)
+        marker = ""
     esc = html.escape(canonical, quote=True)
-    out = _CANONICAL.sub(f'<link rel="canonical" href="{esc}" />\n    ', out, count=1)
+    out = _CANONICAL.sub(f'<link rel="canonical" href="{esc}"{marker} />\n    ', out, count=1)
     out = _set(out, "og:url", canonical)
+    if entity is not None:
+        out = out.replace("</head>", f"{jsonld_script(entity.jsonld)}\n  </head>", 1)
     return out, 200
+
+
+def _not_found(shell: str, routes: Routes, marker: str = "") -> str:
+    nf = routes.not_found
+    title = nf.title if nf else f"Page not found · {routes.site_name}"
+    desc = nf.description if nf else "Nothing resolves at this address."
+    out = _apply_text(shell, title, desc)
+    out = _fill_root(out, routes, title, desc)
+    out = _CANONICAL.sub("", out)
+    out = _OG_URL_TAG.sub("", out)
+    out = _ROBOTS.sub("", out)
+    return out.replace(
+        "</head>", f'<meta name="robots" content="noindex" data-route-meta{marker} />\n  </head>', 1
+    )
 
 
 def _apply_text(shell: str, title: str, description: str) -> str:

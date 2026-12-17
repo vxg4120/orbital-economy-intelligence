@@ -1,0 +1,2 @@
+# orbital: not moved. ORBITAL_MOVE is "off" (the default), so this file is imported and defines
+# nothing; orbital-on.caddy carries the redirects for the move.

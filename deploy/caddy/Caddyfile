@@ -1,6 +1,13 @@
 # Caddy reverse proxy with automatic Let's Encrypt TLS.
-# {$BASE_DOMAIN} / {$ACME_EMAIL} are injected from the caddy container environment
-# (set in .env). Certs auto-provision once the A records point here and 80/443 are open.
+# {$BASE_DOMAIN}, {$ACME_EMAIL}, {$ORBITAL_DOMAIN}, {$EXO_DOMAIN}, {$ORBITAL_MOVE} and
+# {$EXO_MOVE} are injected from the caddy container environment (set in .env; docker-compose.yml
+# fills the defaults). Certs auto-provision once the A records point here and 80/443 are open.
+#
+# Each app's host is its own variable, so moving an app to a new domain is a config change.
+# Unset, ORBITAL_DOMAIN is orbital.{$BASE_DOMAIN} and EXO_DOMAIN is exo.{$BASE_DOMAIN}, the hosts
+# served since launch. The redirects that go with a move (www to the new apex, and a 301 from the
+# old subdomain to the new apex) live in move/<app>-on.caddy and are imported only when that
+# app's *_MOVE flag is "on" (bottom of this file). deploy/README.md "Domain move" has the order.
 
 {
 	email {$ACME_EMAIL}
@@ -19,16 +26,16 @@
 	}
 	respond @probe 404
 
-	# Crawlers asking for robots.txt or sitemap.xml were handed the SPA shell with a 200, which
-	# search engines read as a broken sitemap. Each host passes its sitemap body as {args[1]}.
+	# Crawlers asking for robots.txt were handed the SPA shell with a 200. The Sitemap line names
+	# the host that was asked, so it follows a domain move on its own. /sitemap.xml itself goes
+	# to the app, which builds it from its route table's origin (orbital: api/sitemap.py), unless
+	# the host block answers it first (exo, below).
 	respond /robots.txt <<TXT
 		User-agent: *
 		Allow: /
 
 		Sitemap: https://{host}/sitemap.xml
 		TXT 200
-	header /sitemap.xml Content-Type "application/xml; charset=utf-8"
-	respond /sitemap.xml {args[1]} 200
 
 	# Vite names every bundle by its content hash (index-vraI7x54.js), so a changed file is a new
 	# URL and a year of caching can never serve a stale one; index.html lives outside /assets/
@@ -112,7 +119,7 @@ www.{$BASE_DOMAIN} {
 }
 
 # Satellite platform — Orbital Economy Intelligence
-orbital.{$BASE_DOMAIN} {
+{$ORBITAL_DOMAIN} {
 	log {
 		output file /data/access/orbital.log {
 			roll_size 25MiB
@@ -133,11 +140,11 @@ orbital.{$BASE_DOMAIN} {
 		Permissions-Policy "camera=(), microphone=(), geolocation=(self)"
 	}
 
-	import spa oei-api:8600 `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://orbital.vibcreates.com/</loc><changefreq>daily</changefreq><priority>1.0</priority></url><url><loc>https://orbital.vibcreates.com/resolver</loc><changefreq>daily</changefreq></url><url><loc>https://orbital.vibcreates.com/conflicts</loc><changefreq>daily</changefreq></url><url><loc>https://orbital.vibcreates.com/operators</loc><changefreq>daily</changefreq></url><url><loc>https://orbital.vibcreates.com/review</loc><changefreq>weekly</changefreq></url><url><loc>https://orbital.vibcreates.com/buses</loc><changefreq>daily</changefreq></url><url><loc>https://orbital.vibcreates.com/reachability</loc><changefreq>daily</changefreq></url><url><loc>https://orbital.vibcreates.com/filings</loc><changefreq>daily</changefreq></url></urlset>`
+	import spa oei-api:8600
 }
 
 # ExoDossier — exoplanet candidate vetting
-exo.{$BASE_DOMAIN} {
+{$EXO_DOMAIN} {
 	log {
 		output file /data/access/exo.log {
 			roll_size 25MiB
@@ -154,5 +161,18 @@ exo.{$BASE_DOMAIN} {
 		Permissions-Policy "camera=(), microphone=(), geolocation=()"
 	}
 
-	import spa exo-api:8700 `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://exo.vibcreates.com/</loc><changefreq>daily</changefreq><priority>1.0</priority></url><url><loc>https://exo.vibcreates.com/search</loc><changefreq>daily</changefreq></url><url><loc>https://exo.vibcreates.com/conflicts</loc><changefreq>daily</changefreq></url><url><loc>https://exo.vibcreates.com/lightcurves</loc><changefreq>weekly</changefreq></url><url><loc>https://exo.vibcreates.com/followup</loc><changefreq>daily</changefreq></url><url><loc>https://exo.vibcreates.com/about</loc><changefreq>monthly</changefreq></url></urlset>`
+	# exo's sitemap stays a literal until exo-api running on the box serves its own /sitemap.xml
+	# and /robots.txt (exodossier api/routers/sitemap.py). Removing these two lines before then
+	# hands crawlers the SPA shell; deploy/README.md "Handing exo's sitemap to its app" has the
+	# order and the check. The <loc>s name the host that was asked, so an exo move needs no edit.
+	header /sitemap.xml Content-Type "application/xml; charset=utf-8"
+	respond /sitemap.xml `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://{host}/</loc><changefreq>daily</changefreq><priority>1.0</priority></url><url><loc>https://{host}/search</loc><changefreq>daily</changefreq></url><url><loc>https://{host}/conflicts</loc><changefreq>daily</changefreq></url><url><loc>https://{host}/lightcurves</loc><changefreq>weekly</changefreq></url><url><loc>https://{host}/followup</loc><changefreq>daily</changefreq></url><url><loc>https://{host}/about</loc><changefreq>monthly</changefreq></url></urlset>` 200
+
+	import spa exo-api:8700
 }
+
+# Domain move switches. "off" imports a file that defines nothing; "on" imports the www -> apex
+# redirect for the new apex and the 301 from the old subdomain (path and query kept). Any other
+# value names a file that does not exist, so Caddy refuses the config instead of guessing.
+import move/orbital-{$ORBITAL_MOVE:off}.caddy
+import move/exo-{$EXO_MOVE:off}.caddy

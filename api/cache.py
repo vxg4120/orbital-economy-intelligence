@@ -41,6 +41,7 @@ log = logging.getLogger(__name__)
 REFRESH_S = 900.0
 # A failed refresh retries sooner than the normal cadence rather than waiting out a full interval.
 RETRY_S = 60.0
+CONNECT_TIMEOUT_S = 10
 
 
 def _read_only_conn() -> psycopg.Connection:
@@ -49,7 +50,9 @@ def _read_only_conn() -> psycopg.Connection:
     The request path gets its connection from api.deps.get_db; a background thread cannot use a
     request-scoped dependency, so it opens its own with the same read-only contract.
     """
-    conn = get_conn()
+    # connect only is bounded (the payload queries may legitimately run long): a cold request
+    # that has to compute inline must not hang on a stalled connect
+    conn = get_conn(connect_timeout=CONNECT_TIMEOUT_S)
     conn.row_factory = dict_row
     conn.read_only = True
     return conn
@@ -138,6 +141,11 @@ _REGISTRY: list[WarmCache] = []
 # conftest.py). The endpoint tests are live data-quality gates: they inject rows and assert the
 # payload reflects them, which only works if the handler really queries the request connection.
 _enabled = True
+
+
+def is_enabled() -> bool:
+    """Whether process-level caching is on (off under pytest; see set_enabled)."""
+    return _enabled
 
 
 def set_enabled(enabled: bool) -> None:

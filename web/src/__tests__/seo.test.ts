@@ -1,7 +1,16 @@
 import { describe, expect, it } from "vitest";
 import indexHtml from "../../index.html?raw";
 import seoRoutes from "../../public/seo-routes.json";
-import { canonicalFor, metaFor, ROUTE_META, SITE_NAME, SITE_ORIGIN } from "../seo";
+import {
+  applyRouteMeta,
+  canonicalFor,
+  metaFor,
+  operatorTitle,
+  ROUTE_META,
+  satelliteTitle,
+  SITE_NAME,
+  SITE_ORIGIN,
+} from "../seo";
 
 /** The route table drives the tab title, the share tags and the server-rendered head (api/seo.py
     reads the same JSON), so it has to agree with the paths App.tsx serves. */
@@ -80,5 +89,124 @@ describe("canonicalFor", () => {
       `${SITE_ORIGIN}/buses/spx?kind=manufacturer`,
     );
     expect(canonicalFor("/buses/spx", "")).toBe(`${SITE_ORIGIN}/buses/spx`);
+  });
+});
+
+/** The tab titles a satellite and an operator page set once their data loads. The server writes
+    the same strings into the head before any script runs (api/entity_head.py, pinned by
+    tests/test_entity_head.py), so the two must not drift. */
+describe("entity titles", () => {
+  it("names a satellite with its NORAD id, or its COSPAR id when it has none", () => {
+    expect(satelliteTitle("ISS (ZARYA)", 25544, "1998-067A")).toBe(
+      "ISS (ZARYA) (NORAD 25544) · Orbital Economy Terminal",
+    );
+    expect(satelliteTitle("NEW OBJECT", null, "2026-123A")).toBe(
+      "NEW OBJECT (2026-123A) · Orbital Economy Terminal",
+    );
+    expect(satelliteTitle("NAMELESS", null, null)).toBe("NAMELESS · Orbital Economy Terminal");
+  });
+  it("names an operator as a satellite operator", () => {
+    expect(operatorTitle("SpaceX")).toBe("SpaceX · Satellite operator · Orbital Economy Terminal");
+  });
+});
+
+/** A minimal document head: elements keyed by the selectors applyRouteMeta asks for. */
+function fakeDocument(elements: Record<string, Record<string, string>>) {
+  const calls: string[] = [];
+  const els = new Map<string, { attrs: Record<string, string>; removed: boolean }>();
+  for (const [sel, attrs] of Object.entries(elements)) els.set(sel, { attrs: { ...attrs }, removed: false });
+  const wrap = (sel: string) => {
+    const el = els.get(sel);
+    if (!el || el.removed) return null;
+    return {
+      getAttribute: (k: string) => el.attrs[k] ?? null,
+      setAttribute: (k: string, v: string) => {
+        calls.push(`set ${sel} ${k}`);
+        el.attrs[k] = v;
+      },
+      removeAttribute: (k: string) => {
+        calls.push(`unmark ${sel}`);
+        delete el.attrs[k];
+      },
+      remove: () => {
+        calls.push(`remove ${sel}`);
+        el.removed = true;
+      },
+    };
+  };
+  const doc = {
+    title: "server title",
+    head: {
+      querySelector: (sel: string) => {
+        if (sel === "[data-entity]") {
+          const hit = [...els.keys()].find((k) => !els.get(k)!.removed && "data-entity" in els.get(k)!.attrs);
+          return hit ? wrap(hit) : null;
+        }
+        return wrap(sel);
+      },
+      querySelectorAll: (sel: string) => {
+        if (sel === "[data-entity]") {
+          return [...els.keys()].filter((k) => !els.get(k)!.removed && "data-entity" in els.get(k)!.attrs).map(wrap);
+        }
+        return wrap(sel) ? [wrap(sel)] : [];
+      },
+      appendChild: () => calls.push("append"),
+    },
+  };
+  return { doc, els, calls };
+}
+
+describe("applyRouteMeta over a server-written entity head", () => {
+  const head = (marker: string) => ({
+    'meta[name="description"]': { content: "entity description" },
+    'meta[property="og:title"]': { content: "entity" },
+    'meta[property="og:description"]': { content: "entity" },
+    'meta[name="twitter:title"]': { content: "entity" },
+    'meta[name="twitter:description"]': { content: "entity" },
+    'link[rel="canonical"]': { href: `${SITE_ORIGIN}/resolver/25544`, "data-entity": marker },
+    'meta[property="og:url"]': { content: `${SITE_ORIGIN}/resolver/25544` },
+    'script[type="application/ld+json"][data-entity]': { "data-entity": "" },
+  });
+
+  it("leaves the head alone while the location is the one it was written for", () => {
+    const { doc, calls } = fakeDocument(head("/resolver/25544"));
+    const saved = globalThis.document;
+    globalThis.document = doc as unknown as Document;
+    try {
+      applyRouteMeta("/resolver/25544");
+    } finally {
+      globalThis.document = saved;
+    }
+    expect(doc.title).toBe("server title");
+    expect(calls).toEqual([]);
+  });
+
+  it("treats a trailing slash on the location as the same path", () => {
+    // /resolver/25544/ is served with the head the server wrote for /resolver/25544
+    const { doc, calls } = fakeDocument(head("/resolver/25544"));
+    const saved = globalThis.document;
+    globalThis.document = doc as unknown as Document;
+    try {
+      applyRouteMeta("/resolver/25544/");
+    } finally {
+      globalThis.document = saved;
+    }
+    expect(doc.title).toBe("server title");
+    expect(calls).toEqual([]);
+  });
+
+  it("drops the entity's JSON-LD and marker and writes the route head on the way out", () => {
+    const { doc, els, calls } = fakeDocument(head("/resolver/25544"));
+    const saved = globalThis.document;
+    globalThis.document = doc as unknown as Document;
+    try {
+      applyRouteMeta("/conflicts");
+    } finally {
+      globalThis.document = saved;
+    }
+    expect(calls).toContain('remove script[type="application/ld+json"][data-entity]');
+    expect(els.get('link[rel="canonical"]')!.attrs).toEqual({ href: `${SITE_ORIGIN}/conflicts` });
+    expect(doc.title).toBe(metaFor("/conflicts").title);
+    expect(els.get('meta[name="description"]')!.attrs.content).toBe(metaFor("/conflicts").description);
   });
 });
