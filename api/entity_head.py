@@ -21,6 +21,11 @@ a noindex and a 404, as an unknown path is. A satellite id the nightly merged in
 error is not a miss: the route's generic head is served with a 200, as before this module
 existed.
 
+One page route without an id also gets a head of its own through the same lookup: /starlink,
+whose title, description, JSON-LD and prerendered body carry the live counts from the
+/api/starlink warm cache (api/starlink_head.py; no per-request read, and the route head on any
+database error or before the cache is warm).
+
 Bus pages (/buses/:slug) keep their generic head: a cohort's numbers come from whole-catalog
 benchmark views and a retired slug can alias or archive (api/routers/buses.py), which is not one
 indexed read.
@@ -38,7 +43,7 @@ from typing import Any
 import psycopg
 from psycopg.rows import dict_row
 
-from api import cache
+from api import cache, starlink_head
 from api.routers.satellites import _comparable_claims, _conflict_attributes
 from api.seo import NOT_FOUND, EntityHead, Moved, _NotFound, jsonld_script
 from common.db import get_conn
@@ -291,6 +296,15 @@ _ENTITY_ROUTES: dict[
     "/operators/:operatorId?": ("operatorId", _OPERATOR_SQL, operator_head, None),
 }
 
+# route pattern -> page head provider: a route with no id whose head carries live numbers
+# (origin, site name, connect) -> EntityHead, or None for the route's generic head. The provider
+# owns its caching (the /starlink head reads the /api/starlink warm cache).
+_PAGE_ROUTES: dict[
+    str, Callable[[str, str, Callable[[], psycopg.Connection]], EntityHead | None]
+] = {
+    starlink_head.PATH: starlink_head.page_head,
+}
+
 Result = EntityHead | Moved | _NotFound
 
 _lock = threading.Lock()
@@ -322,7 +336,11 @@ def lookup(pattern: str, params: dict[str, str], origin: str, site_name: str,
            ) -> Result | None:
     """The head for an entity route's id: an EntityHead, Moved (a satellite merged into
     another; the caller redirects), NOT_FOUND, or None for "not an entity route, no id, or the
-    database could not answer" (the generic route head applies)."""
+    database could not answer" (the generic route head applies). A page route with live
+    numbers (/starlink) gets its provider's head, or None."""
+    page = _PAGE_ROUTES.get(pattern)
+    if page is not None:
+        return page(origin, site_name, connect or _connect)
     spec = _ENTITY_ROUTES.get(pattern)
     if spec is None:
         return None

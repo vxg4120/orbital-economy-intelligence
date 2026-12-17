@@ -25,6 +25,7 @@ from api.routers import (
     review,
     satellites,
     sitemap,
+    starlink,
     stats,
     stories,
 )
@@ -74,6 +75,7 @@ app.include_router(reachability.router, prefix="/api")
 app.include_router(filings.router, prefix="/api")
 app.include_router(environment.router, prefix="/api")
 app.include_router(stories.router, prefix="/api")
+app.include_router(starlink.router, prefix="/api")
 app.include_router(reentries.router, prefix="/api")
 # /sitemap.xml at the root, before the SPA's catch-all below (the XML is built from the route
 # table's origin, so a domain move cannot leave stale <loc>s behind)

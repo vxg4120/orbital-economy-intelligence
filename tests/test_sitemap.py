@@ -41,6 +41,7 @@ def test_the_sections_are_the_ones_caddy_served_with_the_same_hints():
     xml = sitemap.render(ROUTES, sitemap.static_entries(ROUTES))
     assert _urls(xml) == [
         (f"{ORIGIN}/", "daily", "1.0"),
+        (f"{ORIGIN}/starlink", "daily", "0.8"),
         (f"{ORIGIN}/resolver", "daily", None),
         (f"{ORIGIN}/conflicts", "daily", None),
         (f"{ORIGIN}/operators", "daily", None),
@@ -149,9 +150,9 @@ def test_numbered_parts_404_unless_the_sitemap_is_chunked(client_with, monkeypat
     assert client_with().get("/sitemap-1.xml").status_code == 404
     assert client_with().get("/sitemap-x.xml").status_code == 404
     monkeypatch.setattr(sitemap, "CHUNK", 6)
-    client = client_with(sats=range(1, 4))  # 8 sections + 3 entities: two parts
+    client = client_with(sats=range(1, 4))  # 9 sections + 3 entities: two parts
     assert ET.fromstring(client.get("/sitemap.xml").text).tag.endswith("sitemapindex")
-    assert len(_urls(client_with(sats=range(1, 4)).get("/sitemap-2.xml").text)) == 5
+    assert len(_urls(client_with(sats=range(1, 4)).get("/sitemap-2.xml").text)) == 6
     assert client_with(sats=range(1, 4)).get("/sitemap-3.xml").status_code == 404
 
 

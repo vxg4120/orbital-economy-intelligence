@@ -45,6 +45,7 @@ import type {
   SearchResponse,
   Stats,
   StatusConflictRow,
+  StarlinkResponse,
   StoriesResponse,
   UpcomingReentries,
   DecayConflictRow,
@@ -79,6 +80,7 @@ import busHistoryFixture from "./fixtures/bus_history.json";
 import reachabilityFixture from "./fixtures/reachability.json";
 import reachabilityPassesFixture from "./fixtures/reachability_passes.json";
 import storiesFixture from "./fixtures/stories.json";
+import starlinkFixture from "./fixtures/starlink.json";
 import upcomingReentriesFixture from "./fixtures/reentries_upcoming.json";
 
 import { naturalDir, type SortDir } from "../lib/busSort";
@@ -598,6 +600,12 @@ export function getSatelliteTrack(id: number): Promise<LifeTrack> {
 export function getStories(): Promise<StoriesResponse> {
   if (MOCK) return delay(storiesFixture as unknown as StoriesResponse);
   return realGet<StoriesResponse>("/stories");
+}
+
+/** The Starlink hub (api/routers/starlink.py): counts by name rule, as of the latest ingest. */
+export function getStarlink(): Promise<StarlinkResponse> {
+  if (MOCK) return delay(starlinkFixture as StarlinkResponse);
+  return realGet<StarlinkResponse>("/starlink");
 }
 
 /** Space-Track's weekly 60-day reentry predictions (api/routers/reentries.py), warm-cached. */
