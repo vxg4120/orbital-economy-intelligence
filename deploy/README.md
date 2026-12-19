@@ -302,8 +302,8 @@ orbital's host block; then reload Caddy with the sequence above.
 
 ### Domain move
 
-Each app can move from its subdomain of `BASE_DOMAIN` to an apex of its own (likely
-`orbitcensus.org` for orbital and `exodossier.org` for exo; the names below are examples) by
+Each app can move from its subdomain of `BASE_DOMAIN` to an apex of its own
+(`orbitinspace.com` for orbital and `exoplanetdata.org` for exo, both registered at Squarespace) by
 configuration alone. `vibcreates.com` and its landing stay where they are. Nothing redirects
 until an app's `*_MOVE` flag is `on`, and the apps can move on different days; the steps are
 per app, shown for orbital, with exo's names in brackets.
@@ -325,30 +325,30 @@ What moves where:
 existing `orbital` / `exo` records point at):
 
 ```
-orbitcensus.org       A   <box-ip>
-www.orbitcensus.org   A   <box-ip>
+orbitinspace.com       A   <box-ip>
+www.orbitinspace.com   A   <box-ip>
 ```
 
 Leave the `orbital.vibcreates.com` and `exo.vibcreates.com` records in place for good: the
-redirects live on them. Check `dig +short orbitcensus.org www.orbitcensus.org` answers the box
+redirects live on them. Check `dig +short orbitinspace.com www.orbitinspace.com` answers the box
 IP before going on; Caddy can only get the certificates once it does.
 
 **3. Search Console, a day ahead.** Add the new apex as a **Domain** property
-(`orbitcensus.org`) and verify it with the DNS TXT record it offers; a Domain property covers
-`www` and both schemes. A **URL-prefix** property for `https://orbitcensus.org/` verifies by the
+(`orbitinspace.com`) and verify it with the DNS TXT record it offers; a Domain property covers
+`www` and both schemes. A **URL-prefix** property for `https://orbitinspace.com/` verifies by the
 `google-site-verification` meta tag already in `web/index.html` (one token for the account), but
 only once the new apex serves the app, so add that one after step 5 if wanted.
 
 **4. The origin, on a branch.** In the app's repo:
 
 ```bash
-python scripts/set_origin.py https://orbitcensus.org     # rewrites seo-routes.json + index.html
+python scripts/set_origin.py https://orbitinspace.com     # rewrites seo-routes.json + index.html
 python scripts/set_origin.py --check                     # 0: every copy agrees
 pytest -q -m "not db" tests/test_origin.py tests/test_seo_head.py tests/test_sitemap.py
-git commit -am "Origin: https://orbitcensus.org"         # merge to main when ready to cut over
+git commit -am "Origin: https://orbitinspace.com"         # merge to main when ready to cut over
 ```
 
-(exo has its own `scripts/set_origin.py`; run it there with `https://exodossier.org`.)
+(exo has its own `scripts/set_origin.py`; run it there with `https://exoplanetdata.org`.)
 Merging this does nothing to the live site until the image is rebuilt in step 5.
 
 **5. Cut over, outside the 07:10 and 19:10 UTC windows.** First save the old sitemap: once the
@@ -367,14 +367,14 @@ cd ~/apps/space && git pull && cd deploy
 docker compose build oei-api                 # [exo: build exo-api after pulling ~/apps/exodossier]
 # .env: set both lines together. The domain alone would leave the old subdomain unserved;
 # the flag alone names the old host twice, which Caddy refuses.
-#   ORBITAL_DOMAIN=orbitcensus.org            [EXO_DOMAIN=exodossier.org]
+#   ORBITAL_DOMAIN=orbitinspace.com            [EXO_DOMAIN=exoplanetdata.org]
 #   ORBITAL_MOVE=on                           [EXO_MOVE=on]
 nano .env
 docker compose up -d oei-api caddy           # [exo-api caddy]; recreates Caddy with the new env
 docker compose logs --since 2m caddy | grep -E 'certificate obtained|error'
 ```
 
-Caddy asks Let's Encrypt for `orbitcensus.org` and `www.orbitcensus.org` on start; until the
+Caddy asks Let's Encrypt for `orbitinspace.com` and `www.orbitinspace.com` on start; until the
 certificates land (seconds, once DNS is right) the redirect target fails TLS, so watch the log
 line above before announcing anything.
 
@@ -382,12 +382,12 @@ line above before announcing anything.
 
 ```bash
 curl -sI https://orbital.vibcreates.com/resolver/1?x=1 | grep -iE '^(HTTP|location)'
-#   HTTP/2 301 / location: https://orbitcensus.org/resolver/1?x=1
+#   HTTP/2 301 / location: https://orbitinspace.com/resolver/1?x=1
 curl -s  https://orbital.vibcreates.com/8772f058e23a0521b19e03d2f3b9b89c.txt   # the key, 200
-curl -sI https://www.orbitcensus.org/operators | grep -i location               # the apex
-curl -s  https://orbitcensus.org/ | grep -o '<link rel="canonical"[^>]*>'      # new origin
-curl -s  https://orbitcensus.org/robots.txt                                    # Sitemap: new
-curl -s  https://orbitcensus.org/sitemap.xml | head -c 300                     # new <loc>s
+curl -sI https://www.orbitinspace.com/operators | grep -i location               # the apex
+curl -s  https://orbitinspace.com/ | grep -o '<link rel="canonical"[^>]*>'      # new origin
+curl -s  https://orbitinspace.com/robots.txt                                    # Sitemap: new
+curl -s  https://orbitinspace.com/sitemap.xml | head -c 300                     # new <loc>s
 python3 ../scripts/check_landing.py https://vibcreates.com                     # landing intact
 ```
 
@@ -395,12 +395,12 @@ python3 ../scripts/check_landing.py https://vibcreates.com                     #
 - Google: in the **old subdomain's own URL-prefix property** (`https://orbital.vibcreates.com/`,
   verified by HTML tag on 2026-11-22; not a `vibcreates.com` Domain property, which would move the landing
   too), Settings → **Change of address** → pick the new property. It checks the 301s on a few
-  URLs. Then submit `https://orbitcensus.org/sitemap.xml` in the new property. Do not resubmit
+  URLs. Then submit `https://orbitinspace.com/sitemap.xml` in the new property. Do not resubmit
   the old property's sitemap: it now redirects to another host, and Change of Address plus the
   301s are what move the old URLs.
 - Bing and the other IndexNow engines: POST the old URLs (the `<loc>`s in
   `~/old-orbital-sitemap.xml`, saved in step 5) with
-  `"host": "orbital.vibcreates.com"` and the new ones with `"host": "orbitcensus.org"` to
+  `"host": "orbital.vibcreates.com"` and the new ones with `"host": "orbitinspace.com"` to
   `https://api.indexnow.org/indexnow`, key `8772f058e23a0521b19e03d2f3b9b89c`, with
   `keyLocation` on the matching host (the key file answers on both). Bing Webmaster Tools also
   has a Site Move tool; use it if the old site is verified there.
