@@ -276,10 +276,10 @@ variables is such a change: a container started before them has no `ORBITAL_DOMA
 reloading. Recreate Caddy for that deploy.
 
 Orbital serves its own `/sitemap.xml` (`api/sitemap.py`), built from its origin, and Caddy
-passes the path through; its `robots.txt` is Caddy's, with a `Sitemap:` line naming the host
-that was asked. Exo's sitemap and `robots.txt` are still Caddy literals in exo's host block;
-their `<loc>`s and `Sitemap:` line also name the host that was asked, so they follow an exo move
-with no edit.
+passes the path through; its `robots.txt` is Caddy's, in orbital's host block, with a `Sitemap:`
+line naming the host that was asked. Exo's app serves both its `/sitemap.xml` and its
+`robots.txt` (exodossier `api/routers/sitemap.py`), built from its own origin, so exo's host
+block has neither.
 
 #### Handing exo's sitemap to its app
 
@@ -296,9 +296,11 @@ docker compose exec exo-api python -c "import urllib.request as u; print(u.urlop
 docker compose exec exo-api python -c "import urllib.request as u; print(u.urlopen('http://127.0.0.1:8700/robots.txt').read()[:10])"
 ```
 
-Only then, in a commit here: delete the `header /sitemap.xml` and `respond /sitemap.xml` lines
-from exo's host block, and move the `respond /robots.txt` block out of the `(spa)` snippet into
-orbital's host block; then reload Caddy with the sequence above.
+Only then pull the Caddyfile change that removes exo's literals (`git pull` here after it is
+merged: it deletes the `header /sitemap.xml` and `respond /sitemap.xml` lines from exo's host
+block and moves the `respond /robots.txt` block out of the `(spa)` snippet into orbital's host
+block), and reload Caddy with the sequence above. Pulling it while the old exo-api still runs
+hands crawlers the SPA shell for both paths.
 
 ### Domain move
 
