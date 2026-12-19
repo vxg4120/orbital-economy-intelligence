@@ -35,11 +35,12 @@ LANDING = Path(__file__).resolve().parents[1] / "deploy/landing"
 HOME = LANDING / "index.html"
 CASE = LANDING / "work/mattress-central-shopify/index.html"
 ARTICLE = LANDING / "blog/shopify-ga4-discrepancy/index.html"
+SHOPPING = LANDING / "blog/google-shopping-free-listings/index.html"
 CHECKUP = LANDING / "checkup/index.html"
 TRACKING = LANDING / "tracking/index.html"
 CHATGPT = LANDING / "chatgpt/index.html"
 OFFER_PAGES = (CHECKUP, TRACKING, CHATGPT)
-PAGES = (HOME, CASE, ARTICLE, *OFFER_PAGES)
+PAGES = (HOME, CASE, ARTICLE, SHOPPING, *OFFER_PAGES)
 CASE_PATH = "/work/mattress-central-shopify/"
 OLD_CASE_PATH = "/work/la-mattress-store-shopify/"
 STORE_URL = "https://mattresscentralstores.com/"
@@ -163,6 +164,7 @@ def test_sitemap_lists_the_consulting_pages():
     sitemap = (LANDING / "sitemap.xml").read_text(encoding="utf-8")
     for loc in ("https://vibcreates.com/", f"https://vibcreates.com{CASE_PATH}",
                 "https://vibcreates.com/blog/shopify-ga4-discrepancy/", "https://vibcreates.com/lab/",
+                "https://vibcreates.com/blog/google-shopping-free-listings/",
                 "https://vibcreates.com/checkup/", "https://vibcreates.com/tracking/",
                 "https://vibcreates.com/chatgpt/"):
         assert f"<loc>{loc}</loc>" in sitemap
@@ -204,8 +206,8 @@ def test_head_snippets_follow_the_headline_rule(page):
             assert "Oct 30 to Dec 11, 2026" in snippet and "season" in snippet
 
 
-@pytest.mark.parametrize("path", (CASE, ARTICLE, *OFFER_PAGES),
-                         ids=("case", "article", "checkup", "tracking", "chatgpt"))
+@pytest.mark.parametrize("path", (CASE, ARTICLE, SHOPPING, *OFFER_PAGES),
+                         ids=("case", "article", "shopping", "checkup", "tracking", "chatgpt"))
 def test_meta_description_fits_a_search_snippet(path):
     """Google cuts snippets off at about 155 to 160 characters."""
     assert len(_meta(path.read_text(encoding="utf-8"), "name", "description")) <= 160
@@ -487,6 +489,7 @@ def test_homepage_links_case_and_article():
     html = HOME.read_text(encoding="utf-8")
     assert f'href="{CASE_PATH}"' in html
     assert 'href="/blog/shopify-ga4-discrepancy/"' in html
+    assert 'href="/blog/google-shopping-free-listings/"' in html
 
 
 def test_homepage_work_card_makes_no_unwindowed_search_claim():
@@ -598,6 +601,102 @@ def test_article_keeps_its_external_citations_as_links():
 def test_article_ends_with_a_tracked_email_cta():
     html = ARTICLE.read_text(encoding="utf-8")
     assert re.search(r'<a class="btn" href="mailto:[^"]+" data-cta="[a-z0-9-]+">', html)
+
+
+# ---- the free Google Shopping listings article ----------------------------------------------------
+
+SHOPPING_PATH = "/blog/google-shopping-free-listings/"
+
+
+def test_shopping_article_is_a_dated_article_by_vib():
+    html = SHOPPING.read_text(encoding="utf-8")
+    ld = _ld(html)
+    assert ld["@type"] == "Article"
+    assert ld["author"]["@id"] == "https://vibcreates.com/#vib"
+    assert ld["author"]["name"] == "Vibhav Gupta"
+    assert ld["datePublished"] == "2026-12-17"
+    assert ld["mainEntityOfPage"] == f"https://vibcreates.com{SHOPPING_PATH}"
+    assert '<meta property="article:published_time" content="2026-12-17" />' in html
+    assert '<time datetime="2026-12-17">' in html
+
+
+def test_shopping_article_title_fits_a_search_result():
+    title = re.search(r"<title>(.*?)</title>", SHOPPING.read_text(encoding="utf-8"), re.S)[1]
+    assert len(unescape(title)) <= 65, unescape(title)
+    assert "Google Shopping" in title and "Free" in title
+
+
+def test_shopping_article_publisher_is_a_full_node():
+    ld = _ld(SHOPPING.read_text(encoding="utf-8"))
+    assert ld["publisher"]["@type"] == "Organization"
+    assert ld["publisher"]["name"] == "vibcreates"
+
+
+def test_shopping_article_keeps_its_external_citations_as_links():
+    html = SHOPPING.read_text(encoding="utf-8")
+    for url in ("https://blog.google/products-and-platforms/products/shopping/its-now-free-to-sell-on-google/",
+                "https://support.google.com/merchants/answer/13889434",
+                "https://support.google.com/merchants/answer/17252069",
+                "https://support.google.com/merchants/answer/7052112",
+                "https://help.shopify.com/en/manual/online-sales-channels/marketplaces/google/requirements",
+                "https://support.google.com/merchants/answer/13693394",
+                "https://support.google.com/merchants/answer/12158480",
+                "https://support.google.com/merchants/answer/15310605",
+                "https://support.google.com/business/answer/13738641",
+                "https://support.google.com/merchants/answer/12159029",
+                "https://support.google.com/analytics/answer/11479699",
+                "https://support.google.com/merchants/answer/15191080"):
+        assert f'href="{url}"' in html, url
+
+
+def test_shopping_article_ends_with_a_tracked_email_cta():
+    html = SHOPPING.read_text(encoding="utf-8")
+    assert re.search(r'<a class="btn" href="mailto:[^"]+" data-cta="[a-z0-9-]+">', html)
+    for href in ("/checkup/", "/tracking/", "/blog/shopify-ga4-discrepancy/"):
+        assert f'href="{href}"' in html, href
+
+
+def test_shopping_article_quotes_no_help_page_wording():
+    """The help pages could not be opened from here, so the article paraphrases them: any quote
+    is a short menu or report label, never a sentence lifted from Google or Shopify."""
+    html = SHOPPING.read_text(encoding="utf-8")
+    text = _text(SHOPPING)
+    long_quotes = {q for q in re.findall("[\"\u201c](.*?)[\"\u201d]", text) if len(q) >= 25}
+    assert not long_quotes, long_quotes
+    assert not re.search("[\u2018\u2019\u201c\u201d]", html), "curly quotes can hide a lifted sentence"
+    assert not re.search(r"<(?:blockquote|q)\b", html, re.I)
+
+
+def test_shopping_article_promises_nothing_and_cites_no_client_numbers():
+    """A how-to for store owners: no ranking or placement promise, and no Mattress Central or
+    CannMenus figure (the readout's consent covers the case study, not this guide)."""
+    html = SHOPPING.read_text(encoding="utf-8")
+    text = _text(SHOPPING)
+    for where in (text, " ".join(_head_snippets(html).values())):
+        assert not _promises(where), _promises(where)
+    for where in (text, _head_text(html)):
+        assert not re.search(r"mattress\s*central|cann\s*menus", where, re.I)
+        assert not set(re.findall(FIGURE, where)) & READOUT_FIGURES
+    assert "Google Analytics 4 (GA4) is the current version" in text
+
+
+def test_shopping_article_is_linked_from_the_homepage_and_sitemap():
+    home = HOME.read_text(encoding="utf-8")
+    start = home.index('<div class="k">Recent work</div>')
+    card = home[start:home.index("</section>", start)]
+    assert f'href="{SHOPPING_PATH}"' in card
+    sitemap = (LANDING / "sitemap.xml").read_text(encoding="utf-8")
+    assert (f"<loc>https://vibcreates.com{SHOPPING_PATH}</loc><lastmod>2026-12-17</lastmod>") in sitemap
+
+
+def test_shopping_article_is_linked_from_the_related_pages():
+    """The case study, the GA4 article and /tracking/ all name free Shopping listings, so each
+    points readers to the how-to; the case study link sits in a line with no readout figure."""
+    for path in (CASE, ARTICLE, TRACKING):
+        assert f'href="{SHOPPING_PATH}"' in path.read_text(encoding="utf-8"), path
+    case = CASE.read_text(encoding="utf-8")
+    line = next(li for li in re.findall(r"<li>.*?</li>", case, re.S) if SHOPPING_PATH in li)
+    assert not re.findall(FIGURE, line), line
 
 
 # ---- the offer pages: /checkup/, /tracking/ and the free /chatgpt/ snapshot --------------------
@@ -950,7 +1049,7 @@ def test_offer_pages_are_linked_from_the_site():
     for name, slug in (("Website & Google Checkup", "checkup"), ("Know What's Bringing Customers In", "tracking")):
         assert catalog[name]["url"] == f"https://vibcreates.com/{slug}/"
         assert catalog[name]["itemOffered"] == {"@id": f"https://vibcreates.com/{slug}/#offer"}
-    for path in (CASE, ARTICLE):
+    for path in (CASE, ARTICLE, SHOPPING):
         html = path.read_text(encoding="utf-8")
         for href in ("/checkup/", "/tracking/", "/chatgpt/"):
             assert f'href="{href}"' in html, (path.name, href)
