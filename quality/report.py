@@ -2,7 +2,7 @@
 
 SQL against the schema (it reads only the tables the identity engine populated, never invokes the
 engine) + string formatting, no plotting deps. The identity/ imports are pure and stdlib-only:
-the ``parse_date_loose`` helper, reused so the decay-date conflict section compares *dates* rather
+the ``dates_disagree`` helper, reused so the decay-date conflict section compares *dates* rather
 than raw strings (GCAT's "1957 Dec 1 1000?" and SATCAT's "1957-12-01" are the same date in
 different clothes and must not read as a conflict), and the SQL selecting the claims currently
 made, so that counts are of claims rather than of per-run copies. Safe to re-run: it always overwrites the file from
@@ -29,7 +29,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
 from common.db import get_conn
 from identity.decay_claims import CURRENT_DECAY_CLAIMS_SQL
-from identity.normalize import parse_date_loose
+from identity.normalize import dates_disagree
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 DEFAULT_REPORT_PATH = REPO_ROOT / "docs" / "reports" / "dq_report.md"
@@ -126,7 +126,9 @@ def _section_status_disagreements(cur):
         gcat AS (
             SELECT DISTINCT ON (c.satellite_id) c.satellite_id, m.canonical_status
             FROM v_current_claim c
-            JOIN status_mapping m ON m.source = 'gcat' AND m.source_value = c.value
+            -- "R?" is R, probably, as the resolver reads it
+            JOIN status_mapping m
+              ON m.source = 'gcat' AND m.source_value = btrim(rtrim(c.value, '?'))
             WHERE c.source = 'gcat' AND c.attribute = 'status'
             ORDER BY c.satellite_id, c.source_key
         )
@@ -148,11 +150,12 @@ def _section_status_disagreements(cur):
 
 
 def _section_decay_date_conflicts(cur):
-    # A conflict is a genuine disagreement about *when* an object decayed, so we parse each
-    # source's raw value to a date and compare those -- otherwise every object would "conflict"
-    # purely because GCAT writes "1957 Dec  1 1000?" where SATCAT writes "1957-12-01". The raw
-    # strings are still shown in the examples so the provenance is visible. Rows arrive ordered by
-    # (norad NULLS LAST, satellite_id) from SQL; dict insertion order preserves that determinism.
+    # A conflict is a genuine disagreement about *when* an object decayed, so we compare the days
+    # each source's raw value can mean -- otherwise every object would "conflict" purely because
+    # GCAT writes "1957 Dec  1 1000?" where SATCAT writes "1957-12-01", or knows only the month.
+    # The raw strings are still shown in the examples so the provenance is visible. Rows arrive
+    # ordered by (norad NULLS LAST, satellite_id) from SQL; dict insertion order preserves that
+    # determinism.
     # A GCAT date is a decay claim only when it ended a phase in a decay (identity/decay_claims.py);
     # a docking or transfer date is not listed or compared.
     cur.execute(
@@ -171,9 +174,7 @@ def _section_decay_date_conflicts(cur):
     cols = ["norad_id", "canonical_name", "sources_and_dates"]
     rows = []
     for entry in per_sat.values():
-        parsed = {parse_date_loose(v) for _, v in entry["claims"]}
-        parsed.discard(None)  # an unparseable value can't establish a date conflict
-        if len(parsed) > 1:
+        if dates_disagree(v for _, v in entry["claims"]):
             sources_and_dates = "; ".join(f"{s}: {v}" for s, v in entry["claims"])
             rows.append((entry["norad"], entry["name"], sources_and_dates))
     return cols, rows

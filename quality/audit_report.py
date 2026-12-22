@@ -604,7 +604,7 @@ def _catalog_integrity(cur):
             ORDER BY a.satellite_id, a.source_key),
         gc AS (SELECT DISTINCT ON (a.satellite_id) a.satellite_id, m.canonical_status
             FROM v_current_claim a JOIN status_mapping m
-                ON m.source = 'gcat' AND m.source_value = a.value
+                ON m.source = 'gcat' AND m.source_value = btrim(rtrim(a.value, '?'))
             WHERE a.source = 'gcat' AND a.attribute = 'status'
             ORDER BY a.satellite_id, a.source_key)
         SELECT count(*) FROM sc JOIN gc USING (satellite_id)

@@ -17,7 +17,13 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from api.deps import get_db
 from identity.decay_claims import GCAT_DECAY_KEYS_SQL, tracked_after
-from identity.normalize import canonical_object_type, norm_name, parse_date_loose
+from identity.normalize import canonical_object_type, dates_disagree, norm_name
+
+
+def gcat_phase(value: str) -> str:
+    """GCAT's status code without its mark of doubt: "R?" is R, probably, and the resolver reads
+    it as R (identity/resolve.py, _canonical). SATCAT's own "?" is a code and stays."""
+    return value.rstrip("?").strip()
 
 
 def _conflict_key(attr: str, source: str, value, status_map: dict):
@@ -30,11 +36,14 @@ def _conflict_key(attr: str, source: str, value, status_map: dict):
     values with UNKNOWN excluded on both sides; this gives the per-satellite badge the same
     semantics instead of a stricter, noisier one.
 
-    Returns None for values that carry no comparable claim: unparseable/empty, canonicalized
-    UNKNOWN, and SATCAT's owner field, whose vocabulary is jurisdiction-coarse ('US') rather than
-    an organization identity (precedence.yml documents it as "coarse code") -- a country and a
+    Returns None for values that carry no comparable claim: empty, canonicalized UNKNOWN, and
+    SATCAT's owner field, whose vocabulary is jurisdiction-coarse ('US') rather than an
+    organization identity (precedence.yml documents it as "coarse code") -- a country and a
     company are not rival claims about the same thing. Unmapped status codes stay comparable as
     tagged raw values, so a genuinely novel code still surfaces instead of vanishing.
+
+    Decay dates are not compared here: a date known to the month agrees with every day in it, so
+    no key can stand for it (_conflict_attributes).
     """
     if value is None:
         return None
@@ -43,12 +52,11 @@ def _conflict_key(attr: str, source: str, value, status_map: dict):
         return None if canonical == "UNKNOWN" else canonical
     if attr == "status":
         canonical = status_map.get((source, value))
+        if canonical is None and source == "gcat":
+            canonical = status_map.get((source, gcat_phase(value)))
         if canonical is None:
             return ("unmapped", " ".join(str(value).split()).upper())
         return None if canonical == "UNKNOWN" else canonical
-    if attr == "decay_date":
-        parsed = parse_date_loose(value)
-        return parsed or ("unparsed", " ".join(str(value).split()).upper())
     if attr == "name":
         return norm_name(value) or None
     if attr == "owner" and source == "satcat":
@@ -75,10 +83,15 @@ def _conflict_attributes(assertions, status_map: dict) -> list[str]:
     """Attributes whose latest per-source claims disagree after canonicalization."""
     by_attr: dict[str, set] = {}
     for a in assertions:
+        if a["attribute"] == "decay_date":
+            continue
         key = _conflict_key(a["attribute"], a["source"], a["value"], status_map)
         if key is not None:
             by_attr.setdefault(a["attribute"], set()).add(key)
-    return sorted(attr for attr, keys in by_attr.items() if len(keys) > 1)
+    conflicts = [attr for attr, keys in by_attr.items() if len(keys) > 1]
+    if dates_disagree(a["value"] for a in assertions if a["attribute"] == "decay_date"):
+        conflicts.append("decay_date")
+    return sorted(conflicts)
 
 
 router = APIRouter(prefix="/satellites", tags=["satellites"])
