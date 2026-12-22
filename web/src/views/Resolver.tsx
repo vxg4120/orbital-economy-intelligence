@@ -483,16 +483,23 @@ function IdentityCard({
         </Panel>
       </div>
 
-      <Panel title="Latest orbit" meta="most recent GP element set">
+      <Panel
+        title="Latest orbit"
+        meta={
+          detail.latest_elements
+            ? `element set of ${fmtDateTime(detail.latest_elements.epoch)}`
+            : undefined
+        }
+      >
         {detail.latest_elements ? (
+          // six cells, so that rows of three and of two both come out full
           <div className="orbit">
-            <OrbitCell k="Epoch" v={fmtDateTime(detail.latest_elements.epoch)} />
-            <OrbitCell k="SMA (km)" v={fmtNum(detail.latest_elements.semi_major_axis_km, 1)} />
-            <OrbitCell k="Apogee (km)" v={fmtNum(detail.latest_elements.apogee_km, 1)} />
             <OrbitCell k="Perigee (km)" v={fmtNum(detail.latest_elements.perigee_km, 1)} />
+            <OrbitCell k="Apogee (km)" v={fmtNum(detail.latest_elements.apogee_km, 1)} />
             <OrbitCell k="Inclination" v={`${fmtNum(detail.latest_elements.inclination, 3)}°`} />
-            <OrbitCell k="Ecc" v={fmtNum(detail.latest_elements.eccentricity, 5)} />
-            <OrbitCell k="Mean motion" v={fmtNum(detail.latest_elements.mean_motion, 4)} />
+            <OrbitCell k="Orbits per day" v={fmtNum(detail.latest_elements.mean_motion, 4)} />
+            <OrbitCell k="Eccentricity" v={fmtNum(detail.latest_elements.eccentricity, 5)} />
+            <OrbitCell k="Semi-major axis (km)" v={fmtNum(detail.latest_elements.semi_major_axis_km, 1)} />
           </div>
         ) : (
           <EmptyState
@@ -508,21 +515,41 @@ function IdentityCard({
         ) : (
           <div className="stack stack--sm">
             {detail.merge_events.map((m, i) => (
-              <div className="footnote" key={i}>
-                Rule <span className="mono-hi">{m.rule_fired}</span>
-                {m.score !== null ? (
-                  <>
-                    {" "}
-                    · score <span className="num">{fmtNum(m.score, 3)}</span>
-                  </>
-                ) : null}{" "}
-                · <span className="num">{fmtDateTime(m.merged_at)}</span>
-                {m.details ? <MergeDetails details={m.details} /> : null}
-              </div>
+              <MergeLine key={i} event={m} />
             ))}
           </div>
         )}
       </Panel>
+    </div>
+  );
+}
+
+/** One line of the merge audit. The details of nearly every event are the identifier that it tied
+    to this object, so the line opens with it: folded away, all of a satellite's lines read the
+    same but for the rule. Whatever else the resolver recorded stays behind the toggle. */
+export function MergeLine({ event }: { event: SatelliteDetail["merge_events"][number] }) {
+  const { source, id_type, id_value, ...rest } = event.details ?? {};
+  const linked = [source, id_type, id_value].every((v) => typeof v === "string");
+  return (
+    <div className="footnote">
+      {linked ? (
+        <>
+          <span className="mono-hi">{String(id_value)}</span> ({String(id_type)}, {String(source)}) ·
+          rule {event.rule_fired}
+        </>
+      ) : (
+        <>
+          Rule <span className="mono-hi">{event.rule_fired}</span>
+        </>
+      )}
+      {event.score !== null ? (
+        <>
+          {" "}
+          · score <span className="num">{fmtNum(event.score, 3)}</span>
+        </>
+      ) : null}{" "}
+      · <span className="num">{fmtDateTime(event.merged_at)}</span>
+      <MergeDetails details={linked ? rest : (event.details ?? {})} />
     </div>
   );
 }

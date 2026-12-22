@@ -1428,18 +1428,22 @@ button {
 
 /* orbit line */
 .orbit {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
   border: 1px solid var(--rule);
+  overflow: hidden;
 }
+/* each cell draws the rule on its right and below it, and those at the edge are cut off by the box */
 .orbit__cell {
-  flex: 1 1 120px;
+  margin: 0 -1px -1px 0;
   padding: 10px 12px;
-  border-right: 1px solid var(--rule);
+  border: solid var(--rule);
+  border-width: 0 1px 1px 0;
 }
-.orbit__cell:last-child {
-  border-right: none;
+@media (max-width: 560px) {
+  .orbit {
+    grid-template-columns: repeat(2, 1fr);
+  }
 }
 .orbit__k {
   font-size: var(--fs-micro);

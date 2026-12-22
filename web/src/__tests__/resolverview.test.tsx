@@ -278,3 +278,42 @@ describe("the identity card", () => {
     expect(card()).not.toMatch(/Also cataloged|predicts reentry|undefined|null/);
   });
 });
+
+describe("the panels at the foot of the card", () => {
+  const panel = (title: string) =>
+    [...host.querySelectorAll(".panel")].find((p) => p.querySelector(".panel__title")!.textContent === title)!;
+
+  it("names each identifier in the merge audit, so that its lines tell different things", async () => {
+    const event = (id_type: string, id_value: string, source: string) => ({
+      rule_fired: "norad_exact",
+      score: 1,
+      merged_at: "2026-07-08T04:25:55Z",
+      details: { source, id_type, id_value },
+    });
+    vi.mocked(getSatellite).mockResolvedValue(
+      detail({
+        merge_events: [
+          event("norad", "10321", "satcat"),
+          event("name_gcat", "Voyager 77-2", "gcat"),
+          { ...event("cospar", "1977-084A", "gcat"), rule_fired: "cospar_exact", details: { left_over: [1, 2] } },
+        ],
+      }),
+    );
+    await open("/resolver/10321");
+    const lines = [...panel("Merge audit").querySelectorAll(".footnote")].map((l) => l.textContent);
+    expect(lines[0]).toBe("10321 (norad, satcat) · rule norad_exact · score 1.000 · 2026-07-08 04:25 UTC");
+    expect(lines[1]).toContain("Voyager 77-2 (name_gcat, gcat)");
+    expect(lines[2]).toContain("Rule cospar_exact · score 1.000 · 2026-07-08 04:25 UTC1 detail");
+  });
+
+  it("gives the orbit in six cells with their units, and dates it once", async () => {
+    vi.mocked(getSatellite).mockResolvedValue(detail({ latest_elements: ELEMENTS }));
+    await open("/resolver/10321");
+    expect(panel("Latest orbit").querySelector(".panel__meta")!.textContent).toBe(
+      "element set of 2026-12-21 16:42 UTC",
+    );
+    expect([...host.querySelectorAll(".orbit__k")].map((k) => k.textContent)).toEqual([
+      "Perigee (km)", "Apogee (km)", "Inclination", "Orbits per day", "Eccentricity", "Semi-major axis (km)",
+    ]);
+  });
+});
