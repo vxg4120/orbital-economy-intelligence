@@ -10,10 +10,13 @@ specific coincidence that would let one through.
 
 import hashlib
 import io
+import sys
 
 import pytest
 
 from ingest import filing_blobs, spec_validate
+from scripts import extract_filing_specs
+from tests.fixtures.dbutil import cleanup_since, run_id_baseline
 
 
 @pytest.fixture
@@ -325,3 +328,71 @@ def test_spec_response_is_one_receipt_identity(db_conn):
     body = _client().get("/api/filings/SATAMD2022063000067/spec").json()
     assert body["summary"] is not None
     assert body["source_document"]["sys_id"] == body["summary"]["sys_id"]
+
+
+# ---------------------------------------------------------------------------------------------
+# What an extraction run writes to the ledger
+# ---------------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def extraction(db_conn, monkeypatch):
+    """extraction(outcomes, *argv) runs the script over one document per outcome. Returns the exit
+    code and the ledger rows the run wrote."""
+    baseline = run_id_baseline(db_conn)
+    monkeypatch.setattr(extract_filing_specs, "PACING_S", 0)
+
+    def run(outcomes, *argv):
+        rows = ", ".join(f"('F{i}', 's{i}', 'u{i}')" for i in range(len(outcomes)))
+        monkeypatch.setattr(extract_filing_specs, "_TODO_SQL",
+                            f"SELECT a, b, c FROM (VALUES {rows}) AS v (a, b, c)" if rows
+                            else "SELECT 1, 2, 3 WHERE false")
+        monkeypatch.setattr(extract_filing_specs, "process_one",
+                            lambda _s, _c, _r, file_number, *_: outcomes[int(file_number[1:])])
+        monkeypatch.setattr(sys, "argv", ["extract_filing_specs.py", *argv])
+        code = extract_filing_specs.main()
+        with db_conn.cursor() as cur:
+            cur.execute("SELECT endpoint, status, rows_ingested, notes FROM ingest_run "
+                        "WHERE ingest_run_id > %s ORDER BY ingest_run_id", (baseline,))
+            return code, cur.fetchall()
+
+    yield run
+    cleanup_since(db_conn, baseline)
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("outcomes, extracted", [
+    (["fetch_failed"] * 5, 0),
+    (["fetch_failed", "extracted", "fetch_failed"], 1),
+], ids=["all", "most"])
+def test_an_extraction_that_could_not_fetch_is_an_error(extraction, capsys, outcomes, extracted):
+    code, [(endpoint, status, rows, notes)] = extraction(outcomes)
+
+    assert code == 1
+    assert (endpoint, status, rows) == ("schedule_s_specs", "error", extracted)
+    failed = f"{outcomes.count('fetch_failed')} of {len(outcomes)} documents could not be fetched"
+    assert notes.startswith(failed)
+    assert failed in capsys.readouterr().err
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("outcomes", [
+    # What the backlog has held since August: one filing whose 28 attachments the FCC serves cut
+    # short, and a few documents that are not a Schedule S. They come back every week.
+    ["truncated"] * 28 + ["not_schedule_s"] * 4 + ["unreadable"],
+    ["fetch_failed", "extracted"],
+    [],
+], ids=["lasting outcomes", "half fetched", "nothing to do"])
+def test_an_extraction_that_did_its_work_counts(extraction, outcomes):
+    code, [(endpoint, status, _, _)] = extraction(outcomes)
+
+    assert code == 0
+    assert (endpoint, status) == ("schedule_s_specs", "ok")
+
+
+@pytest.mark.db
+def test_a_scoped_extraction_that_fails_says_so(extraction):
+    code, [(endpoint, status, _, _)] = extraction(["fetch_failed"], "--limit", "1")
+
+    assert code == 1
+    assert (endpoint, status) == ("schedule_s_specs_partial", "error")

@@ -6,7 +6,8 @@ from pathlib import Path
 import pytest
 import responses
 
-from ingest import celestrak_satcat
+from ingest import celestrak_satcat, runlog
+from scripts import ingest_all
 from tests.fixtures.dbutil import cleanup_since, run_id_baseline
 
 FIXTURE = Path(__file__).parent / "fixtures" / "satcat_sample.csv"
@@ -117,3 +118,120 @@ def test_run_still_finishes_ok_when_raw_file_save_fails(clean_db, monkeypatch):
         status, rows_ingested = cur.fetchone()
     assert status == "ok"  # not NULL/orphaned
     assert rows_ingested == 5
+
+
+# ---------------------------------------------------------------------------------------------
+# A 200 answer that is not a whole catalog
+# ---------------------------------------------------------------------------------------------
+
+HEADER = FIXTURE.read_text().splitlines()[0]
+ENDPOINT_GUARDED = "satcat_bulk_test_guard"
+
+
+def _file(rows: int, header: str = HEADER) -> str:
+    """A SATCAT file of `rows` objects with the published columns."""
+    lines = [
+        f"OEI-TEST-SAT-{i},2020-001A,{900000100 + i},PAYLOAD,+,US,2020-01-05,AFETR,,95.2,53.05,"
+        "560,550,10.5,,EA,ORB"
+        for i in range(rows)
+    ]
+    return "\n".join([header, *lines]) + "\n"
+
+
+ERROR_PAGE = """<!DOCTYPE html>
+<html lang="en">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Service unavailable</title>
+"""
+NOT_A_CATALOG = {
+    "cut short after two rows": _file(2),
+    "only the header": HEADER + "\n",
+    "an empty body": "",
+    "an error page": ERROR_PAGE,
+    "a status column that went missing": _file(8, HEADER.replace("OPS_STATUS_CODE", "OPS_STATUS")),
+}
+
+
+@pytest.fixture
+def satcat_answers(clean_db, monkeypatch, tmp_path):
+    """answers(body) makes `body` the next SATCAT download, a day after the one before it."""
+    monkeypatch.setattr(celestrak_satcat, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(celestrak_satcat, "ENDPOINT", ENDPOINT_GUARDED)
+
+    def answers(body):
+        with clean_db.cursor() as cur:
+            cur.execute(
+                "UPDATE ingest_run SET finished_at = finished_at - interval '1 day' "
+                "WHERE endpoint = %s", (ENDPOINT_GUARDED,)
+            )
+        clean_db.commit()
+        responses.replace(responses.GET, celestrak_satcat.URL, body=body, status=200)
+
+    responses.add(responses.GET, celestrak_satcat.URL, body="", status=200)
+    return answers
+
+
+def _ledger(conn):
+    """The newest run of the guarded endpoint, and how many rows it landed."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT r.status, r.rows_ingested, r.notes, "
+            "(SELECT count(*) FROM raw_satcat s WHERE s.ingest_run_id = r.ingest_run_id) "
+            "FROM ingest_run r WHERE r.endpoint = %s ORDER BY r.ingest_run_id DESC LIMIT 1",
+            (ENDPOINT_GUARDED,),
+        )
+        return cur.fetchone()
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("body", NOT_A_CATALOG.values(), ids=NOT_A_CATALOG.keys())
+@responses.activate
+def test_an_answer_that_is_not_a_whole_catalog_is_refused(clean_db, satcat_answers, body):
+    # Landed, a file like these became the newest good catalog: the claims step closed every claim
+    # the missing rows used to make, nothing said so, and the next slot was skipped as fresh.
+    satcat_answers(_file(8))
+    assert celestrak_satcat.run(clean_db) == 8
+    satcat_answers(body)
+
+    with pytest.raises(ValueError):
+        celestrak_satcat.run(clean_db)
+
+    status, rows, notes, landed = _ledger(clean_db)
+    assert (status, rows, landed) == ("error", 0, 0)
+    assert notes
+    # The next slot has to ask again rather than call this one fresh.
+    assert not runlog.fresh_within(
+        clean_db, "celestrak", ENDPOINT_GUARDED, celestrak_satcat.MIN_INTERVAL
+    )
+
+
+@pytest.mark.db
+@responses.activate
+def test_a_refused_catalog_fails_the_nightly_step(clean_db, satcat_answers, capsys):
+    satcat_answers(_file(8))
+    assert ingest_all.main(["--source", "satcat"], conn=clean_db) == 0
+    satcat_answers(_file(2))
+
+    assert ingest_all.main(["--source", "satcat"], conn=clean_db) == 1
+
+    # What the operator reads in refresh.log after the alert: both counts, and the way past it.
+    err = capsys.readouterr().err
+    assert "satcat failed: 2 rows, against 8" in err
+    assert "--accept-shrink" in err
+
+
+@pytest.mark.db
+@responses.activate
+def test_a_catalog_that_really_shrank_can_be_accepted_by_hand(
+    clean_db, satcat_answers, monkeypatch
+):
+    monkeypatch.setattr(runlog, "accept_shrink", False)  # main() sets it; put it back after
+    satcat_answers(_file(8))
+    celestrak_satcat.run(clean_db)
+    satcat_answers(_file(2))
+
+    assert ingest_all.main(["--source", "satcat", "--accept-shrink"], conn=clean_db) == 0
+    assert _ledger(clean_db)[0::3] == ("ok", 2)
+    # From then on the smaller catalog is the one to compare with, and no flag is needed.
+    satcat_answers(_file(2))
+    assert ingest_all.main(["--source", "satcat"], conn=clean_db) == 0

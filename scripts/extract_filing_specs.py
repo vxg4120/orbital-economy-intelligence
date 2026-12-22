@@ -17,7 +17,9 @@ validated rows.
 Politeness mirrors ingest/icfs_documents: curl_cffi with Chrome impersonation, because fcc.gov
 fronts reject python-requests and plain-curl TLS fingerprints, one warm session across the batch,
 and PACING_S between documents. The api-prod attachment gateway intermittently 503s, so each fetch
-gets one retry and a failure is recorded on the blob row rather than killing the run.
+gets one retry and a failure is recorded on the blob row rather than killing the run. A run in
+which most documents could not be fetched ends as an error with exit code 1, so the nightly says so
+and tries again.
 """
 
 from __future__ import annotations
@@ -227,14 +229,25 @@ def main() -> int:
             runlog.finish_run(conn, run_id, rows=0, bytes_dl=0, status="error",
                               notes=str(exc)[:2000])
             raise
+        # Only fetch_failed counts against the run. The other outcomes are lasting facts about a
+        # document (docs/specs/fcc-filings.md) that come back at every run, so counting them would
+        # send an alert every week for a backlog nobody can shorten.
+        missed = tally.get("fetch_failed", 0)
+        failure = (f"{missed} of {len(todo)} documents could not be fetched"
+                   if missed * 2 > len(todo) else None)
+        counts = ", ".join(f"{k}={v}" for k, v in sorted(tally.items())) or "nothing to do"
         runlog.finish_run(
-            conn, run_id, rows=tally.get("extracted", 0), bytes_dl=0, status="ok",
-            notes=", ".join(f"{k}={v}" for k, v in sorted(tally.items())) or "nothing to do",
+            conn, run_id, rows=tally.get("extracted", 0), bytes_dl=0,
+            status="error" if failure else "ok",
+            notes=f"{failure}: {counts}" if failure else counts,
         )
     finally:
         conn.close()
 
-    print("outcomes:", ", ".join(f"{k}={v}" for k, v in sorted(tally.items())) or "nothing to do")
+    print("outcomes:", counts)
+    if failure:
+        print(f"extraction failed: {failure}", file=sys.stderr)
+        return 1
     return 0
 
 

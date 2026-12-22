@@ -6,6 +6,10 @@ in its own try/except so one source failing doesn't stop the rest, then prints t
 ingest_run rows as a table.
 
 Usage: python scripts/ingest_all.py [--source satcat|gp|gcat|ucs|supgp|all]
+
+SATCAT and GP refuse a file more than 5 percent smaller than the last good one, since that is
+what a download cut short looks like. On the day a catalog really does shrink that much, check it
+at the source and land it with --source satcat (or gp) --accept-shrink.
 """
 
 import argparse
@@ -22,10 +26,14 @@ from ingest import (
     fcc_ssal,
     gcat_loader,
     ibfs,
+    runlog,
     satnogs_db,
     supgp_crosstags,
     ucs_seed,
 )
+
+# The loaders that compare a pull with the last good one (runlog.check_snapshot).
+_SIZE_CHECKED = ("satcat", "gp")
 
 # Execution order (politeness-safe: cheapest/most-stable sources first).
 _ORDER = ["satcat", "gcat", "gcat_orgs", "gp", "supgp", "ucs", "satnogs", "fcc_ssal", "ibfs",
@@ -57,6 +65,11 @@ def _build_parser() -> argparse.ArgumentParser:
         default="all",
         help="Which loader to run (default: all, in politeness-safe order).",
     )
+    parser.add_argument(
+        "--accept-shrink",
+        action="store_true",
+        help="land a catalog far smaller than the last good one; needs --source satcat or gp",
+    )
     return parser
 
 
@@ -86,7 +99,11 @@ def _print_run_table(conn) -> None:
 
 
 def main(argv: list[str] | None = None, conn=None) -> int:
-    args = _build_parser().parse_args(argv)
+    parser = _build_parser()
+    args = parser.parse_args(argv)
+    if args.accept_shrink and args.source not in _SIZE_CHECKED:
+        parser.error("--accept-shrink needs --source satcat or --source gp")
+    runlog.accept_shrink = args.accept_shrink
     sources = _ORDER if args.source == "all" else [args.source]
 
     owns_conn = conn is None

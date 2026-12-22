@@ -43,6 +43,13 @@ _COLUMNS = [
     "orbit_center",
     "orbit_type",
 ]
+# What the identity and claims steps read. A file without one of these is an error page or a
+# changed format, and landing it would close every claim that column made. The graph does not use
+# the other columns, so losing one of them must not stop the catalog.
+_REQUIRED = (
+    "norad_cat_id", "object_name", "object_id", "object_type", "ops_status_code", "owner",
+    "launch_date", "decay_date", "apogee", "perigee",
+)
 
 
 def _snake(header: str) -> str:
@@ -71,8 +78,14 @@ def _coerce(field: str, value: str | None):
 
 def parse_rows(text: str) -> list[dict]:
     """Parse SATCAT CSV text into a list of dicts keyed by snake_case column name, typed and
-    with empty strings normalized to None."""
+    with empty strings normalized to None. Raises ValueError when the header is not SATCAT's."""
     reader = csv.DictReader(io.StringIO(text))
+    header = {_snake(name) for name in reader.fieldnames or ()}
+    missing = [column for column in _REQUIRED if column not in header]
+    if missing:
+        raise ValueError(
+            f"not a SATCAT file: no {', '.join(missing)} column. It starts {text[:80]!r}"
+        )
     rows = []
     for raw_row in reader:
         row = {}
@@ -111,12 +124,14 @@ def run(conn) -> int:
         logger.info("satcat: skipped, fresh run within %s", MIN_INTERVAL)
         return 0
 
-    rows = parse_rows(resp.text)
     try:
+        rows = parse_rows(resp.text)
+        runlog.check_snapshot(conn, SOURCE, ENDPOINT, len(rows))
         n = _land_rows(conn, rows, resp.oei_run_id)
     except Exception as exc:
-        # A landing failure aborts the transaction; close the run as 'error' instead of leaving an
-        # orphaned open row (status NULL) that the freshness gate and assertion extractor ignore.
+        # A refused file or a landing failure (which aborts the transaction) closes the run as
+        # 'error' instead of leaving an orphaned open row (status NULL) that the freshness gate
+        # and assertion extractor ignore.
         conn.rollback()
         runlog.finish_run(
             conn, resp.oei_run_id, rows=0, bytes_dl=resp.oei_bytes, status="error",

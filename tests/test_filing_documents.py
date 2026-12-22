@@ -7,11 +7,15 @@ here harvests the wrong filing's documents), and the field-keyed tree walk that 
 ServiceNow reshuffling its widget layout.
 """
 
+import sys
 import warnings
 
 import pytest
 
+from ingest import icfs_documents
 from ingest.icfs_documents import dashed_file_number, extract_documents
+from scripts import fetch_filing_documents
+from tests.fixtures.dbutil import cleanup_since, run_id_baseline
 
 
 def _client():
@@ -210,3 +214,110 @@ def test_curated_notes_surface_on_their_filings(db_conn):
     client = _client()
     d = client.get(f"/api/filings/{fn}/documents").json()
     assert d["analyst_note"] is not None and d["analyst_note"]["summary"] == summary
+
+
+# ---------------------------------------------------------------------------------------------
+# What a harvest writes to the ledger: the nightly's weekly gate and its alert both read it
+# ---------------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def harvest(db_conn, monkeypatch):
+    """harvest(portal, *argv) runs the script with `portal` as the FCC's answers: per filing, how
+    many documents it holds, or None when the request fails. Returns the exit code and the
+    ledger rows the run wrote."""
+    baseline = run_id_baseline(db_conn)
+    monkeypatch.setattr(icfs_documents.time, "sleep", lambda _s: None)
+    # The curated notes are replaced on every run; leave whatever this database holds alone.
+    monkeypatch.setattr(fetch_filing_documents, "load_notes", lambda _conn: 0)
+
+    def run(portal, *argv):
+        def fetch(_session, file_number):
+            if portal[file_number] is None:
+                raise RuntimeError("HTTP Error 503")
+            return [
+                {"sys_id": f"oeitest{file_number}{i}", "doc_name": "Narrative.pdf",
+                 "doc_date": None, "download_url": "https://example.test/oeitest"}
+                for i in range(portal[file_number])
+            ]
+
+        rows = ", ".join(f"('{file_number}')" for file_number in portal)
+        monkeypatch.setattr(fetch_filing_documents, "_LINKED_SQL",
+                            f"SELECT file_number FROM (VALUES {rows}) AS v (file_number)")
+        monkeypatch.setattr(icfs_documents, "fetch_documents", fetch)
+        monkeypatch.setattr(sys, "argv", ["fetch_filing_documents.py", *argv])
+        code = fetch_filing_documents.main()
+        with db_conn.cursor() as cur:
+            cur.execute("SELECT endpoint, status, rows_ingested, notes FROM ingest_run "
+                        "WHERE ingest_run_id > %s ORDER BY ingest_run_id", (baseline,))
+            return code, cur.fetchall()
+
+    yield run
+    with db_conn.cursor() as cur:
+        cur.execute("DELETE FROM fcc_filing_document WHERE sys_id LIKE 'oeitest%'")
+    cleanup_since(db_conn, baseline)
+
+
+def _portal(*documents):
+    return {f"SATMOD20250611{90001 + i}": n for i, n in enumerate(documents)}
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("portal, landed, why", [
+    (_portal(None, None, None), 0, "3 of 3 filings failed"),
+    (_portal(4, None, None), 4, "2 of 3 filings failed"),
+    (_portal(0, 0, 0), 0, "no documents across 3 filings"),
+], ids=["every request fails", "most requests fail", "the portal answers with nothing"])
+def test_a_harvest_that_failed_is_an_error_not_a_weekly_success(
+    harvest, capsys, portal, landed, why
+):
+    # Recorded ok with exit 0, a week with the portal down sent no alert, held the next harvest
+    # back six days, and dated the methodology's "harvest" line with the day it failed.
+    code, runs = harvest(portal)
+
+    assert code == 1
+    [(endpoint, status, rows, notes)] = runs
+    assert (endpoint, status, rows) == ("icfs_documents", "error", landed)
+    assert notes.startswith(why)
+    assert why in capsys.readouterr().err
+
+
+@pytest.mark.db
+def test_a_harvest_with_a_few_failures_still_counts(harvest):
+    code, runs = harvest(_portal(2, 1, None, None))
+
+    assert code == 0
+    [(endpoint, status, rows, _)] = runs
+    assert (endpoint, status, rows) == ("icfs_documents", "ok", 3)
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("argv", [
+    ("--file-number", "SATMOD2025061190001"),
+    ("--limit", "1"),
+], ids=["one filing", "a capped run"])
+def test_a_scoped_harvest_leaves_the_weekly_one_due(harvest, argv):
+    # One filing fetched by hand used to be recorded as the full harvest, so the nightly skipped
+    # every other filing for six days. A filing with no attachments is not a failure either.
+    code, runs = harvest(_portal(0, 5, 5), *argv)
+
+    assert code == 0
+    assert [(r[0], r[1]) for r in runs] == [("icfs_documents_partial", "ok")]
+
+
+@pytest.mark.db
+def test_a_scoped_harvest_that_fails_says_so(harvest):
+    code, runs = harvest(_portal(None, 5), "--file-number", "SATMOD2025061190001")
+
+    assert code == 1
+    assert [(r[0], r[1]) for r in runs] == [("icfs_documents_partial", "error")]
+
+
+@pytest.mark.db
+def test_a_harvest_with_no_filing_to_ask_about_is_not_a_failure(harvest, monkeypatch):
+    monkeypatch.setattr(fetch_filing_documents, "_ALL_SQL",
+                        "SELECT file_number FROM v_fcc_pending_applications WHERE false")
+    code, runs = harvest(_portal(1), "--all")
+
+    assert code == 0
+    assert [(r[0], r[1]) for r in runs] == [("icfs_documents", "ok")]
