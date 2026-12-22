@@ -68,3 +68,11 @@ def test_case_study_number_tiles_are_one_box():
     selectors = {selector for selector, _ in _rules((LANDING / "css/site.css").read_text())}
     assert ".stats > div" in selectors
     assert ".stats div" not in selectors
+
+
+def test_the_header_button_can_be_read_under_the_pointer():
+    # ".nav a:hover" outranks ".nav .btn", so the label turned to ink on a ground of ink (1.2:1)
+    # as soon as the pointer, or a finger on a phone, was on it.
+    selectors = {selector for selector, _ in _rules((LANDING / "css/site.css").read_text())}
+    assert ".nav a:not(.btn):hover" in selectors
+    assert ".nav a:hover" not in selectors

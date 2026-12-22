@@ -50,7 +50,7 @@ p{margin:0 0 14px}
 .brand .star{color:var(--gold); margin-right:6px}
 .nav{display:flex; gap:22px; margin-left:auto; align-items:center}
 .nav a{font-family:var(--mono); font-size:.74rem; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); text-decoration:none}
-.nav a:hover{color:var(--ink)}
+.nav a:not(.btn):hover{color:var(--ink)}
 .nav .btn{color:var(--plate)}
 @media (max-width:760px){ .nav a:not(.btn){display:none} }
 
