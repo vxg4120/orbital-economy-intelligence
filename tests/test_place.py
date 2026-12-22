@@ -158,12 +158,21 @@ def test_a_station_and_what_is_docked_to_it_name_each_other(db):
 
 
 @pytest.mark.db
-def test_a_station_finds_its_visitors_through_the_index(db_conn):
+def test_a_station_finds_its_visitors_through_the_index_of_migration_0034(db_conn):
     with db_conn.cursor() as cur:
-        cur.execute("SET LOCAL enable_seqscan = off")
+        # Enough craft that it matters which index is read: of an empty table any is as good.
+        cur.execute("INSERT INTO ingest_run (source, endpoint, started_at) "
+                    "VALUES ('test', 'test', now()) RETURNING ingest_run_id")
+        cur.execute(
+            "INSERT INTO raw_satcat (norad_cat_id, ingest_run_id, orbit_center, orbit_type) "
+            "SELECT 971000000 + n, %s, CASE WHEN n %% 500 = 0 THEN '25544' ELSE 'EA' END, "
+            "CASE WHEN n %% 500 = 0 THEN 'DOC' ELSE 'ORB' END FROM generate_series(1, 5000) n",
+            cur.fetchone())
+        cur.execute("ANALYZE raw_satcat")
         cur.execute("EXPLAIN " + DOCKED_SQL, {"norad_id": 25544})
-        assert "raw_satcat_docked" in "\n".join(r[0] for r in cur.fetchall())
+        plan = "\n".join(r[0] for r in cur.fetchall())
     db_conn.rollback()
+    assert "raw_satcat_docked" in plan, plan
 
 
 @pytest.mark.db
