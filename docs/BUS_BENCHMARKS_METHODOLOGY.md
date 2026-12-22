@@ -206,9 +206,10 @@ status (from `satellite_status_history`) is not `DECAYED`; `fleet_active` counts
 
 From `v_time_to_operational`: a LEO payload is deemed operational on the first day of its first
 streak of 7 consecutive observed days within 15 km of its constellation shell's median
-semi-major axis; the metric is days from launch to that day. A shell is the satellites of one
-operator in one 50 km altitude bin. Cohort restricted to shells with at least 3 members, exactly
-like the per-operator rollup.
+semi-major axis; the metric is days from launch to that day. A day outside that band ends a
+streak; a day without an element set does not, because many satellites are not tracked every day.
+A shell is the satellites of one operator in one 50 km altitude bin. Cohort restricted to shells
+with at least 3 members, exactly like the per-operator rollup.
 
 Since v1.11 a satellite counts only when its whole climb is on record:
 
@@ -220,6 +221,10 @@ Since v1.11 a satellite counts only when its whole climb is on record:
   with at least 20 observed days in which the semi-major axis stayed within 15 km (the windows
   move in steps of five days). The latest orbit would be the wrong target: a fleet that is
   lowered after months in orbit would become operational on the day it was lowered.
+* **Seen when it arrived.** It has an element set from the 7 days before the streak begins, or was
+  launched in those days. Otherwise it arrived in a hole in the record, and the figure would be
+  the day the record resumes. The record has such a hole from 11 to 19 July 2026: none of 58
+  satellites checked has an element set from those days.
 
 Three more have no value: a satellite that has held no orbit yet, one that now flies more than
 15 km above every orbit it has held (it is still on its way up), and one whose own orbit is more
@@ -233,10 +238,11 @@ launched more than two weeks before that can count. Satellites that share a rock
 others are often listed too late as well: ICEYE's of June and November 2025 had their first
 element set 20 days or more after launch.
 
-Three cases still read wrong. A satellite that is raised again later is measured to the higher
+Four cases still read wrong. A satellite that is raised again later is measured to the higher
 orbit. One that waits in a parking orbit for more than 90 days is measured to that orbit until
 it climbs on. One that is released above its working orbit and stays there for a month is
-measured to the release orbit.
+measured to the release orbit. One that is released into its working orbit gets the day of its
+first element set, which can be up to 7 days after launch.
 
 ### 5.3 Station-keeping share (`station_keeping_share_pct`, n = `sk_n`)
 
@@ -435,12 +441,15 @@ yet, and this section will describe it when it exists.
 
 * **v1.11 (2026-12-22).** Two metric definitions changed, and the monthly record gained a note.
   Time to operational (section 5.2) now counts only satellites whose climb is on record: first
-  seen at most 14 days after launch, tracked for at least 90 days, and measured to the highest
-  orbit they have held for 30 days. The v1.10 rule compared the launch date with the first day of
-  the whole table and took the latest orbit as the target. Satellites first seen long after
-  launch therefore showed that delay (SAST a median of 638 days, Sitronics 624, Changguang
-  487), satellites launched two weeks earlier showed 3 days (OneWeb), and Starlinks lowered after
-  months in orbit showed 307 to 451 days. Many manufacturers lose their figure.
+  seen at most 14 days after launch, tracked for at least 90 days, seen in the week before they
+  arrived, and measured to the highest orbit they have held for 30 days. The v1.10 rule compared
+  the launch date with the first day of the whole table and took the latest orbit as the target.
+  Satellites first seen long after launch therefore showed that delay (SAST a median of 638 days,
+  Sitronics 624, Changguang 487), satellites launched two weeks earlier showed 3 days (OneWeb),
+  and Starlinks lowered after months in orbit showed 307 to 451 days. A day without an element
+  set also no longer starts the count of 7 days again, which had put arrivals days or weeks late:
+  XSD-50 showed 16 days, but was in its orbit when first seen, the day after launch. Many
+  manufacturers lose their figure.
   Post-mission disposal (section 5.6) now judges a satellite only once five years have passed
   since it was last seen ACTIVE. Every published rate was 100%, and none can exist before July
   2031. The months frozen up to December 2026 keep the figures of the versions that froze them.

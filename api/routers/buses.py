@@ -101,7 +101,8 @@ _PROVENANCE_METRICS = {
     "tto": (
         "days_to_operational",
         "days_to_operational IS NOT NULL AND tto_shell_n >= 3",
-        "LEO payloads tracked since launch, in shells with >= 3 members; value is days from launch",
+        "LEO payloads tracked from launch to arrival and for at least 90 days, in shells with >= 3 "
+        "members; value is days from launch",
     ),
     "station_keeping": (
         "sk_median_stddev_km", "sk_median_stddev_km IS NOT NULL",
@@ -183,12 +184,13 @@ METHODOLOGY = {
         {
             "key": "tto",
             "label": "Median time to operational",
-            "definition": "Days from launch to the first 7-consecutive-day streak within 15 km "
+            "definition": "Days from launch to the first of 7 observed days in a row within 15 km "
                           "of the constellation shell median sma, per v_time_to_operational. Only "
-                          "satellites first seen at most 14 days after launch and tracked for at "
-                          "least 90 days count, each measured to the highest orbit it has held "
-                          "for 30 days; cohort restricted to shells with at least 3 members. A "
-                          "group with no value has no satellite that qualifies.",
+                          "satellites first seen at most 14 days after launch, tracked for at "
+                          "least 90 days and seen in the week before they arrived count, each "
+                          "measured to the highest orbit it has held for 30 days; cohort "
+                          "restricted to shells with at least 3 members. A group with no value "
+                          "has no satellite that qualifies.",
             "source": "v_time_to_operational (SPEC 7.2), rolled up per group",
         },
         {

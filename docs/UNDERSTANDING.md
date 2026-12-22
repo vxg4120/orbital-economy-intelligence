@@ -257,9 +257,10 @@ The four benchmark metrics — each has a physical meaning **and** a commercial 
    ±5 m is disciplined; a wide tail means birds mid orbit-raising. Live: SpaceX p50 ~42 m with a
    multi-km tail; Eutelsat/OneWeb ~5 m; Planet's doves drift ~0.7 km (by design).
 2. **Time-to-operational** (`v_time_to_operational`) — days from launch until semi-major axis holds
-   within ±15 km of its shell median for 7 consecutive days (a gaps-and-islands SQL pattern). It
-   counts only satellites tracked from launch for at least 90 days, and takes the highest orbit
-   each has held as its target, so a later lowering changes nothing. *Physically:* the
+   within ±15 km of its shell median for 7 observed days in a row (a gaps-and-islands SQL pattern).
+   It counts only satellites tracked from launch for at least 90 days and seen in the week before
+   they arrived, and takes the highest orbit each has held as its target, so a later lowering
+   changes nothing. *Physically:* the
    orbit-raising curve settling. *Commercially:* **deployment efficiency**, how fast an operator
    turns a launch into revenue.
 3. **Deorbit compliance** (`v_deorbit_compliance`) — for DECAYED/INACTIVE payloads, elapsed time
