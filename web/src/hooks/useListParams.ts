@@ -68,15 +68,16 @@ export function writeList<const S extends ListSpec>(
   base: URLSearchParams = new URLSearchParams(),
 ): URLSearchParams {
   const next = new URLSearchParams(base);
-  const put = (name: string, value: string, plain: string) => {
-    if (value === plain) next.delete(name);
-    else next.set(name, value);
+  // taken out and written at the end, so one list has one address, whatever was changed first
+  const put = (name: string, value: string, plain: string | null) => {
+    next.delete(name);
+    if (value !== plain) next.append(name, value);
   };
   for (const [name, values] of Object.entries(spec.filters ?? {})) {
     const value = (list.filters as Record<string, string>)[name];
     // A filter the address names already stays named, even at its default, because a detail on the
     // same page may read it (/buses/spx?kind=manufacturer).
-    if (next.get(name) !== value) put(name, value, values[0] ?? "");
+    put(name, value, next.get(name) === value ? null : (values[0] ?? ""));
   }
   if (spec.sorts) put("sort", list.sort as string, spec.sorts[0]);
   if (spec.reversible) put("dir", list.dir, naturalDir(spec, list.sort as string));

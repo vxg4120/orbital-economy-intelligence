@@ -1,5 +1,6 @@
 import { useLayoutEffect } from "react";
 import { useLocation, useNavigationType, type Location, type NavigationType } from "react-router-dom";
+import { REQUEST_TIMEOUT_MS } from "../api/client";
 import { readSession, writeSession } from "../lib/session";
 
 /* Where a page opens, and where Back puts the reader. App calls useRouteScroll() once; a view
@@ -86,8 +87,8 @@ function keep(): void {
 /** Run `step` now and once a frame until it returns true, the time is up, or the returned function
     stops it; then `end`. The step runs before the clock is read, so a tab that was in the
     background gets its try when it is looked at again. */
-function untilDone(step: () => boolean, end: () => void = () => {}): () => void {
-  const deadline = performance.now() + PATIENCE_MS;
+function untilDone(patienceMs: number, step: () => boolean, end: () => void = () => {}): () => void {
+  const deadline = performance.now() + patienceMs;
   let frame = 0;
   let over = false;
   const stop = () => {
@@ -125,6 +126,7 @@ function returnTo(place: number): void {
   target = place;
   returned = true;
   stop = stopReturn = untilDone(
+    PATIENCE_MS,
     () => {
       const height = document.documentElement.scrollHeight;
       // the window moved on a page that did not change: that was the reader (the scrollbar, a find)
@@ -159,8 +161,12 @@ function focusHeading(): void {
   let holder = document.activeElement;
   // the rail and the top bar outlive every page
   if (holdsFocus(holder) && !holder.closest("main")) return;
+  // so does the colophon, but its link is now at the far end of a page that opened at the top
+  if (holder instanceof HTMLElement && holder.closest(".colophon")) holder.blur();
+  const settled = performance.now() + PATIENCE_MS;
   let first = true;
-  stopFocus = untilDone(() => {
+  // some headings come with the data (a review case), so the wait is as long as a request may take
+  stopFocus = untilDone(REQUEST_TIMEOUT_MS, () => {
     // a view that stays (the next review case) still shows its old heading before it renders again
     if (first) {
       first = false;
@@ -169,7 +175,7 @@ function focusHeading(): void {
     const now = document.activeElement;
     // Still where it was: that can go too, a moment after the address, so it is watched for a
     // while. Anywhere else is the choice of the view, or of the reader, and better.
-    if (holdsFocus(now)) return now !== holder;
+    if (holdsFocus(now)) return now !== holder || performance.now() >= settled;
     const heading = document.querySelector<HTMLElement>("main h1");
     if (heading) {
       heading.tabIndex = -1;

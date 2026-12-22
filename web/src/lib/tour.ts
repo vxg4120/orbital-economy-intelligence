@@ -4,7 +4,7 @@
    flag) and can be replayed anytime from the "?" button in the top bar.
    The popover is repainted for the terminal palette in theme.css (.oei-tour).
    ============================================================================= */
-import { driver, type DriveStep } from "driver.js";
+import { driver, type Driver, type DriveStep } from "driver.js";
 import "driver.js/dist/driver.css";
 
 const TOUR_FLAG = "oei_tour_done";
@@ -66,9 +66,32 @@ const STEPS: DriveStep[] = [
   },
 ];
 
-/** Build and run the tour. Safe to call repeatedly (each call is a fresh instance). */
+/** The tour started last. One that the visitor has closed can stay here: to destroy it again does
+    nothing. */
+let running: Driver | null = null;
+/** Ends the wait of a first visit's tour that has not begun yet. */
+let stopWaiting = () => {};
+
+/** Close the tour, or call it off while it still waits for the page. App does this on every
+    navigation: the panels and links it points at can be clicked, and the overlay would lie over
+    the page that opens. */
+export function endTour(): void {
+  stopWaiting();
+  running?.destroy();
+  running = null;
+}
+
+/** Build and run the tour. Safe to call repeatedly (each call is a fresh instance, in place of one
+    that is open or about to open). The flag is written here, so a visit that left before the data
+    landed gets the tour next time, and one that opened it with the "?" does not get it twice. */
 export function startTour(): void {
-  const d = driver({
+  endTour();
+  try {
+    localStorage.setItem(TOUR_FLAG, "1");
+  } catch {
+    /* ignore */
+  }
+  running = driver({
     showProgress: true,
     animate: true,
     overlayColor: "#05070a",
@@ -85,8 +108,8 @@ export function startTour(): void {
   // 390px), so a step spotlighting the whole strip points at mostly off-screen items:
   // skip it there. The Resolver step still anchors on its own (visible) nav item.
   const narrow = window.matchMedia("(max-width: 900px)").matches;
-  d.setSteps(narrow ? STEPS.filter((s) => s.element !== '[data-tour="nav"]') : STEPS);
-  d.drive();
+  running.setSteps(narrow ? STEPS.filter((s) => s.element !== '[data-tour="nav"]') : STEPS);
+  running.drive();
 }
 
 /** Wait for the anchors to mount (Overview data is async; a cold API can take ten seconds),
@@ -106,9 +129,8 @@ function whenReady(selectors: string[], run: () => void, tries = 80): () => void
   return () => window.clearTimeout(timer);
 }
 
-/** Auto-start on the first visit only, and only on the Overview landing page. The flag is
-    written when the tour actually starts, so a visit that left before the data landed gets the
-    tour next time. Returns a cancel so navigating away stops the wait. */
+/** Auto-start on the first visit only, and only on the Overview landing page. Returns a cancel for
+    the caller's unmount. */
 export function maybeAutoStartTour(): () => void {
   try {
     if (localStorage.getItem(TOUR_FLAG)) return () => {};
@@ -116,12 +138,6 @@ export function maybeAutoStartTour(): () => void {
     return () => {}; // storage blocked → don't nag, don't crash
   }
   if (window.location.pathname !== "/") return () => {};
-  return whenReady(['[data-tour="stats"]', '[data-tour="conflicts"]'], () => {
-    try {
-      localStorage.setItem(TOUR_FLAG, "1");
-    } catch {
-      /* ignore */
-    }
-    startTour();
-  });
+  stopWaiting = whenReady(['[data-tour="stats"]', '[data-tour="conflicts"]'], startTour);
+  return stopWaiting;
 }

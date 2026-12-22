@@ -62,6 +62,12 @@ describe("readList and writeList", () => {
     expect(read(search)).toEqual(list);
   });
 
+  it("gives one list one address, whatever was changed first", () => {
+    const list = readList(new URLSearchParams("page=3&q=x&sort=name&kind=bus"), BOARD);
+    const other = new URLSearchParams("q=x&kind=bus&page=3&sort=name");
+    expect(writeList(list, BOARD, other).toString()).toBe(writeList(list, BOARD).toString());
+  });
+
   it("leaves the rest of the address alone, and a filter that is spelled out in it", () => {
     const base = new URLSearchParams("lang=en&kind=manufacturer&page=7");
     expect(writeList({ ...plain, q: "x" }, BOARD, base).toString()).toBe("lang=en&kind=manufacturer&q=x");
@@ -157,7 +163,7 @@ describe("useListParams", () => {
     });
     expect(address()).toBe("/filings?q=falcon");
     await change(() => stale.set({ filters: { kind: "bus" } }));
-    expect(address()).toBe("/filings?q=falcon&kind=bus");
+    expect(address()).toBe("/filings?kind=bus&q=falcon");
   });
 
   it("keeps what the view stored in the history entry through a page turn", async () => {

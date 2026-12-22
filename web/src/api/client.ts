@@ -102,7 +102,7 @@ export class ApiError extends Error {
     multi-second aggregate, a dropped connection) would otherwise leave the view on its
     loading state with no way out; past this the caller's Async state shows the error with a
     Retry control. Generous, because the slowest honest answers (a cold /api/stats) take ~10 s. */
-const REQUEST_TIMEOUT_MS = 30_000;
+export const REQUEST_TIMEOUT_MS = 30_000;
 
 async function realGet<T>(path: string, params?: Record<string, string | number>): Promise<T> {
   const qs = params

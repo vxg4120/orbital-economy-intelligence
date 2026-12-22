@@ -26,8 +26,8 @@ function setHeight(height: number) {
 }
 const frame = (ms = 17) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
 /** Time for a view to answer, and the frame after it (React renders when act returns). */
-const answer = async () => {
-  await frame(400);
+const answer = async (ms = 400) => {
+  await frame(ms);
   await frame();
 };
 /** The reader scrolls, and the browser reports it. */
@@ -46,13 +46,15 @@ function Stand({ title, height }: { title: string; height: number }) {
       <h1>{title}</h1>
       <Link to="/conflicts">conflicts</Link>
       <Link to="/review/5">case 5</Link>
+      <Link to="/review/slow">case slow</Link>
     </>
   );
 }
 /** Like a review case: it stays mounted between two cases, and shows the old one for a render. */
 function Case() {
   const { caseId } = useParams();
-  const load = () => new Promise<string>((resolve) => setTimeout(() => resolve(`Case ${caseId}`), 300));
+  const wait = caseId === "slow" ? 5_000 : 300;
+  const load = () => new Promise<string>((resolve) => setTimeout(() => resolve(`Case ${caseId}`), wait));
   const { data } = useApi(load, [caseId]);
   return (
     <>
@@ -62,13 +64,21 @@ function Case() {
   );
 }
 
-vi.mock("../api/client", () => ({ MOCK: false, getStats: () => new Promise(() => {}) }));
-vi.mock("../lib/tour", () => ({ maybeAutoStartTour: () => {}, startTour: () => {} }));
-vi.mock("../components/Colophon", () => ({ Colophon: () => null }));
+vi.mock("../api/client", () => ({
+  MOCK: false,
+  REQUEST_TIMEOUT_MS: 30_000,
+  getStats: () => new Promise(() => {}),
+}));
+vi.mock("../lib/tour", () => ({ endTour: () => {}, maybeAutoStartTour: () => {}, startTour: () => {} }));
+vi.mock("../components/Colophon", async () => {
+  const { Link } = await import("react-router-dom");
+  return { Colophon: () => <div className="colophon"><Link to="/filings">pending filings</Link></div> };
+});
 vi.mock("../views/Overview", () => ({ Overview: () => <Stand title="Overview" height={VIEW} /> }));
 vi.mock("../views/Conflicts", () => ({ Conflicts: () => <Stand title="Conflicts" height={888} /> }));
 vi.mock("../views/Operators", () => ({ Operators: () => <Stand title="Operators" height={4783} /> }));
 vi.mock("../views/ReviewCase", () => ({ ReviewCase: Case }));
+vi.mock("../views/Filings", () => ({ Filings: () => <Stand title="Filings" height={3000} /> }));
 
 let host: HTMLDivElement;
 let root: Root | null = null;
@@ -343,6 +353,27 @@ describe("the focus after a followed link", () => {
     await answer();
     expect(focused()).toBe("Case 5");
     expect(headings).toEqual(["Case 4", "Case 5"]);
+  });
+
+  // the colophon is drawn under every page: its link is still there too, thousands of pixels down
+  it("goes to the heading from a link of the colophon", async () => {
+    await mount(["/"]);
+    await follow("pending filings");
+    expect(focused()).toBe("Filings");
+  });
+
+  it("goes to a heading that takes five seconds to come, and only once", async () => {
+    await mount(["/"]);
+    await follow("case slow");
+    await answer(4_900);
+    expect(document.activeElement).toBe(document.body);
+    await answer(200);
+    expect(focused()).toBe("Case slow");
+    await frame();
+    // a click on the text of the page takes the focus away, and it stays away
+    (document.activeElement as HTMLElement).blur();
+    await answer(1_000);
+    expect(document.activeElement).toBe(document.body);
   });
 
   it("stays on a button that outlives the case, for as long as it is there", async () => {

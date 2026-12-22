@@ -1,5 +1,5 @@
-import { lazy, Suspense, useEffect, useState } from "react";
-import { NavLink, Route, Routes } from "react-router-dom";
+import { lazy, Suspense, useEffect, useLayoutEffect, useState } from "react";
+import { NavLink, Route, Routes, useLocation } from "react-router-dom";
 import { getStats, MOCK } from "./api/client";
 import { useApi } from "./hooks/useApi";
 import { useRouteScroll } from "./hooks/useRouteScroll";
@@ -8,7 +8,7 @@ import { Colophon } from "./components/Colophon";
 import { RouteMeta } from "./components/RouteMeta";
 import { SourceBadge } from "./components/SourceBadge";
 import { Loading } from "./components/States";
-import { maybeAutoStartTour, startTour } from "./lib/tour";
+import { endTour, maybeAutoStartTour, startTour } from "./lib/tour";
 import { revealFocus } from "./lib/revealFocus";
 import { SITE_NAME } from "./seo";
 
@@ -88,6 +88,9 @@ function Telemetry() {
 }
 
 export default function App() {
+  const location = useLocation();
+  // ahead of useRouteScroll: an open tour holds the focus, and the new page's heading is to have it
+  useLayoutEffect(() => endTour(), [location]);
   useRouteScroll();
   useEffect(() => maybeAutoStartTour(), []);
   useEffect(() => revealFocus(), []);
