@@ -9,7 +9,8 @@ says how many of them own at least one cataloged object, and with_on_orbit how m
 still own one in orbit. A fleet counts reentered objects, debris and rocket bodies too, so
 with_fleet alone overstates who has anything up: on 2026-11-13, 413 of its 1,392 operators had
 nothing left in orbit (Swarm Technologies, fleet 111, on-orbit 0). Zero-fleet operators sort
-last under the default fleet order.
+last under the default fleet order. ``q`` narrows the league to the operators a name finds, and
+the three counts then count those.
 The detail endpoint adds the MSO hierarchy (parents/children/acquisitions from
 operator_relationship), the fleet by status, the fleet in orbit by orbital regime, and the
 operator's shared shells in the congestion field (api/routers/congestion.py, from
@@ -18,9 +19,13 @@ first. All of them read the latest status from the one place, so a tab lists as 
 the chart, the tiles and the league row count.
 """
 
+import re
+import unicodedata
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from api.deps import get_db
+from api.operator_names import ENGLISH_NAMES
 from api.routers.congestion import operator_exposure
 
 router = APIRouter(prefix="/operators", tags=["operators"])
@@ -28,7 +33,8 @@ router = APIRouter(prefix="/operators", tags=["operators"])
 _SORTS = {
     "fleet": "fleet_total DESC, operator_id",
     "active": "fleet_active DESC, operator_id",
-    "name": "canonical_name, operator_id",
+    # by the name the page prints
+    "name": "COALESCE(en.english, canonical_name), operator_id",
 }
 
 # Current owned fleet per operator, joined to latest status. The shared CTE feeds both the
@@ -62,9 +68,44 @@ agg AS (
 )
 """
 
+# The English name a page prints in place of a transliterated one (api/operator_names.py).
+_ENGLISH_NAME_SQL = """
+LEFT JOIN unnest(%(catalog_names)s::text[], %(english_names)s::text[]) AS en (catalog, english)
+       ON en.catalog = agg.canonical_name
+"""
+
+# An accent on its own, as NFD sets it apart from its letter. Postgres reads this pattern as well.
+_ACCENTS = r"[\u0300-\u036f]"
+
+
+def _has(name: str) -> str:
+    """SQL for: this name contains the search, whatever the accents. GCAT leaves them out of nearly
+    every name (Technische Universitat Berlin) and writes them in a few, and readers do either."""
+    return f"regexp_replace(normalize({name}, NFD), '{_ACCENTS}', '', 'g') ILIKE %(contains)s"
+
+
+# A search also reads every other spelling and code the catalogs have for the operator.
+_MATCH_SQL = f"""
+WHERE ({_has("agg.canonical_name")}
+       OR {_has("en.english")}
+       OR EXISTS (SELECT 1 FROM operator_alias a
+                  WHERE a.operator_id = agg.operator_id AND {_has("a.alias")}))
+"""
+
+# The alias that found an operator neither of its printed names would have, so a reader who types
+# "hughes" is told why EchoStar is there.
+_MATCHED_ALIAS_SQL = f"""
+CASE WHEN {_has("agg.canonical_name")} OR {_has("en.english")} THEN NULL
+     ELSE (SELECT a.alias FROM operator_alias a
+             WHERE a.operator_id = agg.operator_id AND {_has("a.alias")}
+             ORDER BY length(a.alias), a.alias LIMIT 1)
+END
+"""
+
 _LEAGUE_PAGE_SQL = _LEAGUE_CTE + """
 SELECT
     agg.*,
+    {matched_alias} AS matched_alias,
     (SELECT p.canonical_name
        FROM operator_relationship orl JOIN operator p ON p.operator_id = orl.parent_id
        WHERE orl.child_id = agg.operator_id
@@ -72,6 +113,8 @@ SELECT
          AND (orl.valid_to IS NULL OR orl.valid_to > current_date)
        ORDER BY orl.valid_from DESC LIMIT 1) AS parent_name
 FROM agg
+{english}
+{match}
 ORDER BY {order}
 LIMIT %(limit)s OFFSET %(offset)s
 """
@@ -88,14 +131,26 @@ def league_table(
     limit: int = Query(100, ge=1, le=200),
     offset: int = Query(0, ge=0, le=1_000_000),
     sort: str = Query("fleet"),
+    q: str = Query(""),
 ):
     order = _SORTS.get(sort)
     if order is None:
         raise HTTPException(status_code=422, detail=f"sort must be one of {sorted(_SORTS)}")
+    q = q.replace("\0", "").strip()  # Postgres text cannot hold a NUL
+    q = re.sub(_ACCENTS, "", unicodedata.normalize("NFD", q))
+    # "%" or "_" in a name means that character, not "everything" (as in satellites.search)
+    esc = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    params = {
+        "catalog_names": list(ENGLISH_NAMES), "english_names": list(ENGLISH_NAMES.values()),
+        "contains": f"%{esc}%", "limit": limit, "offset": offset,
+    }
+    match = _MATCH_SQL if q else ""
+    page = _LEAGUE_PAGE_SQL.format(english=_ENGLISH_NAME_SQL, match=match, order=order,
+                                   matched_alias=_MATCHED_ALIAS_SQL if q else "NULL")
     with db.cursor() as cur:
-        cur.execute(_LEAGUE_COUNT_SQL)
+        cur.execute(_LEAGUE_COUNT_SQL + _ENGLISH_NAME_SQL + match, params)
         counts = cur.fetchone()
-        cur.execute(_LEAGUE_PAGE_SQL.format(order=order), {"limit": limit, "offset": offset})
+        cur.execute(page, params)
         rows = cur.fetchall()
     return {
         "rows": rows,

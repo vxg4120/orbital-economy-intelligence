@@ -16,6 +16,7 @@ with warnings.catch_warnings():
 
 from api.deps import get_db
 from api.main import app
+from api.operator_names import display_name
 from api.routers import operators
 
 _LEAGUE_ROW_KEYS = {"operator_id", "canonical_name", "country", "operator_class", "parent_name",
@@ -345,3 +346,121 @@ def test_a_fleet_list_refuses_what_it_does_not_know(planted):
     assert client.get("/api/operators/404/satellites").status_code == 404
     for bad in ("status=bogus", "status=active", "limit=0", "limit=201", "offset=-1"):
         assert client.get(f"/api/operators/{ALPHA}/satellites?{bad}").status_code == 422, bad
+
+
+# ---- finding an operator -------------------------------------------------------------------
+
+SPACECOM, SATNET = 10, 11
+
+
+def _names(cur):
+    _operators(
+        cur, (ALPHA, "SpaceX", "United States", "commercial"),
+        (BETA, "EchoStar", "United States", "commercial"),
+        (EMPTY, "100% Orbital_Works", None, "commercial"),
+        (SPACECOM, "Shanghai Yuanxin Weixing Keji YG", "China", "commercial"),
+        (SATNET, "Zhongguo Weixing Wangluo Jituan YG", "China", "civil"))
+    cur.execute("INSERT INTO operator_alias VALUES (%s, 'SPXS', 'gcat_orgs'), "
+                "(%s, 'Starlink', 'seed'), (%s, 'SpaceX Starlink', 'seed'), "
+                "(%s, 'Hughes Network Systems', 'seed'), (%s, 'Hughes', 'seed')",
+                (ALPHA, ALPHA, ALPHA, BETA, BETA))
+    _satellite(cur, 1, ALPHA, "ACTIVE")
+    _satellite(cur, 2, ALPHA, "ACTIVE")
+    _satellite(cur, 3, SPACECOM, "DECAYED")
+
+
+def _found(client, q, **params):
+    body = client.get("/api/operators", params={"q": q, **params}).json()
+    return [r["canonical_name"] for r in body["rows"]]
+
+
+@pytest.mark.db
+def test_an_operator_is_found_by_its_name_its_aliases_and_its_english_name(planted):
+    """Audit 2026-12-22 (web.enh2): 1,483 operators in pages of 100 and no search. The Overview
+    says "China Satellite Network Group" where the catalog says "Zhongguo Weixing Wangluo"."""
+    db, client = planted
+    with db.cursor() as cur:
+        _names(cur)
+    assert _found(client, "spacex") == ["SpaceX"]
+    assert _found(client, "  SpaceX ") == ["SpaceX"]
+    assert _found(client, "starlink") == ["SpaceX"]
+    assert _found(client, "spxs") == ["SpaceX"]
+    assert _found(client, "satellite network") == ["Zhongguo Weixing Wangluo Jituan YG"]
+    assert _found(client, "weixing") == [
+        "Shanghai Yuanxin Weixing Keji YG", "Zhongguo Weixing Wangluo Jituan YG"]
+    assert _found(client, "shanghai spacecom") == ["Shanghai Yuanxin Weixing Keji YG"]
+    assert _found(client, "no such operator") == []
+
+
+@pytest.mark.db
+def test_a_search_counts_its_matches_and_keeps_sort_and_pages(planted):
+    db, client = planted
+    with db.cursor() as cur:
+        _names(cur)
+    body = client.get("/api/operators?q=weixing&limit=1&offset=1").json()
+    assert (body["total"], body["with_fleet"], body["with_on_orbit"]) == (2, 1, 0)
+    assert [r["operator_id"] for r in body["rows"]] == [SATNET]
+    whole = client.get("/api/operators").json()
+    assert whole["total"] == 5
+    for blank in ("", "   "):
+        assert client.get("/api/operators", params={"q": blank}).json() == whole
+
+
+@pytest.mark.db
+def test_the_name_sort_follows_the_name_the_page_prints(planted):
+    """China Satellite Network Group belongs under C, whatever the catalog calls it."""
+    db, client = planted
+    with db.cursor() as cur:
+        _names(cur)
+    rows = client.get("/api/operators?sort=name").json()["rows"]
+    assert [display_name(r["canonical_name"]) for r in rows] == [
+        "100% Orbital_Works", "China Satellite Network Group", "EchoStar", "Shanghai Spacecom",
+        "SpaceX"]
+
+
+@pytest.mark.db
+def test_a_search_takes_its_letters_as_they_are(planted):
+    db, client = planted
+    with db.cursor() as cur:
+        _names(cur)
+    assert _found(client, "%") == _found(client, "_") == ["100% Orbital_Works"]
+    assert _found(client, "\\") == []
+    # Postgres text cannot hold a NUL, and the driver raises on one
+    assert client.get("/api/operators?q=space%00x").status_code == 200
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("q", ["Universität Berlin", "universita\u0308t berlin", "bölkow", "Bolkow"])
+def test_accents_do_not_count_in_a_search(planted, q):
+    """GCAT leaves the accents out of nearly every name and writes them in a few, and a reader may
+    do either. The second spelling is how a Mac can send an accent: as a sign of its own."""
+    db, client = planted
+    with db.cursor() as cur:
+        _operators(cur, (ALPHA, "Technische Universitat Berlin", "Germany", "academic"),
+                   (BETA, "Messerschmitt-Bölkow-Blohm GMbH (MBB)", "Germany", "commercial"),
+                   (EMPTY, "Berlin Space Technologies", "Germany", "commercial"))
+        # the spelling that a renamed operator had before
+        cur.execute("INSERT INTO operator_alias VALUES (%s, %s, 'gcat_orgs')",
+                    (BETA, r'Messerschmitt-B\"olkow-Blohm GMbH (MBB)'))
+    rows = client.get("/api/operators", params={"q": q}).json()["rows"]
+    assert [(r["operator_id"], r["matched_alias"]) for r in rows] == [
+        (ALPHA if "berlin" in q.lower() else BETA, None)]
+
+
+@pytest.mark.db
+def test_a_hit_by_another_name_says_which(planted):
+    """A reader who types "hughes" and gets EchoStar has to be told why."""
+    db, client = planted
+    with db.cursor() as cur:
+        _names(cur)
+
+    def alias(q):
+        return {r["canonical_name"]: r["matched_alias"]
+                for r in client.get("/api/operators", params={"q": q}).json()["rows"]}
+
+    assert alias("hughes") == {"EchoStar": "Hughes"}
+    assert alias("spacex") == {"SpaceX": None}, "its own name matches"
+    assert alias("spacecom") == {"Shanghai Yuanxin Weixing Keji YG": None}, "its English name does"
+    assert alias("") == dict.fromkeys(
+        ("SpaceX", "EchoStar", "100% Orbital_Works", "Shanghai Yuanxin Weixing Keji YG",
+         "Zhongguo Weixing Wangluo Jituan YG"))
