@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { NavLink, Route, Routes } from "react-router-dom";
 import { getStats, MOCK } from "./api/client";
 import { useApi } from "./hooks/useApi";
+import { useRailScroll } from "./hooks/useRailScroll";
 import { useRouteScroll } from "./hooks/useRouteScroll";
 import { compact, fmtInt, fmtPct } from "./lib/format";
 import { Colophon } from "./components/Colophon";
@@ -94,6 +95,8 @@ export default function App() {
   useEffect(() => maybeAutoStartTour(), []);
   useEffect(() => revealFocus(), []);
 
+  const rail = useRailScroll();
+
   return (
     <div className="app">
       <RouteMeta />
@@ -123,7 +126,7 @@ export default function App() {
         </button>
       </header>
 
-      <nav className="rail" aria-label="Views">
+      <nav className="rail" aria-label="Views" ref={rail}>
         <div className="rail__nav" data-tour="nav">
           {NAV.map((n) => (
             <NavLink
