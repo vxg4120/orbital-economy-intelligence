@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Move to Shopify: How to Protect Your Google Traffic · vibcreates</title>
+<meta name="description" content="Moving a store from WordPress or WooCommerce to Shopify? List your old addresses, set up 301 redirects and check Google after launch. Free redirect sheet." />
+<meta property="og:type" content="article" />
+<meta property="og:site_name" content="vibcreates" />
+<meta property="og:title" content="How to move your store to Shopify and protect your Google traffic" />
+<meta property="og:description" content="Moving a store from WordPress or WooCommerce to Shopify? List your old addresses, set up 301 redirects and check Google after launch. Free redirect sheet." />
+<meta property="og:url" content="https://vibcreates.com/blog/move-to-shopify-without-losing-google-traffic/" />
+<meta property="og:image" content="https://vibcreates.com/og.png" />
+<meta property="article:published_time" content="2026-12-22" />
+<meta name="author" content="Vibhav Gupta" />
+<meta name="theme-color" content="#FBF7EC" />
+<link rel="canonical" href="https://vibcreates.com/blog/move-to-shopify-without-losing-google-traffic/" />
+<link rel="stylesheet" href="/css/site.css?v=20261222" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%23F2EBDB'/%3E%3Ctext x='30' y='46' text-anchor='middle' font-family='Georgia,serif' font-size='44' fill='%231C2742'%3EV%3C/text%3E%3Cpath d='M50 38 l2.2 5.8 L58 46 l-5.8 2.2 L50 54 l-2.2-5.8 L42 46 l5.8-2.2 Z' fill='%23B08A2E'/%3E%3C/svg%3E" />
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"Article","headline":"How to move your store to Shopify and protect your Google traffic",
+"description":"Moving a store from WordPress or WooCommerce to Shopify? List your old addresses, set up 301 redirects and check Google after launch. Free redirect sheet.",
+"author":{"@id":"https://vibcreates.com/#vib","@type":"Person","name":"Vibhav Gupta","url":"https://vibcreates.com/"},
+"publisher":{"@type":"Organization","@id":"https://vibcreates.com/#service","name":"vibcreates","url":"https://vibcreates.com/"},
+"datePublished":"2026-12-22","dateModified":"2026-12-22",
+"keywords":["move to shopify seo","wordpress to shopify migration","woocommerce to shopify redirects","shopify 301 redirects","shopify migration checklist"],
+"image":"https://vibcreates.com/og.png",
+"mainEntityOfPage":"https://vibcreates.com/blog/move-to-shopify-without-losing-google-traffic/","inLanguage":"en-US"}
+</script>
+<script>
+  (function () {
+    var ids = { ga4: "" };  // keep in step with the homepage
+    if (!ids.ga4) return;
+    var g = document.createElement("script");
+    g.async = true; g.src = "https://www.googletagmanager.com/gtag/js?id=" + ids.ga4;
+    document.head.appendChild(g);
+    window.dataLayer = window.dataLayer || [];
+    window.gtag = function () { window.dataLayer.push(arguments); };
+    window.gtag("js", new Date()); window.gtag("config", ids.ga4);
+    document.addEventListener("click", function (e) {
+      var a = e.target.closest && e.target.closest("a[data-cta]");
+      if (a) window.gtag("event", "generate_lead", { cta: a.getAttribute("data-cta") });
+    });
+  })();
+</script>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="/"><span class="star">&#10022;</span>vibcreates</a>
+    <nav class="nav" aria-label="Main">
+      <a href="/#offers">Services</a>
+      <a href="/work/mattress-central-shopify/">Case study</a>
+      <a href="/#about">About</a>
+      <a class="btn" href="/#contact" data-cta="nav-talk">Talk to Vib</a>
+    </nav>
+  </header>
+</div>
+
+<main>
+<section class="hero">
+  <article class="wrap article">
+    <div class="k">Writing · Moving to Shopify · Local stores and online shops</div>
+    <h1>How to move your store to Shopify and protect your Google traffic.</h1>
+    <p class="fine">By Vib Gupta · <time datetime="2026-12-22">December 22, 2026</time></p>
+
+    <p class="lede">Will moving to Shopify cost you your place on Google? It can. The biggest risk is also the one you can do the most about: broken addresses. When a store moves to Shopify, almost every page gets a new web address. Google still has the old ones. If nothing tells Google and your customers where each page went, the old links break, and the visits that came through them stop. This guide shows you how to prevent that, step by step.</p>
+
+    <p>The fix is a list of redirects. A redirect is a forwarding address for a web page: someone asks for the old address and lands on the new one. Most of this guide is about building that list well. It's written for stores coming from WordPress or WooCommerce, but the steps work for any old site.</p>
+
+    <p>One honest note first. Nobody can promise that every search result stays where it was. Google itself says to expect some ups and downs during a move. What you can do is give Google everything it needs, and that's what this checklist covers.</p>
+
+    <div class="card">
+      <p><strong>The short version</strong></p>
+      <ol>
+        <li>Before you switch, list every address on your old site (<a href="#before">before you switch</a>).</li>
+        <li>Decide where each old address should go on the new store. Match page to page. Don't send everything to the homepage.</li>
+        <li>Load that list into Shopify as redirects before your domain moves (<a href="#redirects">the redirect steps</a>). There's a <a href="/downloads/redirect-map-template.csv" download>starter sheet you can download</a>.</li>
+        <li>On switch day, point your domain at Shopify and take the store password off. Then test your old addresses and send Google your new page list (<a href="#launch">launch day</a>).</li>
+        <li>For the first month, check Google Search Console (Google's free report on which searches show your site) for broken addresses, and fix them as they show up (<a href="#first-30-days">the first 30 days</a>).</li>
+        <li>If people walk into your shop, update the links on your Google listing too (<a href="#local">local store extras</a>).</li>
+        <li>Keep your visit and sales numbers comparable through the move (<a href="#tracking">tracking</a>).</li>
+      </ol>
+    </div>
+
+    <div class="card">
+      <p><strong>Is someone else doing the move for you?</strong> Ask them these five things before launch:</p>
+      <ol>
+        <li>Can I see the redirect sheet, and does every product, category, blog post and location page have a row? (<a href="#redirects">what the sheet looks like</a>)</li>
+        <li>Were my page titles and descriptions carried over? (<a href="#carry-over">what to carry over</a>)</li>
+        <li>Who can still sign in to Search Console once the old site is gone? (<a href="#days-before">in the days before</a>)</li>
+        <li>What day does the domain switch, and does the store password come off the same day? (<a href="#switch-day">switch day</a>)</li>
+        <li>Who checks Search Console for broken addresses in the first month? (<a href="#first-30-days">the first 30 days</a>)</li>
+      </ol>
+    </div>
+
+    <h2 id="why">Why a move can cost you Google traffic</h2>
+    <p>Shopify builds web addresses its own way. Products live under <code>/products/</code>, groups of products under <code>/collections/</code>, ordinary pages under <code>/pages/</code> and blog posts under <code>/blogs/</code>. You can change the last part of an address, but not those first parts.</p>
+    <p>WooCommerce, the store plugin for WordPress, uses different ones. By default its products sit under <code>/product/</code> and its categories under <code>/product-category/</code>. So even when your domain name stays the same, nearly every product, category and blog address changes. Shopify's own moving guide warns about this (<a href="https://help.shopify.com/en/manual/migrating-to-shopify/url-redirect" rel="noopener">Shopify Help Center: URL redirects when migrating</a>).</p>
+    <p>An old address with no redirect shows visitors a page-not-found error, also called a 404. Google drops pages that stay broken. A redirect fixes both problems. Google's site move guide says a permanent redirect, the kind called a 301, doesn't cost a page the standing it has built up with Google (<a href="https://developers.google.com/search/docs/crawling-indexing/site-move-with-url-changes" rel="noopener">Google Search Central: Site moves with URL changes</a>).</p>
+
+    <h2 id="before">Before you switch</h2>
+
+    <h3>Pick your day</h3>
+    <p>Google's guide says to move when your visits are lower, if you can. If your year has busy and quiet stretches, it says to use a quiet one. Two things I'd add myself: stay clear of the week before a big sale, and switch early in the week, when whoever built the store is around to fix things.</p>
+
+    <h3>List every old address</h3>
+    <p>Do this while the old site is still running. You're going to paste full addresses from several places into one spreadsheet, one address per row. Use more than one source, because each misses some:</p>
+    <ul>
+      <li><strong>Your old sitemap.</strong> A sitemap is a file that lists a site's pages for search engines. On WordPress, try adding <code>/wp-sitemap.xml</code> or <code>/sitemap_index.xml</code> after your domain name. One of them usually opens. What you see first is often a short list of smaller sitemaps, one each for products, posts and pages. Open each one, copy the list of addresses and paste it into your spreadsheet. Delete any extra columns that come along.</li>
+      <li><strong>Search Console.</strong> Open the Performance report, choose the Pages tab and export it. That gives you the pages Google sends people to. The export stops at 1,000 rows, which is enough for most small stores. If you've never set Search Console up, do it now. It's free. A new account starts with almost no history, so it won't help much with this list, but you'll need it after launch.</li>
+      <li><strong>Pages other sites link to.</strong> Search Console's Links report shows which of your pages other websites point at. Those links are hard to earn, so these pages matter most.</li>
+      <li><strong>Google Analytics.</strong> Open Reports, then Engagement, then Landing page (menus differ a little between accounts). That report lists the pages where visits start. Set the dates to the last year if you can.</li>
+      <li><strong>A crawler.</strong> A crawler is a program that follows every link on a site and lists what it finds. Screaming Frog's SEO Spider is free for up to 500 addresses. Type your homepage address in the box at the top, press Start, and export the Internal tab when it finishes. Photos and other files can use up that allowance, so on a bigger store lean on the sitemap list instead.</li>
+    </ul>
+    <p>Then tidy the sheet in two passes:</p>
+    <ul>
+      <li><strong>Cut each address down to the part after your domain name.</strong> Shopify wants <code>/product/blue-sofa/</code>, not the full web address. Use find and replace to delete the front part, and do it once for each form you see: with and without <code>www</code>, and starting with <code>http</code> or <code>https</code>.</li>
+      <li><strong>Remove the repeats.</strong> In Google Sheets, choose Data, then Data cleanup, then Remove duplicates. In Excel, it's Remove Duplicates on the Data tab.</li>
+    </ul>
+    <p>Before you close Search Console, save your before picture as well. In the Performance report, set the dates as far back as they go (up to 16 months) and export. Three months isn't enough for a store with seasons: a January launch would be set against the holiday rush. You want the same weeks from a year earlier.</p>
+
+    <h3 id="carry-over">Carry over your titles, descriptions and words</h3>
+    <p>Redirects move visitors. They don't move your content. Products usually come across with an import: Shopify's free Store Migration app, a spreadsheet upload, or a paid app. Whichever you or your developer use, check what it brings across:</p>
+    <ul>
+      <li><strong>Page titles and descriptions.</strong> These are the blue headline and the gray text in a Google result. In Shopify, each product, collection, page and blog post has a search engine listing section where you type them in. If you leave the title blank, Shopify makes one from the page name and your shop name, so the titles you wrote on the old site are lost unless your import tool brings them across or you enter them again. The homepage title and description are under Online Store &gt; Preferences.</li>
+      <li><strong>Blog posts, ordinary pages and product reviews.</strong> Shopify's own import tool is built for products and customers. Plan to move blog posts, pages like About and Delivery, and reviews separately, by hand or with an app. Check Shopify's WooCommerce guide for what its import covers today (<a href="https://help.shopify.com/en/manual/migrating-to-shopify/migrating-from-woocommerce" rel="noopener">Shopify Help Center: Migrating from WooCommerce</a>).</li>
+      <li><strong>The words on each page.</strong> Product descriptions, the intro text on category pages and photo descriptions all help Google understand a page. Open a few pages on the new store and compare them with the old ones.</li>
+      <li><strong>Files and photos.</strong> On WordPress, your photos and any PDFs (catalogs, care guides, financing forms) usually sit under <code>/wp-content/uploads/</code>. Upload the PDFs you still need to Shopify under Content, then Files. Each one gets a new address, so update every link to it that you control. If other sites or printed QR codes point at an old file, add a row for it to your redirect sheet and test that row after the switch. I haven't been able to confirm how Shopify treats old file addresses. Photos get new addresses too, and Google's John Mueller has said Google then has to find and process them again (<a href="https://www.seroundtable.com/google-changing-image-urls-24630.html" rel="noopener">Search Engine Roundtable</a>). If Google Images sends you visits, add rows for your most viewed photos.</li>
+      <li><strong>Customer logins.</strong> Passwords don't move. On a new Shopify store, customers sign in with a one-time code sent to their email, so there's no password to set (<a href="https://changelog.shopify.com/posts/legacy-customer-accounts-are-now-deprecated" rel="noopener">Shopify changelog: Legacy customer accounts</a>). Tell them before they find out on their own.</li>
+      <li><strong>Star ratings and prices in Google results.</strong> A theme is the design template a Shopify store uses. Themes from Shopify's theme store add the basic product details Google reads, such as name, price and whether it's in stock. Star ratings are different. They come from your product reviews, so they can only show again once those reviews are on the new store and your review app adds them to the product page. Even then, Google decides whether to show them. Anything extra that a WordPress plugin such as Yoast or Rank Math added may not come across.</li>
+    </ul>
+    <p>Then update the links inside your new store. Menus, buttons and links in your pages should point straight at the new addresses, not at old ones that redirect. Google's guide asks for this too.</p>
+
+    <h3>Decide where each one goes</h3>
+    <p>Next to each old address, write the new Shopify address. Google's guide calls this a mapping of old addresses to new ones. The new addresses only exist once your products, collections and pages are in Shopify, which is why this step comes after the import.</p>
+    <p>You don't have to type hundreds of rows by hand. In your Shopify admin, open Products and choose Export. The file has a column called URL handle (older files call it Handle). That's the last part of each product's address, the part after <code>/products/</code>. If your import gave each product the same last part it had on the old site, one find and replace does most of the work. Copy your old product addresses into the new address column, change <code>/product/</code> to <code>/products/</code> and take the slash off the end. Open a few on the new store to check. If the last parts don't match, line the two lists up by product name or SKU instead.</p>
+    <p>A few rules:</p>
+    <ul>
+      <li><strong>Match like with like.</strong> An old product goes to the same product. An old category goes to the matching collection. An old blog post goes to the same post.</li>
+      <li><strong>Don't point everything at the homepage.</strong> Google staff have said that when lots of old pages are sent to the homepage, Google may treat them as missing pages anyway (<a href="https://www.seroundtable.com/301-pages-home-soft-404-22811.html" rel="noopener">Search Engine Roundtable</a>).</li>
+      <li><strong>Gone for good is fine.</strong> If a page has no replacement, leave it without a redirect. Google says a missing page should simply show as not found.</li>
+      <li><strong>Some WordPress addresses have no twin on Shopify.</strong> Leave out the old cart and checkout pages (<code>/cart/</code> and <code>/checkout/</code>). Shopify has its own. Point <code>/my-account/</code> at <code>/account</code>, where Shopify customers sign in. Tag, author and date pages can go to a matching collection or blog page if there is one. If there isn't, leave them out.</li>
+      <li><strong>Start with what matters.</strong> If the list is long, do the pages with the most visits and the most links first.</li>
+    </ul>
+
+    <h2 id="redirects">Build the redirect list on Shopify</h2>
+    <p>Your sheet needs two columns: the old address and the new address. Use only the part after your domain name. Here's what a few rows look like for a store coming from WooCommerce. The first column below is only a label for each row. The sheet itself has just the two address columns.</p>
+    <div class="scroll stack">
+      <table>
+        <caption>Example rows for a store coming from WooCommerce</caption>
+        <thead>
+          <tr><th scope="col">What it is</th><th scope="col">Redirect from (old address)</th><th scope="col">Redirect to (new address on Shopify)</th></tr>
+        </thead>
+        <tbody>
+          <tr><th scope="row">A product</th><td data-label="Redirect from"><code>/product/example-queen-mattress/</code></td><td data-label="Redirect to"><code>/products/example-queen-mattress</code></td></tr>
+          <tr><th scope="row">A category</th><td data-label="Redirect from"><code>/product-category/example-mattresses/</code></td><td data-label="Redirect to"><code>/collections/example-mattresses</code></td></tr>
+          <tr><th scope="row">A blog post</th><td data-label="Redirect from"><code>/example-how-to-choose-a-mattress/</code></td><td data-label="Redirect to"><code>/blogs/news/example-how-to-choose-a-mattress</code></td></tr>
+          <tr><th scope="row">An ordinary page</th><td data-label="Redirect from"><code>/example-about-us/</code></td><td data-label="Redirect to"><code>/pages/example-about-us</code></td></tr>
+          <tr><th scope="row">A store location page</th><td data-label="Redirect from"><code>/locations/example-main-street/</code></td><td data-label="Redirect to"><code>/pages/example-main-street-store</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>You can <a href="/downloads/redirect-map-template.csv" download>download this starter sheet</a> and replace the example rows with your own. It's a CSV file, a plain spreadsheet that Excel and Google Sheets both open. In the blog row, <code>news</code> is the name of Shopify's default blog. Use your own blog's name if it differs.</p>
+
+    <h3>Step by step</h3>
+    <p>Do all of this before your domain moves. Shopify's advice is to have the redirects in place first, then test your most visited old addresses as soon as the domain points at the new store.</p>
+    <ol>
+      <li><strong>Find URL redirects in your Shopify admin.</strong> Where this sits depends on your admin. Look with your menus (Content, then Menus) or on your online store's Navigation page, which some admins open from Settings, then Apps and sales channels. The link is called View URL redirects. If you can't find it, search Shopify's help for URL redirects.</li>
+      <li><strong>Check the headings against Shopify's sample file.</strong> In URL redirects, choose Import and download Shopify's sample file. If its first row is different from mine, rename my headings to match.</li>
+      <li><strong>Fill in the sheet.</strong> One row for each old address. The column headings are <strong>Redirect from</strong> and <strong>Redirect to</strong>, the same labels Shopify uses on its redirect form. Enter your old addresses the way they are today, slash at the end included.</li>
+      <li><strong>Make one redirect by hand first.</strong> Choose Create URL redirect, put an old address in Redirect from and its new address in Redirect to, and save. This shows you how the form works before you load hundreds.</li>
+      <li><strong>Import your sheet.</strong> Upload the CSV, look over the preview, then confirm. Look through the finished list for typos.</li>
+    </ol>
+
+    <h3>Things that trip people up</h3>
+    <ul>
+      <li><strong>A redirect only works when Shopify has no page at that address.</strong> If the old address opens a real page on Shopify, Shopify shows that page and ignores the redirect (<a href="https://help.shopify.com/en/manual/online-store/menus-and-links/url-redirect" rel="noopener">Shopify Help Center: URL redirects</a>). Old WordPress addresses seldom match a Shopify page, so this matters more later. Say you replace a product and want its old address to go to the new one. The redirect only starts working once the old product is deleted or taken off your online store.</li>
+      <li><strong>Some addresses can't be redirected at all.</strong> Shopify's help page lists addresses that start with <code>/apps</code>, <code>/application</code>, <code>/cart</code>, <code>/carts</code>, <code>/orders</code> or <code>/services</code>. A reply on Shopify's forum adds <code>/shop</code> to that list and says that address opens the store's homepage (<a href="https://community.shopify.com/t/how-can-i-redirect-the-automatically-created-shop-page-to-my-homepage/125520" rel="noopener">Shopify Community: the /shop address</a>). Some translated versions of the help page list it too. That one matters if you're coming from WooCommerce. Its main shop page usually sits at <code>/shop/</code>, and one of its settings puts every product under <code>/shop/</code> as well (<a href="https://woocommerce.com/document/permalinks/" rel="noopener">WooCommerce: Permalinks</a>). I haven't seen Shopify say whether addresses deeper under <code>/shop/</code> are blocked too. If your old product addresses start that way, find out before you pick a launch date, and get help if you need it. Local stores, take note of <code>/services/</code> as well: a normal redirect may not work for old pages under it. The usual way around it is to give the page a new address on Shopify and update every link to it that you control. Try the redirect anyway and test it.</li>
+      <li><strong>The built-in tool goes one address to one address.</strong> Store owners on Shopify's forum report that it can't do pattern rules, like sending everything under one folder to another (<a href="https://community.shopify.com/t/how-to-set-up-dynamic-redirects-in-shopify-without-regex/396036" rel="noopener">Shopify Community: pattern rules</a>), and can't match old addresses that have a question mark in them, such as <code>?p=123</code> (<a href="https://community.shopify.com/t/how-can-i-successfully-redirect-my-old-php-urls-to-new-shopify-urls/203489" rel="noopener">Shopify Community: old PHP addresses</a>). If you need either, look at a redirect app.</li>
+      <li><strong>The slash at the end.</strong> WordPress addresses usually end in a slash. Store owners report that Shopify drops the final slash when it saves a redirect (<a href="https://community.shopify.com/t/url-mit-slash-endung-zu-shopify-url-weiterleiten/219757" rel="noopener">Shopify Community: the final slash</a>). I haven't seen Shopify confirm how that works, and reports differ on whether both forms work afterward. So make this the first thing you test on switch day: open one old address with the slash and one without. If either fails, sort that out before anything else, because it touches every row.</li>
+      <li><strong>Don't stack redirects.</strong> If you rename a page again later, point the old address straight at the final one. Google advises against chains of redirects. When you change an address inside Shopify, look for the option to create a redirect and make sure it's ticked.</li>
+    </ul>
+
+    <h2 id="launch">Launch day checklist</h2>
+    <p>Three short lists: what to finish beforehand, what to do on the day, and what can settle afterward.</p>
+
+    <h3 id="days-before">In the days before</h3>
+    <ol>
+      <li><strong>Redirects are loaded</strong> and you've looked through the list.</li>
+      <li><strong>Titles and descriptions are entered</strong> for your main pages, and for the homepage under Online Store &gt; Preferences.</li>
+      <li><strong>Your Search Console access will survive.</strong> Google checks from time to time that your proof of ownership is still there. If that proof was a tag or a file on the old WordPress site, it disappears when the site does. Add a second method before you switch (<a href="https://support.google.com/webmasters/answer/9008080" rel="noopener">Search Console Help: Verify ownership</a>). The one that outlasts a move is a DNS record. DNS is the setting at your domain company that tells the internet which computer serves your website, and the record is one line of text Google gives you to paste in there. Leave that line alone on switch day, and add it again if you ever move your domain to another company.</li>
+      <li><strong>Your Shopify plan is picked.</strong> Shopify only lets you take the store password off once you've chosen a paid plan, so don't leave that for the day.</li>
+      <li><strong>A test order has gone through</strong> on the new store.</li>
+    </ol>
+
+    <h3 id="switch-day">On switch day</h3>
+    <ol>
+      <li><strong>Point your domain at Shopify.</strong> This is a change to your DNS records. Shopify's admin shows the exact records to enter. Only change the records Shopify names. Leave the rest alone, including your email records and the Search Console line from the list above. Changing email records can stop your email. If your domain runs through Cloudflare (whoever set it up will know), read Shopify's <a href="https://help.shopify.com/en/manual/domains/troubleshoot-issues-with-domains" rel="noopener">domain troubleshooting page</a> first. It names one Cloudflare setting as a known cause of trouble.</li>
+      <li><strong>Connect both versions of your domain,</strong> with and without www. Shopify sends one to the other for you.</li>
+      <li><strong>Remove the store password.</strong> Do it the same day. Don't wait for the padlock in the next list. While the password is on, visitors and search engines only see the password page (<a href="https://help.shopify.com/en/manual/online-store/themes/password-page" rel="noopener">Shopify Help Center: Password protection</a>). You remove it under Online Store &gt; Preferences.</li>
+      <li><strong>Test like a customer,</strong> as soon as your domain opens the new store. That can take a few hours, sometimes longer. Open ten or twenty of your most visited old addresses and check each lands on the right page. Try one with the slash at the end and one without. Then place a test order.</li>
+      <li><strong>Send Google your new sitemap.</strong> Shopify makes one for you at <code>/sitemap.xml</code> and keeps it up to date. Once your domain opens the new store, go to Sitemaps in Search Console, type <code>sitemap.xml</code> and submit. Google says this can help it find your new addresses faster.</li>
+    </ol>
+
+    <h3>In the days after</h3>
+    <ul>
+      <li><strong>Wait for the padlock.</strong> Shopify's help pages say the domain and its security certificate (the padlock in the browser) can each take up to 48 hours. There's nothing for you to do while they settle.</li>
+      <li><strong>Leave robots.txt alone.</strong> That's the file that tells search engines what not to read. Shopify writes one that suits most stores.</li>
+      <li><strong>Keep the old site's files and your old hosting</strong> until the domain and padlock have settled and you're sure nothing was left behind.</li>
+    </ul>
+    <p>One thing you can skip: Search Console's Change of Address tool. It's for when your domain name itself changes. If you keep the same domain and only switch platforms, it doesn't apply (<a href="https://support.google.com/webmasters/answer/9370220" rel="noopener">Search Console Help: Change of Address tool</a>).</p>
+
+    <h2 id="first-30-days">The first 30 days</h2>
+
+    <h3>What to watch</h3>
+    <ul>
+      <li><strong>Broken addresses.</strong> In Search Console, open Pages (under Indexing) and look for the reason "Not found (404)". Each address listed there is one Google tried and couldn't open. If the page moved, add a redirect. If it's gone for good, leave it. I haven't found a report inside Shopify that lists these, so Search Console is where I look.</li>
+      <li><strong>Redirected pages.</strong> The same report has a reason called "Page with redirect". Seeing your old addresses there is what you want. It isn't an error.</li>
+      <li><strong>Your most important pages.</strong> For a handful of key pages, paste the new address into the search bar at the top of Search Console and choose Request indexing. That asks Google to add the page to its index, the list of pages it can show in results. There's a daily limit, and it's a request, not a promise. For everything else, the sitemap and your redirects help Google find them.</li>
+      <li><strong>Clicks from Google.</strong> In the Performance report, the date filter has a Compare option. Set each week since launch against the same week a year earlier. If your site is newer than that, use the before picture you saved.</li>
+      <li><strong>Product details.</strong> Test a product page with Google's free <a href="https://search.google.com/test/rich-results" rel="noopener">Rich Results Test</a>. It shows which product details Google can read on the new store.</li>
+    </ul>
+
+    <h3>What's normal</h3>
+    <p>Google has to visit every old address and every new one at least once before the move is finished on its side. Its guide says most pages on a medium-sized site take a few weeks, and bigger sites take longer. It also says to expect rankings to move around for a while (<a href="https://developers.google.com/search/docs/crawling-indexing/site-move-with-url-changes" rel="noopener">Google Search Central: Site moves with URL changes</a>).</p>
+    <p>So don't expect the move to be finished on Google's side inside the month. At a Google event in October 2026, Google's Gary Illyes showed figures that put a typical move at one to three months, with small moves done in a few weeks. That comes from an attendee's notes as reported by Search Engine Journal, not from Google's published guidance (<a href="https://www.searchenginejournal.com/google-crawling-indexing-recovery-timing-ranges/591829/" rel="noopener">Search Engine Journal: Google's timing ranges</a>).</p>
+    <p>A wobble in the first couple of weeks isn't a reason to panic. My own rule of thumb, not Google's: if clicks are still falling after about a month, stop waiting and look for a cause. The usual ones are top pages with no redirect, the store password left on, titles that didn't come across, and pages that were never moved.</p>
+    <p>Keep the redirects. Google's advice is to leave them up for as long as you can, generally for at least a year. On Shopify they cost nothing to keep, so I'd leave them for good.</p>
+
+    <h2 id="local">Local store extras</h2>
+    <p>If customers visit you in person, a few more links need attention. Google says profiles that are filled in fully and correctly tend to show up more in local results, so keep yours right through the move.</p>
+    <ul>
+      <li><strong>Your Google Business Profile links.</strong> Your Business Profile is your store's listing on Google Search and Maps. Check the website link first. Then check the others: booking, ordering, and any links on products or posts you've added. A link to an old inner page now depends on a redirect, or breaks. Links added by an outside booking or ordering company can't be edited by you, so you can't change where they point. Google's help page explains how to turn a provider off or have it removed (<a href="https://support.google.com/business/answer/6218037" rel="noopener">Google Business Profile Help: Local business links</a>).</li>
+      <li><strong>Your location and contact pages.</strong> For a local store these are often among the most visited pages. Make sure each one has a redirect, and that the address, phone number and hours on the new page match your Business Profile.</li>
+      <li><strong>Everywhere else you've shared a link.</strong> Yelp, Apple Maps, Facebook, Instagram, your email signature, and any QR codes on printed flyers or receipts. Update the ones you can. The redirects cover the rest.</li>
+    </ul>
+
+    <h2 id="tracking">Tracking through the move</h2>
+    <p>You'll want to compare before and after, so set this up with care. Google Analytics 4 (GA4) is the current version of Google Analytics.</p>
+    <ul>
+      <li><strong>Keep the same GA4 property.</strong> A property is your store's account inside Google Analytics. On Shopify, you connect it through Google's free Google &amp; YouTube app, which lets you choose a property you already have. That way your history stays in one place.</li>
+      <li><strong>Remove old tracking code.</strong> If someone also pasted Google's tracking code into the store's theme by hand, sales can be counted twice. Google has a help page on clearing these out (<a href="https://support.google.com/analytics/answer/16424072" rel="noopener">Google Analytics Help: Remove duplicate tags on Shopify</a>).</li>
+      <li><strong>Mark launch day.</strong> In a GA4 report, right-click a point on a line chart to add a note. Six months from now you'll be glad it's there.</li>
+      <li><strong>Expect the numbers to shift a little.</strong> Shopify and your old site count visits and sales in different ways, so before and after won't line up exactly. Treat small changes with care.</li>
+    </ul>
+    <p>If your Shopify sales and Google Analytics disagree after the move, start with <a href="/blog/shopify-ga4-discrepancy/">why your Shopify sales and Google Analytics don't match</a>. If you'd rather have calls, forms and sales set up for you, see <a href="/tracking/">Know What's Bringing Customers In</a>.</p>
+
+    <h2 id="mistakes">Common mistakes</h2>
+    <p>The six I'd check twice:</p>
+    <ul>
+      <li>Launching with no redirect list, so old product, category and blog addresses break.</li>
+      <li>Sending every old address to the homepage.</li>
+      <li>Leaving the store password on after the domain has moved.</li>
+      <li>Missing old pages under <code>/shop/</code>, <code>/services/</code> or <code>/apps/</code>, which may not redirect the normal way.</li>
+      <li>Losing Search Console access because the proof of ownership lived on the old site.</li>
+      <li>Deleting redirects after a few months.</li>
+    </ul>
+
+    <h2 id="questions">Common questions</h2>
+    <div class="faq">
+      <details><summary>Will I lose my Google ranking if I move to Shopify?</summary><p>You may see some movement, at least for a while. Google says to expect it during a move, and nobody can promise where a page will land afterward. The part you control is the addresses. Matching redirects, the same titles and the same content give Google the clearest picture of what went where.</p></details>
+      <details><summary>How long until Google catches up?</summary><p>Google's guide says most pages on a medium-sized site take a few weeks, and bigger sites take longer. Figures a Google speaker showed in October 2026, as reported by an attendee, put a typical move at one to three months. So judge the move over months, and keep checking Search Console in the meantime.</p></details>
+      <details><summary>How long should I keep the redirects?</summary><p>Google's advice is as long as you can, and generally at least a year. Shopify doesn't charge for them, so there's little reason to delete them. Other websites, old emails and printed QR codes may point at the old addresses for years.</p></details>
+      <details><summary>Do I need to tell Google that I moved?</summary><p>Not with a special form, if your domain name stays the same. The Change of Address tool is only for a new domain. Redirects and a fresh sitemap in Search Console are how Google learns about the move.</p></details>
+      <details><summary>Should I change my domain name at the same time?</summary><p>If you can avoid it, no. Google's guide says to make big changes one at a time, for example a new domain first and a new design later. Two big changes at once also make it harder to tell which one moved your numbers.</p></details>
+      <details><summary>Can I keep my old web addresses exactly as they were?</summary><p>Mostly no. Shopify sets the first part of the address for products, collections, pages and blog posts, and you can only change the last part. That's why the redirect list matters. The exception is an address that already fits Shopify's pattern.</p></details>
+      <details><summary>When is it safe to cancel my old hosting?</summary><p>After your domain and the padlock are working on Shopify, which Shopify's help pages say can take up to 48 hours each, and after you've saved a full copy of the old site. If your email runs through the old host, move that first.</p></details>
+    </div>
+
+    <h2 id="help">When to get help</h2>
+    <p>Many stores can do this themselves. Get help if:</p>
+    <ul>
+      <li>The old site has more addresses than you can map by hand</li>
+      <li>Old pages sit under addresses Shopify can't redirect</li>
+      <li>Clicks from Google are still falling a month after launch and you can't see why</li>
+      <li>You can't tell whether sales changed or only the way they're counted did</li>
+    </ul>
+    <p>I did this move for <a href="https://mattresscentralstores.com/" rel="noopener">Mattress Central</a>, an independent Los Angeles mattress and furniture store that went from WordPress to Shopify. The <a href="/work/mattress-central-shopify/">case study</a> walks through what I did.</p>
+    <p>Before a move, the <a href="/checkup/"><strong>Website &amp; Google Checkup</strong></a> records how you show up on Google today, so you have a before picture. After a move, it checks your page titles and looks for broken links, and I fix the top three problems myself. It's a fixed price, shown on that page. To start, email me your store's website and one line on where you are in the move. I reply within one business day. The button opens your email app; if nothing happens, write to <a href="mailto:vibhavgupta2@gmail.com">vibhavgupta2@gmail.com</a>.</p>
+    <div class="ctas">
+      <a class="btn" href="mailto:vibhavgupta2@gmail.com?subject=Moving%20my%20store%20to%20Shopify&amp;body=My%20store%27s%20website%3A%20%0AWhere%20I%20am%20in%20the%20move%3A%20" data-cta="article-migration-checkup">Email Vib about a Checkup</a>
+      <a class="btn ghost" href="/work/mattress-central-shopify/">Read the case study</a>
+    </div>
+
+    <h2>Sources</h2>
+    <ul class="sources">
+      <li><a href="https://developers.google.com/search/docs/crawling-indexing/site-move-with-url-changes" rel="noopener">Google Search Central: Site moves with URL changes</a></li>
+      <li><a href="https://developers.google.com/search/docs/crawling-indexing/301-redirects" rel="noopener">Google Search Central: Redirects and Google Search</a></li>
+      <li><a href="https://support.google.com/webmasters/answer/9370220" rel="noopener">Search Console Help: Change of Address tool</a></li>
+      <li><a href="https://support.google.com/webmasters/answer/7440203" rel="noopener">Search Console Help: Page indexing report</a></li>
+      <li><a href="https://support.google.com/webmasters/answer/7451001" rel="noopener">Search Console Help: Sitemaps report</a></li>
+      <li><a href="https://support.google.com/webmasters/answer/9008080" rel="noopener">Search Console Help: Verify ownership</a></li>
+      <li><a href="https://support.google.com/webmasters/answer/9049606" rel="noopener">Search Console Help: Links report</a></li>
+      <li><a href="https://support.google.com/webmasters/answer/9012289" rel="noopener">Search Console Help: URL Inspection tool</a></li>
+      <li><a href="https://support.google.com/webmasters/answer/7576553" rel="noopener">Search Console Help: Performance report</a></li>
+      <li><a href="https://developers.google.com/search/blog/2022/10/performance-data-deep-dive" rel="noopener">Google Search Central blog: Performance data limits</a></li>
+      <li><a href="https://www.searchenginejournal.com/google-crawling-indexing-recovery-timing-ranges/591829/" rel="noopener">Search Engine Journal: Google's timing ranges for crawling, indexing and site moves</a></li>
+      <li><a href="https://www.seroundtable.com/301-pages-home-soft-404-22811.html" rel="noopener">Search Engine Roundtable: Redirecting pages to the homepage</a></li>
+      <li><a href="https://www.seroundtable.com/google-changing-image-urls-24630.html" rel="noopener">Search Engine Roundtable: Changing photo addresses</a></li>
+      <li><a href="https://support.google.com/business/answer/6218037" rel="noopener">Google Business Profile Help: Local business links</a></li>
+      <li><a href="https://support.google.com/business/answer/7091" rel="noopener">Google Business Profile Help: How Google ranks local results</a></li>
+      <li><a href="https://support.google.com/analytics/answer/12931766" rel="noopener">Google Analytics Help: Landing page report</a></li>
+      <li><a href="https://support.google.com/analytics/answer/15884203" rel="noopener">Google Analytics Help: Annotations</a></li>
+      <li><a href="https://support.google.com/analytics/answer/16424072" rel="noopener">Google Analytics Help: Remove duplicate tags on Shopify</a></li>
+      <li><a href="https://help.shopify.com/en/manual/online-store/menus-and-links/url-redirect" rel="noopener">Shopify Help Center: URL redirects</a></li>
+      <li><a href="https://help.shopify.com/en/manual/migrating-to-shopify/url-redirect" rel="noopener">Shopify Help Center: URL redirects when migrating</a></li>
+      <li><a href="https://help.shopify.com/en/manual/migrating-to-shopify/migrating-from-woocommerce" rel="noopener">Shopify Help Center: Migrating from WooCommerce</a></li>
+      <li><a href="https://help.shopify.com/en/manual/products/import-export/using-csv" rel="noopener">Shopify Help Center: Product CSV files</a></li>
+      <li><a href="https://help.shopify.com/en/manual/customers/customer-accounts/upgrade/compare-features" rel="noopener">Shopify Help Center: Customer accounts and legacy customer accounts</a></li>
+      <li><a href="https://changelog.shopify.com/posts/legacy-customer-accounts-are-now-deprecated" rel="noopener">Shopify changelog: Legacy customer accounts</a></li>
+      <li><a href="https://help.shopify.com/en/manual/promoting-marketing/seo/adding-keywords" rel="noopener">Shopify Help Center: Titles and descriptions for search</a></li>
+      <li><a href="https://help.shopify.com/en/manual/promoting-marketing/seo/find-site-map" rel="noopener">Shopify Help Center: Finding and submitting your sitemap</a></li>
+      <li><a href="https://help.shopify.com/en/manual/promoting-marketing/seo/editing-robots-txt" rel="noopener">Shopify Help Center: Editing robots.txt</a></li>
+      <li><a href="https://help.shopify.com/en/manual/online-store/themes/password-page" rel="noopener">Shopify Help Center: Password protection</a></li>
+      <li><a href="https://help.shopify.com/en/manual/domains/add-a-domain/connecting-domains/connect-domain-manual" rel="noopener">Shopify Help Center: Connecting a domain manually</a></li>
+      <li><a href="https://help.shopify.com/en/manual/domains/troubleshoot-issues-with-domains" rel="noopener">Shopify Help Center: Domain troubleshooting</a></li>
+      <li><a href="https://help.shopify.com/en/manual/reports-and-analytics/google-analytics/google-analytics-setup" rel="noopener">Shopify Help Center: Setting up Google Analytics</a></li>
+      <li><a href="https://community.shopify.com/t/how-can-i-redirect-the-automatically-created-shop-page-to-my-homepage/125520" rel="noopener">Shopify Community: Redirecting the /shop address</a></li>
+      <li><a href="https://community.shopify.com/t/how-to-set-up-dynamic-redirects-in-shopify-without-regex/396036" rel="noopener">Shopify Community: Pattern rules for redirects</a></li>
+      <li><a href="https://community.shopify.com/t/how-can-i-successfully-redirect-my-old-php-urls-to-new-shopify-urls/203489" rel="noopener">Shopify Community: Redirecting old addresses with question marks</a></li>
+      <li><a href="https://community.shopify.com/t/url-mit-slash-endung-zu-shopify-url-weiterleiten/219757" rel="noopener">Shopify Community: Redirects and the final slash</a></li>
+      <li><a href="https://woocommerce.com/document/permalinks/" rel="noopener">WooCommerce: Permalinks</a></li>
+      <li><a href="https://www.screamingfrog.co.uk/seo-spider/pricing/" rel="noopener">Screaming Frog: SEO Spider pricing</a></li>
+    </ul>
+  </article>
+</section>
+</main>
+
+<footer>
+  <div class="wrap row">
+    <span>&#10022; vibcreates · Vib Gupta · Los Angeles, CA</span>
+    <span><a href="/">Home</a> · <a href="/checkup/">Checkup</a> · <a href="/tracking/">Tracking</a> · <a href="/chatgpt/">ChatGPT snapshot</a> · <a href="/work/mattress-central-shopify/">Case study</a> · <a href="/lab/">Lab</a></span>
+  </div>
+</footer>
+</body>
+</html>
