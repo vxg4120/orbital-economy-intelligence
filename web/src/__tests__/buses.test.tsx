@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { MonthlyRecord } from "../views/Buses";
+import { MonthlyRecord, ReceiptsCohort } from "../views/Buses";
 import type { BusSnapshot } from "../api/types";
 
 const month = (snapshot_month: string, fleet_total: number): BusSnapshot => ({
@@ -37,5 +37,21 @@ describe("MonthlyRecord", () => {
     expect(html).toContain("<td class=\"num\">2027-01-01</td>");
     expect(html).not.toContain("*");
     expect(html).not.toContain("100000");
+  });
+});
+
+/** Since methodology v1.11 most manufacturers have no time to operational. Its receipts then
+    showed the table's header over nothing. */
+describe("ReceiptsCohort", () => {
+  const cohort = "LEO payloads tracked from launch to arrival";
+  it("says that no satellite counts when the table is empty", () => {
+    const html = renderToStaticMarkup(<ReceiptsCohort total={0} cohort={cohort} />);
+    expect(html).toContain("No satellites in this cohort");
+    expect(html).toContain(`Cohort: ${cohort}.`);
+  });
+  it("names only the cohort when there are rows", () => {
+    const html = renderToStaticMarkup(<ReceiptsCohort total={56} cohort={cohort} />);
+    expect(html).toContain(`Cohort: ${cohort}.`);
+    expect(html).not.toContain("No satellites");
   });
 });

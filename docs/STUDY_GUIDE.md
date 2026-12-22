@@ -75,7 +75,7 @@ The project has a thesis it grew into: **the independent behavioral auditor of t
 
 **Operator behavior (from the physics):**
 - Station-keeping precision (30-day rolling semi-major-axis stddev): **Iridium ~2.6 m** (legacy discipline) → **SpaceX ~42 m** → **Planet ~655 m** (Doves don't station-keep). The ordering is physically sensible, which is the credibility test.
-- Time-to-operational (launch to stable shell): **Planet ~20 days, ICEYE ~28, SpaceX ~78, Kuiper ~73** (Kuiper's *faster* than Starlink per-satellite — the bottleneck is rockets, not spacecraft).
+- Time-to-operational (launch to stable shell): **Planet ~20 days, ICEYE ~28, SpaceX ~78, Kuiper ~73** in July 2026. Do not quote these: methodology v1.11 changed the rule (`BUS_BENCHMARKS_METHODOLOGY.md` 5.2), and Kuiper is no longer faster than Starlink per satellite (90 days against 73 on 2026-12-22, by the rule before it). The current figures are on `/buses`.
 - **497–508** SpaceX physics-confirmed reentries in the window (≈1.4/day, controlled disposal to ~158 km median final perigee) vs **23** dead Iridium satellites lingering at ~750 km that moved <7 km in a year (century-scale litter).
 
 **The audit finding that justifies the oracle:**

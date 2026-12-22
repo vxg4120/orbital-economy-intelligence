@@ -713,6 +713,19 @@ const RECEIPT_METRICS: { key: string; label: string }[] = [
   { key: "coverage", label: "GP coverage" },
 ];
 
+/** Under a receipts table: which satellites the metric counts, and that this group has none when
+    the table is empty. Most groups have no time to operational (methodology 5.2). */
+export function ReceiptsCohort({ total, cohort }: { total: number; cohort: string }) {
+  return (
+    <>
+      {total === 0 ? <EmptyState title="No satellites in this cohort" /> : null}
+      <div className="panel__body" style={{ paddingTop: 8, paddingBottom: 8 }}>
+        <span className="hint">Cohort: {cohort}.</span>
+      </div>
+    </>
+  );
+}
+
 /** The receipts: per-satellite rows behind one headline metric, straight from the API. */
 function ReceiptsPanel({ slug, kind }: { slug: string; kind: BusGroup }) {
   const [metric, setMetric] = useState("fleet");
@@ -789,9 +802,7 @@ function ReceiptsPanel({ slug, kind }: { slug: string; kind: BusGroup }) {
                 </tbody>
               </table>
             </div>
-            <div className="panel__body" style={{ paddingTop: 8, paddingBottom: 8 }}>
-              <span className="hint">Cohort: {data.cohort}.</span>
-            </div>
+            <ReceiptsCohort total={data.total} cohort={data.cohort} />
             <Pager offset={offset} limit={limit} total={data.total} shown={data.rows.length} onOffset={setOffset} />
           </>
         )}

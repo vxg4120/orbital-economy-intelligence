@@ -218,8 +218,8 @@ LEFT JOIN last_active la ON la.satellite_id = s.satellite_id
 WHERE ls.canonical_status IN ('DECAYED', 'INACTIVE');
 
 -- ============================ v_time_to_operational (SPEC §7.2) ============================
--- Days from launch until a LEO payload first spends seven days in a row within 15 km of its
--- shell's median altitude. Only satellites whose climb this history shows from start to finish
+-- Days from launch until a LEO payload first spends seven observed days in a row within 15 km of
+-- its shell's median altitude. Only satellites whose climb this history shows from start to finish
 -- have a row (docs/BUS_BENCHMARKS_METHODOLOGY.md 5.2, v1.11):
 --   * First element set at most 14 days after launch. For a satellite first seen later, the
 --     figure would be the day our history starts, not the day it arrived.
@@ -227,6 +227,8 @@ WHERE ls.canonical_status IN ('DECAYED', 'INACTIVE');
 --     settled wherever it waits before it climbs.
 --   * Measured to the highest orbit the satellite has held, not to its latest one. A fleet that is
 --     lowered later would otherwise become "operational" on the day it reached the lower orbit.
+--   * Seen, or launched, in the week before it arrived. For a satellite that arrived in a hole in
+--     our record, the figure would be the day the record resumes.
 CREATE OR REPLACE VIEW v_time_to_operational AS
 WITH blocks AS (
     -- Daily rows added up into five-day blocks, for payloads that can pass the 14-day rule. LEO
@@ -297,44 +299,51 @@ shell AS (
     FROM per_sat
     GROUP BY operator_id, floor(stable_sma / 50.0)::int
 ),
-flagged AS (
-    -- Per satellite-day: is sma_avg within +/-15 km of its shell median? Gaps-and-islands key
-    -- (d - row_number()) is constant across a run of consecutive calendar days that are all
-    -- in-band; a missing day or an out-of-band day shifts the row_number and breaks the run.
+observed AS (
+    -- Per satellite-day: is sma_avg within +/-15 km of its shell median, and which day was the
+    -- satellite seen before (its launch, when this is its first)?
     -- A satellite that held an orbit outside its shell's band is left out: it only crosses the
     -- band on the way up or down, and a pause there is not an arrival.
     SELECT
         ps.satellite_id, ps.norad_id, ps.operator_id, ps.operator_name, ps.launch_date,
         sh.shell_n, sd.day::date AS d,
-        (sd.day::date - (row_number() OVER (PARTITION BY ps.satellite_id ORDER BY sd.day))::int)
-            AS grp
+        abs(sd.sma_avg - sh.shell_median_sma) <= 15 AS in_band,
+        greatest(ps.launch_date, lag(sd.day::date) OVER w) AS seen_before
     FROM per_sat ps
     JOIN shell sh ON sh.operator_id = ps.operator_id
                  AND sh.alt_bin_50km = floor(ps.stable_sma / 50.0)::int
     JOIN sat_daily sd ON sd.norad_id = ps.norad_id
-    WHERE abs(sd.sma_avg - sh.shell_median_sma) <= 15
-      AND abs(ps.stable_sma - sh.shell_median_sma) <= 15
+    WHERE abs(ps.stable_sma - sh.shell_median_sma) <= 15
+    WINDOW w AS (PARTITION BY ps.satellite_id ORDER BY sd.day::date)
 ),
-streaks AS (
-    -- Each in-band island: its start day and length. A "7 consecutive in-band days" streak is an
-    -- island of length >= 7; the satellite is deemed operational on the island's FIRST day.
-    SELECT satellite_id, norad_id, operator_id, operator_name, launch_date, shell_n,
-           min(d) AS streak_start, count(*) AS streak_len
-    FROM flagged
-    GROUP BY satellite_id, norad_id, operator_id, operator_name, launch_date, shell_n, grp
+runs AS (
+    -- In-band days with no out-of-band day between them share a run number. A day without an
+    -- element set says nothing about the orbit, so it does not end a run: many satellites are
+    -- not tracked every day.
+    SELECT *, count(*) FILTER (WHERE NOT in_band) OVER (PARTITION BY satellite_id ORDER BY d) AS run
+    FROM observed
+),
+arrivals AS (
+    -- A satellite is deemed operational on the FIRST day of its first run of 7 in-band days.
+    SELECT DISTINCT ON (satellite_id)
+        satellite_id, norad_id, operator_id, operator_name, launch_date, shell_n,
+        min(d) AS operational_date, min(seen_before) AS seen_before
+    FROM runs
+    WHERE in_band
+    GROUP BY satellite_id, norad_id, operator_id, operator_name, launch_date, shell_n, run
     HAVING count(*) >= 7
+    ORDER BY satellite_id, min(d)
 )
--- Earliest qualifying streak per satellite -> time-to-operational (days from launch). Only
--- satellites that actually acquire the shell band appear (non-converging birds are omitted, not
--- counted as 0). Guard streak_start >= launch_date so a pre-launch data artefact can't go negative.
-SELECT DISTINCT ON (satellite_id)
-    satellite_id, norad_id, operator_id, operator_name, launch_date,
-    streak_start AS operational_date,
-    (streak_start - launch_date) AS days_to_operational,
+-- Time-to-operational (days from launch). Only satellites that actually acquire the shell band
+-- appear (non-converging birds are omitted, not counted as 0), and only if we saw them arrive.
+-- Guard operational_date >= launch_date so a pre-launch data artefact can't go negative.
+SELECT
+    satellite_id, norad_id, operator_id, operator_name, launch_date, operational_date,
+    (operational_date - launch_date) AS days_to_operational,
     shell_n
-FROM streaks
-WHERE streak_start >= launch_date
-ORDER BY satellite_id, streak_start;
+FROM arrivals
+WHERE operational_date >= launch_date
+  AND operational_date - seen_before <= 7;
 
 -- Per-operator rollup: median days-to-operational and n over converging in-window LEO payloads.
 -- Restricted to shells with >= 3 members (a meaningful shell median). n is the converging count.

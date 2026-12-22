@@ -449,10 +449,10 @@ def _days_to_operational(conn, satellites) -> dict[str, int]:
     """{satellite: days} as v_time_to_operational gives them for planted orbits. A satellite the
     view leaves out is not in the answer.
 
-    satellites is [(name, operator, launch date, day of the first element set, [(day, km), ...])].
-    Days count from launch, the altitude runs in straight lines through the points and is level
-    after the last one, and there is one row a day until LAST_DAY. One old satellite of somebody
-    else opens the history on HISTORY_START."""
+    satellites is [(name, operator, launch date, day of the first element set, [(day, km), ...])],
+    and a sixth item may list the days without an element set. Days count from launch, the altitude
+    runs in straight lines through the points and is level after the last one, and there is one row
+    a day until LAST_DAY. One old satellite of somebody else opens the history on HISTORY_START."""
     satellites = [("old", "NOBODY", HISTORY_START, 0, [(0, 700)]), *satellites]
     try:
         with conn.cursor() as cur:
@@ -469,7 +469,7 @@ def _days_to_operational(conn, satellites) -> dict[str, int]:
                     satellite_id bigint, operator_id bigint, role text, valid_from date,
                     valid_to date);
             """)
-            for i, (name, operator, launch, first, points) in enumerate(satellites):
+            for i, (name, operator, launch, first, points, *missing) in enumerate(satellites):
                 cur.execute(
                     "INSERT INTO satellite VALUES (%s, %s, %s, 'PAYLOAD', %s)", (i, i, name, launch)
                 )
@@ -481,7 +481,7 @@ def _days_to_operational(conn, satellites) -> dict[str, int]:
                     "INSERT INTO satellite_operator SELECT %s, operator_id, 'owner', %s, NULL "
                     "FROM operator WHERE canonical_name = %s", (i, launch, operator)
                 )
-                days = np.arange(first, (LAST_DAY - launch).days + 1)
+                days = np.setdiff1d(np.arange(first, (LAST_DAY - launch).days + 1), missing)
                 sma = 6378.137 + np.interp(days, *zip(*points))
                 cur.execute(
                     "INSERT INTO sat_daily (norad_id, day, sma_avg) SELECT %s, %s::date + d, sma "
@@ -540,6 +540,40 @@ def test_v_time_to_operational_measures_to_the_highest_orbit_held(db_conn):
         "holds": 48, "lowered, then held": 48, "being lowered now": 48, "released higher": 22,
         "raised again": 132,
     }
+
+
+@pytest.mark.db
+def test_v_time_to_operational_needs_to_see_the_satellite_arrive(db_conn):
+    """Our record has a hole from 11 to 19 July 2026. Satellites that a rideshare launch of 7 July
+    had left in their working orbit all showed 14 days, the day the record resumed, and would have
+    led the TTO column. An arrival counts only if the satellite was seen, or launched, in the week
+    before it."""
+    days = _days_to_operational(db_conn, [
+        *((f"first seen after the hole {i}", "A", date(2026, 7, 7), 14, [(0, 592)])
+          for i in range(3)),
+        ("in the record twice before it", "B", date(2026, 6, 26), 11, [(0, 553)],
+         [12, 13, *range(15, 25)]),
+        ("climbed during it", "C", date(2026, 6, 12), 4, [(4, 300), (24, 419), (28, 419), (36, 465)],
+         range(29, 39)),
+        ("arrived just before it", "D", date(2026, 5, 30), 4, [(10, 300), (40, 465)],
+         range(42, 52)),
+        ("first seen in orbit on day 7", "E", date(2026, 9, 1), 7, [(0, 550)]),
+        ("first seen in orbit on day 8", "F", date(2026, 9, 1), 8, [(0, 550)]),
+    ])
+    assert days == {"arrived just before it": 38, "first seen in orbit on day 7": 7}
+
+
+@pytest.mark.db
+def test_v_time_to_operational_does_not_start_over_on_a_missing_day(db_conn):
+    """Many satellites have no element set on some days. Each such day started the count of seven
+    in-band days again: XSD-50 was in its orbit the day after launch and showed 16 days, because
+    days 7, 13 and 15 were missing. Only a day outside the band starts the count again."""
+    days = _days_to_operational(db_conn, [
+        ("in orbit from day 1", "A", date(2026, 8, 1), 1, [(0, 528)], [7, 13, 15]),
+        ("climbed", "B", date(2026, 7, 25), 2, CLIMB_TO_550, [50, 52, 55]),
+        ("left the band again", "C", date(2026, 7, 25), 2, [*CLIMB_TO_550, (51, 530), (52, 550)]),
+    ])
+    assert days == {"in orbit from day 1": 1, "climbed": 48, "left the band again": 52}
 
 
 @pytest.mark.db
