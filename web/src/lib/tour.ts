@@ -14,7 +14,7 @@ const STEPS: DriveStep[] = [
     popover: {
       title: "Welcome to the Orbital Economy Terminal",
       description:
-        "This is an identity graph over more than 70,000 cataloged objects, which it reconciles from SATCAT, GCAT and Space-Track decay messages into one resolved record per physical object. Here's a 20-second tour.",
+        "This is an identity graph over more than 70,000 cataloged objects, which it reconciles from SATCAT, GCAT and Space-Track decay messages into one resolved record per physical object. Here's a one-minute tour.",
     },
   },
   {
@@ -66,8 +66,8 @@ const STEPS: DriveStep[] = [
   },
 ];
 
-/** The tour started last. One that the visitor has closed can stay here: to destroy it again does
-    nothing. */
+/** The tour started last, or null once endTour has closed it. One that the visitor has closed can
+    stay here: to destroy it again does nothing. */
 let running: Driver | null = null;
 /** Ends the wait of a first visit's tour that has not begun yet. */
 let stopWaiting = () => {};
@@ -77,8 +77,9 @@ let stopWaiting = () => {};
     the page that opens. */
 export function endTour(): void {
   stopWaiting();
-  running?.destroy();
+  const open = running;
   running = null;
+  open?.destroy();
 }
 
 /** Build and run the tour. Safe to call repeatedly (each call is a fresh instance, in place of one
@@ -91,6 +92,7 @@ export function startTour(): void {
   } catch {
     /* ignore */
   }
+  const opener = document.activeElement;
   running = driver({
     showProgress: true,
     animate: true,
@@ -103,6 +105,14 @@ export function startTour(): void {
     nextBtnText: "Next →",
     prevBtnText: "← Back",
     doneBtnText: "Done",
+    // The library focuses the first button of every step, which is the one that closes the tour, so
+    // Enter ended it. Once the library is through, the focus goes to "Next".
+    onPopoverRender: ({ nextButton }) => queueMicrotask(() => nextButton.focus()),
+    // When the visitor closes the tour, the focus goes back to the "?". The library gives it to a
+    // button of the step before, which is gone. On the way to another page it goes to the heading.
+    onDestroyed: () => {
+      if (running && opener instanceof HTMLElement) opener.focus({ preventScroll: true });
+    },
   });
   // Under 900px the rail is a horizontal strip wider than the screen (885px of nav in
   // 390px), so a step spotlighting the whole strip points at mostly off-screen items:
