@@ -7,12 +7,13 @@ here harvests the wrong filing's documents), and the field-keyed tree walk that 
 ServiceNow reshuffling its widget layout.
 """
 
+import itertools
 import sys
 import warnings
 
 import pytest
 
-from ingest import icfs_documents
+from ingest import icfs_documents, runlog
 from ingest.icfs_documents import dashed_file_number, extract_documents
 from scripts import fetch_filing_documents
 from tests.fixtures.dbutil import cleanup_since, run_id_baseline
@@ -321,3 +322,19 @@ def test_a_harvest_with_no_filing_to_ask_about_is_not_a_failure(harvest, monkeyp
 
     assert code == 0
     assert [(r[0], r[1]) for r in runs] == [("icfs_documents", "ok")]
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("seconds, why", [
+    (90, "the portal hung, 7 filings failed and 5 of 12 were not asked about"),
+    (1, "12 of 12 filings failed"),
+], ids=["hangs", "refuses at once"])
+def test_a_portal_that_hangs_is_given_up_on(harvest, monkeypatch, seconds, why):
+    # At 90 seconds a filing, a hanging portal held the nightly, and the ExoDossier refresh behind
+    # it, for three and a half hours. One that refuses at once is still asked about every filing.
+    monkeypatch.setattr(runlog, "clock", itertools.count(step=seconds).__next__)
+
+    code, [(endpoint, status, _, notes)] = harvest(_portal(*[None] * 12))
+
+    assert (code, endpoint, status) == (1, "icfs_documents", "error")
+    assert notes.startswith(why)

@@ -18,8 +18,8 @@ Politeness mirrors ingest/icfs_documents: curl_cffi with Chrome impersonation, b
 fronts reject python-requests and plain-curl TLS fingerprints, one warm session across the batch,
 and PACING_S between documents. The api-prod attachment gateway intermittently 503s, so each fetch
 gets one retry and a failure is recorded on the blob row rather than killing the run. A run in
-which most documents could not be fetched ends as an error with exit code 1, so the nightly says so
-and tries again.
+which most documents could not be fetched, or which gave up on a hanging gateway
+(runlog.MAX_LOST_S), ends as an error with exit code 1, so the nightly says so and tries again.
 """
 
 from __future__ import annotations
@@ -218,10 +218,17 @@ def main() -> int:
         endpoint = "schedule_s_specs_partial" if scoped else "schedule_s_specs"
         run_id = runlog.start_run(conn, "fcc", endpoint)
         session = _session()
+        lost_s = 0.0
         try:
             for i, (file_number, sys_id, url) in enumerate(todo):
+                if lost_s > runlog.MAX_LOST_S:
+                    tally["not_asked"] = len(todo) - i
+                    break
+                asked_at = runlog.clock()
                 outcome = process_one(session, conn, run_id, file_number, sys_id, url)
                 tally[outcome] = tally.get(outcome, 0) + 1
+                if outcome == "fetch_failed":
+                    lost_s += runlog.clock() - asked_at
                 if i + 1 < len(todo):
                     time.sleep(PACING_S)
         except Exception as exc:
@@ -232,9 +239,13 @@ def main() -> int:
         # Only fetch_failed counts against the run. The other outcomes are lasting facts about a
         # document (docs/specs/fcc-filings.md) that come back at every run, so counting them would
         # send an alert every week for a backlog nobody can shorten.
-        missed = tally.get("fetch_failed", 0)
-        failure = (f"{missed} of {len(todo)} documents could not be fetched"
-                   if missed * 2 > len(todo) else None)
+        missed, not_asked = tally.get("fetch_failed", 0), tally.get("not_asked", 0)
+        failure = None
+        if not_asked:
+            failure = (f"the gateway hung, {missed} documents could not be fetched and "
+                       f"{not_asked} of {len(todo)} were not asked for")
+        elif missed * 2 > len(todo):
+            failure = f"{missed} of {len(todo)} documents could not be fetched"
         counts = ", ".join(f"{k}={v}" for k, v in sorted(tally.items())) or "nothing to do"
         runlog.finish_run(
             conn, run_id, rows=tally.get("extracted", 0), bytes_dl=0,

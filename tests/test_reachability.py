@@ -11,9 +11,11 @@ import datetime as dt
 import math
 
 import pytest
+import responses
 
 from api.routers import reachability as rch
 from ingest import fcc_ssal, satnogs_db
+from tests.fixtures.dbutil import cleanup_since, run_id_baseline
 
 
 def _gso_row_over_longitude(lon_deg: float, epoch: dt.datetime) -> dict:
@@ -97,6 +99,28 @@ def test_satnogs_parse_rows_coerces_and_ignores_unknown_keys():
     assert rows[0]["updated"].year == 2024
     assert "some_future_api_field" not in rows[0]
     assert rows[1]["updated"] is None  # unparseable degrades to NULL, never raises
+
+
+@pytest.mark.db
+@responses.activate
+def test_half_a_transmitter_list_is_refused(db_conn, monkeypatch, tmp_path):
+    # Landed, it would take the radio links of every satellite in the missing half off the site.
+    baseline = run_id_baseline(db_conn)
+    monkeypatch.setattr(satnogs_db, "ENDPOINT", "transmitters_test")
+    monkeypatch.setattr(satnogs_db, "MIN_INTERVAL", dt.timedelta(0))
+    monkeypatch.setattr(satnogs_db, "DATA_DIR", tmp_path)
+    try:
+        for kept in (40, 20, 0):
+            responses.add(responses.GET, satnogs_db.URL, status=200,
+                          json=[{"uuid": f"oei-test-{i}"} for i in range(kept)])
+        assert satnogs_db.run(db_conn) == 40
+        with pytest.raises(ValueError, match="20 rows, against 40"):
+            satnogs_db.run(db_conn)
+        with pytest.raises(ValueError, match="no rows"):
+            satnogs_db.run(db_conn)
+    finally:
+        db_conn.rollback()
+        cleanup_since(db_conn, baseline)
 
 
 def test_ssal_parse_rows_finds_header_and_skips_section_rows():

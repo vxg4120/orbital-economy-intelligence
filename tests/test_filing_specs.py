@@ -10,11 +10,12 @@ specific coincidence that would let one through.
 
 import hashlib
 import io
+import itertools
 import sys
 
 import pytest
 
-from ingest import filing_blobs, spec_validate
+from ingest import filing_blobs, runlog, spec_validate
 from scripts import extract_filing_specs
 from tests.fixtures.dbutil import cleanup_since, run_id_baseline
 
@@ -396,3 +397,16 @@ def test_a_scoped_extraction_that_fails_says_so(extraction):
 
     assert code == 1
     assert (endpoint, status) == ("schedule_s_specs_partial", "error")
+
+
+@pytest.mark.db
+def test_a_gateway_that_hangs_is_given_up_on(extraction, monkeypatch):
+    # Two tries of 120 seconds for each document. A slow one that arrives is not a failure.
+    monkeypatch.setattr(runlog, "clock", itertools.count(step=240).__next__)
+
+    code, [(_, status, rows, notes)] = extraction(["extracted"] + ["fetch_failed"] * 6)
+
+    assert (code, status, rows) == (1, "error", 1)
+    assert notes.startswith(
+        "the gateway hung, 3 documents could not be fetched and 3 of 7 were not asked for"
+    )

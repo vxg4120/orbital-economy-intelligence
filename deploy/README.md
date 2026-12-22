@@ -148,22 +148,25 @@ bind-mounted but `scripts/` and `ingest/` are baked into the image, so the step 
 until then it soft-fails as `!! oei spacetrack top-up failed`. Spec:
 `docs/specs/spacetrack-topup.md`.
 
-**A refused catalog.** SATCAT, GCAT and the GP set are landed only when the file has the expected
-shape and is no more than 5% smaller than the last good one. The build takes back what the newest
-catalog no longer says, so a file cut short would wipe owners and decay dates from the satellite
-pages. A refused file lands nothing and the site keeps the last good catalog. The alert reads
+**A refused catalog.** SATCAT, GCAT, the GP set, SatNOGS and the space weather are landed only when
+the file has the expected shape and is no more than 5% smaller than the last good one. The build
+takes back what the newest catalog no longer says, so a file cut short would wipe owners and decay
+dates from the satellite pages. A refused file lands nothing and the site keeps the last good one,
+and a space weather file must also reach at least as far as that did. The alert reads
 `!! oei ingest_all failed`, as for any source that could not be pulled, the lines above it in
 `refresh.log` say what was wrong, and the next nightly asks again. If the catalog really did shrink
-that much, accept it once by hand (`--source gcat`, `gcat_orgs` or `gp` for the others; the GP set
-no sooner than two hours after the refused pull, because CelesTrak answers an earlier one with 403):
+that much, accept it once by hand (`--source gcat`, `gcat_orgs`, `gp`, `satnogs` or `sw` for the
+others; the GP set no sooner than two hours after the refused pull, because CelesTrak answers an
+earlier one with 403):
 
 ```bash
 docker compose exec -T oei-api python scripts/ingest_all.py --source satcat --accept-shrink
 ```
 
 The two FCC steps (`!! oei filing documents failed`, `!! oei schedule S specs failed`) fail in the
-same way when more than half of the filings could not be fetched. They are then due again at the
-next nightly, not six days later.
+same way when more than half of the filings could not be fetched, or when the FCC hangs: after ten
+minutes of requests that failed, the step gives up on the rest, so it cannot hold the nightly. They
+are then due again at the next nightly, not six days later.
 
 ### 8. Retire the laptop demo
 Once the box is verified, stop the laptop's tunnels/watchdog and repoint any shared links

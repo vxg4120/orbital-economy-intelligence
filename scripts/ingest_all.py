@@ -7,9 +7,9 @@ ingest_run rows as a table.
 
 Usage: python scripts/ingest_all.py [--source satcat|gp|gcat|ucs|supgp|all]
 
-SATCAT, GCAT and GP refuse a file more than 5 percent smaller than the last good one, since that
-is what a download cut short looks like. On the day a catalog really does shrink that much, check
-it at the source and land it with --source satcat (or gcat, gcat_orgs, gp) --accept-shrink.
+SATCAT, GCAT, GP, SatNOGS and the space weather refuse a file more than 5 percent smaller than the
+last good one, since that is what a download cut short looks like. On the day one really does shrink
+that much, check it at the source and land it with --source NAME --accept-shrink.
 """
 
 import argparse
@@ -33,7 +33,7 @@ from ingest import (
 )
 
 # The loaders that compare a pull with the last good one (runlog.check_snapshot).
-_SIZE_CHECKED = ("satcat", "gcat", "gcat_orgs", "gp")
+_SIZE_CHECKED = ("satcat", "gcat", "gcat_orgs", "gp", "satnogs", "sw")
 
 # Execution order (politeness-safe: cheapest/most-stable sources first).
 _ORDER = ["satcat", "gcat", "gcat_orgs", "gp", "supgp", "ucs", "satnogs", "fcc_ssal", "ibfs",

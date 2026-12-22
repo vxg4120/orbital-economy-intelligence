@@ -10,8 +10,9 @@ couple hundred paced page-API calls. --all covers the whole pending queue when w
 are recorded in the ingest ledger (source fcc / endpoint icfs_documents) with per-run counts;
 freshness gating is by scope-appropriate restraint rather than a hard interval, because the
 pending set changes by a handful of filings per week. A run capped by --file-number or --limit is
-recorded as icfs_documents_partial, and a run in which most filings failed, or a full one that
-found no document at all, as an error with exit code 1. Neither holds back the next nightly harvest.
+recorded as icfs_documents_partial, and a run in which most filings failed, one that gave up on a
+hanging portal, or a full one that found no document at all, as an error with exit code 1. None of
+these holds back the next nightly harvest.
 
 Also (re)loads identity/fcc_filing_notes.yml into fcc_filing_note: curated, page-cited
 reading notes for high-value filings, reviewable in git, replace-all on every load.
@@ -71,6 +72,9 @@ def _failure(asked: int, stats: dict, scoped: bool) -> str | None:
     """Why this run is no harvest, or None. A few filings failing is normal, and one filing may
     have no attachments, but a whole harvest without a document means the portal changed."""
     failed = len(stats["failures"])
+    if stats["not_asked"]:
+        return (f"the portal hung, {failed} filings failed and {stats['not_asked']} of {asked} "
+                "were not asked about")
     if failed * 2 > asked:
         return f"{failed} of {asked} filings failed"
     if asked and not scoped and not stats["documents"]:

@@ -43,6 +43,13 @@ _sleep = time.sleep  # the tests record the waits instead of sleeping
 # 20 hours leaves room for a late or slow run on either side.
 DAILY = dt.timedelta(hours=20)
 
+# A host that hangs costs a request its whole timeout, where one that refuses it costs nothing. The
+# two FCC batches ask for one filing after another, so with their portal hanging they could hold the
+# nightly, and the ExoDossier refresh behind it, for three and a half hours. A batch gives up on its
+# host once the requests that failed have taken this long together.
+MAX_LOST_S = 600
+clock = time.monotonic  # the tests move it by hand
+
 # A whole catalog grows by a few objects a day and hardly ever shrinks, so an answer this much
 # smaller than the last good one was cut short, not edited at the source.
 MAX_SHRINK = 0.05
