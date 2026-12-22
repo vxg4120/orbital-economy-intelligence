@@ -98,7 +98,10 @@ def _read_rows(resp) -> list[dict]:
     except ValueError:
         rows = None
     if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
-        raise ValueError(f"not a JSON list of element sets. It starts {resp.content[:80]!r}")
+        raise ValueError(
+            f"not a JSON list of element sets. It starts {resp.content[:80]!r} and ends "
+            f"{resp.content[-40:]!r}"
+        )
     return rows
 
 

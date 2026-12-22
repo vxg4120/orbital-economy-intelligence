@@ -145,6 +145,8 @@ ERROR_PAGE = """<!DOCTYPE html>
 """
 NOT_A_CATALOG = {
     "cut short after two rows": _file(2),
+    # All eight rows are there, so the size says nothing: the last one stops at `,PAYLO`.
+    "cut short inside its last row": _file(8)[: _file(8).rindex("AD,+,US")],
     "only the header": HEADER + "\n",
     "an empty body": "",
     "an error page": ERROR_PAGE,

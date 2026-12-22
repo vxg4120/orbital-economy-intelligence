@@ -142,6 +142,16 @@ def test_missing_recovery_asset_does_not_report_success(landing):
         check_landing(base_url)
 
 
+@pytest.mark.parametrize("name", ["lab/index.html", "css/site.css", "og.png", "og-lab.png"])
+def test_a_file_missing_after_a_deploy_does_not_report_success(landing, name):
+    # The files whose loss the homepage itself does not show: the second page, the stylesheet of
+    # the consulting pages, and the pictures that a chat or a feed fetches for a shared link.
+    base_url, site, *_ = landing
+    (site / name).unlink()
+    with pytest.raises(RuntimeError):
+        check_landing(base_url)
+
+
 def _get(url):
     """(status, body, headers) for any status."""
     try:

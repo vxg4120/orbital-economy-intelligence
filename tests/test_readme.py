@@ -7,6 +7,7 @@ import re
 from pathlib import Path
 
 from ingest import celestrak_gp, celestrak_satcat, gcat_loader
+from quality import report
 
 ROOT = Path(__file__).resolve().parents[1]
 README = (ROOT / "README.md").read_text(encoding="utf-8")
@@ -43,3 +44,11 @@ def test_the_pull_intervals_are_the_ones_in_the_code():
     assert celestrak_satcat.MIN_INTERVAL == gcat_loader.MIN_INTERVAL
     assert (f"(GP {hours(celestrak_gp.MIN_INTERVAL)}, "
             f"SATCAT/GCAT {hours(celestrak_satcat.MIN_INTERVAL)})") in README
+
+
+def test_the_report_and_the_build_are_described_by_what_they_print():
+    """Both print a count and a few examples. A reader who was promised every row would take the
+    ten in the file for all of them."""
+    assert report.EXAMPLE_LIMIT == 10 and "with up to ten example rows" in README
+    build = (ROOT / "scripts/build_graph.py").read_text(encoding="utf-8")
+    assert 's["unmatched_owners"][:20]' in build and "up to 20 of them" in README

@@ -392,6 +392,38 @@ def test_an_extraction_that_did_its_work_counts(extraction, outcomes):
 
 
 @pytest.mark.db
+def test_a_harvest_makes_the_extraction_due_again(extraction, db_conn):
+    # With the portal down for a night the extraction has nothing to read, ends ok and is fresh for
+    # six days, while the harvest is asked again the next night. The documents it finds then, and
+    # those of every later harvest, would wait for the end of the extraction's own week.
+    extraction([])
+    _, runs = extraction(["extracted"], "--if-stale")
+    assert len(runs) == 1  # fresh, and no harvest since: still skipped
+
+    harvest = runlog.start_run(db_conn, "fcc", "icfs_documents")
+    runlog.finish_run(db_conn, harvest, rows=1, bytes_dl=0, status="ok")
+    _, runs = extraction(["extracted"], "--if-stale")
+
+    assert [r[0:3] for r in runs[2:]] == [("schedule_s_specs", "ok", 1)]
+    _, again = extraction(["extracted"], "--if-stale")
+    assert len(again) == len(runs)  # read once, not at every nightly after it
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("endpoint, status", [
+    ("icfs_documents", "error"), ("icfs_documents_partial", "ok"),
+], ids=["failed", "one filing by hand"])
+def test_only_a_whole_harvest_makes_the_extraction_due(extraction, db_conn, endpoint, status):
+    extraction([])
+    harvest = runlog.start_run(db_conn, "fcc", endpoint)
+    runlog.finish_run(db_conn, harvest, rows=1, bytes_dl=0, status=status)
+
+    _, runs = extraction(["extracted"], "--if-stale")
+
+    assert [r[0] for r in runs] == ["schedule_s_specs", endpoint]
+
+
+@pytest.mark.db
 def test_a_scoped_extraction_that_fails_says_so(extraction):
     code, [(endpoint, status, _, _)] = extraction(["fetch_failed"], "--limit", "1")
 

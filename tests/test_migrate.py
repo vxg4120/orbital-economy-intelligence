@@ -104,9 +104,10 @@ def test_while_another_runner_works_nothing_is_applied(scratch, run, session, ca
 
 
 @pytest.mark.db
-def test_a_table_in_use_is_waited_for(scratch, run, session):
+@pytest.mark.parametrize("argv", [(), ("--wait", "20")], ids=["by hand", "waiting"])
+def test_a_table_in_use_is_waited_for(scratch, run, session, argv):
     # A long read holds the table for a second, which is many tries here. Each one has to undo the
-    # first statement of the file again.
+    # first statement of the file again. By hand there is one try, which waits as long as it takes.
     (scratch / "0001_busy.sql").write_text("CREATE TABLE busy (n int);")
     run()
     (scratch / "0002_column.sql").write_text(
@@ -115,11 +116,40 @@ def test_a_table_in_use_is_waited_for(scratch, run, session):
     session.execute("SELECT * FROM busy")
     release = _after(1.0, session.commit)
 
-    assert run("--wait", "20") == 0
+    assert run(*argv) == 0
 
     release.join()
     assert _recorded(session) == ["0001_busy.sql", "0002_column.sql"]
     session.execute("SELECT m FROM busy")
+
+
+@pytest.mark.db
+def test_a_deadlock_with_a_reader_is_tried_again(scratch, run, session, monkeypatch):
+    # The file has changed one table and waits for the next, and a transaction that has read that
+    # one asks for the first. After a second PostgreSQL stops the one that waited longer: the file.
+    monkeypatch.setattr(migrate, "LOCK_TIMEOUT", "20s")
+    (scratch / "0001_tables.sql").write_text("CREATE TABLE one (n int); CREATE TABLE two (n int);")
+    run()
+    (scratch / "0002_columns.sql").write_text(
+        "ALTER TABLE one ADD COLUMN m int; ALTER TABLE two ADD COLUMN m int;"
+    )
+    session.execute("SELECT * FROM two")
+
+    def read_the_first_once_the_file_waits():
+        waits = "SELECT count(*) FROM pg_locks WHERE relation = 'two'::regclass AND NOT granted"
+        for _ in range(500):
+            if session.execute(waits).fetchone()[0]:
+                break
+            time.sleep(0.02)
+        session.execute("SELECT * FROM one")
+        session.commit()
+
+    reader = _after(0, read_the_first_once_the_file_waits)
+
+    assert run("--wait", "20") == 0
+
+    reader.join()
+    assert _recorded(session) == ["0001_tables.sql", "0002_columns.sql"]
 
 
 @pytest.mark.db
@@ -179,6 +209,38 @@ def test_an_index_build_cut_short_is_built_again(scratch, run, session):
     assert _recorded(session) == ["0001_busy.sql", "0002_index.sql"]
     valid = "SELECT indisvalid FROM pg_index WHERE indexrelid = 'busy_n'::regclass"
     assert session.execute(valid).fetchone()[0] is True
+
+
+@pytest.mark.db
+def test_a_runner_that_is_killed_leaves_nothing_of_its_file_behind(scratch, run, session):
+    # `docker stop`, or a second deploy, while the container is still migrating. The database went
+    # on without the runner and committed the file, nobody recorded it, and every start after that
+    # failed on "already exists".
+    (scratch / "0001_slow.sql").write_text(
+        "CREATE TABLE slow (n int); SELECT pg_sleep(4); INSERT INTO slow VALUES (1);"
+    )
+    runner = subprocess.Popen(
+        [sys.executable, "-c",
+         "import pathlib, sys; from scripts import migrate;"
+         "migrate.MIGRATIONS_DIR = pathlib.Path(sys.argv.pop()); migrate.main()", str(scratch)],
+        cwd=ROOT, env=os.environ | {"PYTHONPATH": str(ROOT)},
+    )
+    in_the_file = "SELECT count(*) FROM pg_stat_activity WHERE query LIKE 'CREATE TABLE slow%'"
+    for _ in range(200):
+        if session.execute(in_the_file).fetchone()[0]:
+            break
+        session.commit()  # pg_stat_activity shows one transaction the same picture throughout
+        time.sleep(0.05)
+    else:
+        pytest.fail("the runner never started the file")
+    runner.kill()
+    runner.wait()
+
+    assert run("--wait", "20") == 0
+
+    session.commit()
+    assert session.execute("SELECT count(*) FROM slow").fetchone()[0] == 1
+    assert _recorded(session) == ["0001_slow.sql"]
 
 
 @pytest.mark.db

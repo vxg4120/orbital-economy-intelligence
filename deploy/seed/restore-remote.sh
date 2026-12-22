@@ -21,7 +21,10 @@ for name in oei exo; do
   [ -f "$D/$name.dump" ] || fail "missing $D/$name.dump"
 done
 
-echo "Waiting for db…"; until $DC exec -T db pg_isready -U oei -d oei >/dev/null 2>&1; do sleep 2; done
+# Asked over TCP: the first start of a new volume sets it up with a temporary server that answers
+# on the socket only and is shut down again when it is done.
+echo "Waiting for db…"
+until $DC exec -T db pg_isready -h 127.0.0.1 -U oei -d oei >/dev/null 2>&1; do sleep 2; done
 
 echo "== Reading both dumps to the end =="
 # Before either database is touched. A dump that was cut off on the way still opens, and only
@@ -33,12 +36,23 @@ for name in oei exo; do
 done
 
 echo "== Restoring oei (Timescale) =="
+# In two parts, with the contents of the stored views in the second. pg_restore would fill those on
+# its way through. In restoring mode TimescaleDB hides its compressed chunks, so they would lack
+# every older element set, and before an ANALYZE the planner does not know how large a table is: on a
+# copy with 1,000 satellites, filling mv_bus_behavior_sat was still going after nine minutes instead
+# of taking a second.
+$DC exec -T db sh -c "pg_restore -l /tmp/oei.dump > /tmp/oei.list &&
+  sed '/MATERIALIZED VIEW DATA/d' /tmp/oei.list > /tmp/oei.tables &&
+  sed -n '/MATERIALIZED VIEW DATA/p' /tmp/oei.list > /tmp/oei.views"
+into_oei="pg_restore -U oei -d oei --no-owner --no-privileges"
 $DC exec -T db psql -U oei -d oei -c "SELECT public.timescaledb_pre_restore();"
 restored=yes
-$DC exec -T db pg_restore -U oei -d oei --no-owner --no-privileges /tmp/oei.dump || restored=no
+$DC exec -T db $into_oei -L /tmp/oei.tables /tmp/oei.dump || restored=no
 # Also after a failure, or the database stays in restoring mode.
 $DC exec -T db psql -U oei -d oei -c "SELECT public.timescaledb_post_restore();"
 [ $restored = yes ] || fail "oei was not restored whole (see above). Do not start the site on it."
+$DC exec -T db psql -U oei -d oei -c "ANALYZE"
+$DC exec -T db $into_oei -L /tmp/oei.views /tmp/oei.dump
 $DC exec -T db rm -f /tmp/oei.dump
 
 echo "== Restoring exo (vanilla) =="

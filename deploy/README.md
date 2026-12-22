@@ -182,12 +182,16 @@ the containers, so replacing one stops it halfway):
 cd ~/apps/space && git pull
 cd ~/apps/exodossier && git pull
 cd ~/apps/space/deploy && docker compose up -d --build
-docker compose logs --since 10m oei-api | grep -E 'apply |wait |!!'   # no output: no new migration
+docker compose logs --since 10m oei-api | grep -E 'apply |wait |!!|Uvicorn running'
 ```
+
+Repeat the last line until it shows `Uvicorn running`. Until then the container is still migrating
+and the orbital site is down. Each new migration has an `apply` line; without one there was none.
 
 The orbital container brings the schema up to date itself: on start it applies the new files in
 `db/migrations` (`scripts/migrate.py --wait 60`) and then serves. One migration runs at a time, so
-a second container or a run by hand never applies the same file twice.
+a second container or a run by hand never applies the same file twice. Stopping the container in
+the middle of a file is safe too: the database undoes the file, and the next start runs it again.
 
 - **`!! the database was not migrated`** in that log means the new code is serving the old schema.
   The lines above it say why, usually a table that stayed in use for the whole minute. Run it by
@@ -196,6 +200,9 @@ a second container or a run by hand never applies the same file twice.
 - **A slow migration** keeps the site down while it runs, because the old container has stopped by
   then. Apply such a one while the old version still serves, then run the `up` line above:
   `docker compose build oei-api && docker compose run --rm oei-api python scripts/migrate.py --wait 900`
+- **`deploy/caddy/`** is read when Caddy starts, and the `up` line leaves a running Caddy alone.
+  After a pull that changes that folder, run the checked sequence under "Caddy configuration
+  updates" below.
 - **The views in `metrics/`** are not migrations, and the image does not apply them. After a pull
   that changes that folder, run
   `docker compose exec -T oei-api python scripts/apply_metrics.py`. It replaces the plain views;

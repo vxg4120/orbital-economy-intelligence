@@ -78,7 +78,8 @@ def _coerce(field: str, value: str | None):
 
 def parse_rows(text: str) -> list[dict]:
     """Parse SATCAT CSV text into a list of dicts keyed by snake_case column name, typed and
-    with empty strings normalized to None. Raises ValueError when the header is not SATCAT's."""
+    with empty strings normalized to None. Raises ValueError when the header is not SATCAT's or
+    the last row is incomplete."""
     reader = csv.DictReader(io.StringIO(text))
     header = {_snake(name) for name in reader.fieldnames or ()}
     missing = [column for column in _REQUIRED if column not in header]
@@ -93,6 +94,10 @@ def parse_rows(text: str) -> list[dict]:
             field = _snake(header)
             row[field] = _coerce(field, value)
         rows.append(row)
+    # Every row has all its cells, so a last row without some is where a download stopped. This
+    # finds the cut that check_snapshot allows, because it took less than 5 percent of the rows.
+    if rows and None in raw_row.values():
+        raise ValueError(f"the SATCAT file stops inside its last row. It ends {text[-80:]!r}")
     return rows
 
 
