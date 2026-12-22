@@ -14,7 +14,7 @@ import sys
 
 import pytest
 
-from ingest import filing_blobs, spec_validate
+from ingest import filing_blobs, runlog, spec_validate
 from scripts import extract_filing_specs
 from tests.fixtures.dbutil import cleanup_since, run_id_baseline
 
@@ -388,6 +388,24 @@ def test_an_extraction_that_did_its_work_counts(extraction, outcomes):
 
     assert code == 0
     assert (endpoint, status) == ("schedule_s_specs", "ok")
+
+
+@pytest.mark.db
+def test_a_harvest_makes_the_extraction_due_again(extraction, db_conn):
+    # With the portal down for a night the extraction has nothing to read, ends ok and is fresh for
+    # six days, while the harvest is asked again the next night. The documents it finds then, and
+    # those of every later harvest, would wait for the end of the extraction's own week.
+    extraction([])
+    _, runs = extraction(["extracted"], "--if-stale")
+    assert len(runs) == 1  # fresh, and no harvest since: still skipped
+
+    harvest = runlog.start_run(db_conn, "fcc", "icfs_documents")
+    runlog.finish_run(db_conn, harvest, rows=1, bytes_dl=0, status="ok")
+    _, runs = extraction(["extracted"], "--if-stale")
+
+    assert [r[0:3] for r in runs[2:]] == [("schedule_s_specs", "ok", 1)]
+    _, again = extraction(["extracted"], "--if-stale")
+    assert len(again) == len(runs)  # read once, not at every nightly after it
 
 
 @pytest.mark.db

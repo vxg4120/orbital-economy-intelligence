@@ -65,6 +65,26 @@ _PLANE_PAGES = {
 }
 
 
+# A harvest that failed is asked again at the next nightly, but the extraction behind it had nothing
+# new to read and ended ok. On its own week alone it would read that next harvest, and every one
+# after it, days late, so a full harvest that ended since the last extraction began makes it due.
+_HARVESTED_SINCE_SQL = """
+SELECT EXISTS (
+    SELECT 1 FROM ingest_run
+    WHERE source = 'fcc' AND endpoint = 'icfs_documents' AND status = 'ok'
+      AND finished_at > (SELECT max(started_at) FROM ingest_run WHERE source = 'fcc'
+                         AND endpoint = 'schedule_s_specs' AND status = 'ok'))
+"""
+
+
+def _is_due(conn) -> bool:
+    if not runlog.fresh_within(conn, "fcc", "schedule_s_specs", STALE_AFTER):
+        return True
+    with conn.cursor() as cur:
+        cur.execute(_HARVESTED_SINCE_SQL)
+        return cur.fetchone()[0]
+
+
 def _session():
     return cr.Session(impersonate="chrome")
 
@@ -194,14 +214,15 @@ def main() -> int:
     ap.add_argument("--file-number", help="one filing (dashless dump form)")
     ap.add_argument("--limit", type=int, default=None, help="cap the batch size")
     ap.add_argument("--if-stale", action="store_true",
-                    help="skip when the last ok extraction is fresher than a week (nightly mode)")
+                    help="skip when the last ok extraction is fresher than a week and no harvest "
+                    "has finished since (nightly mode)")
     args = ap.parse_args()
 
     conn = get_conn()
     tally: dict[str, int] = {}
     try:
-        if args.if_stale and runlog.fresh_within(conn, "fcc", "schedule_s_specs", STALE_AFTER):
-            print(f"skipped: last extraction within {STALE_AFTER}")
+        if args.if_stale and not _is_due(conn):
+            print(f"skipped: last extraction within {STALE_AFTER}, and no harvest since")
             return 0
         with conn.cursor() as cur:
             cur.execute(_TODO_SQL)

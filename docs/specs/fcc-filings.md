@@ -272,7 +272,9 @@ cost approval); AMD-to-parent attribution (needs amendment text; belongs to the 
   ledgered under schedule_s_specs_partial and confers no weekly freshness, because a one-filing
   run satisfying the full-sweep gate would silently skip the sweep for a week.
 - 2026-12-22 (Claude, applied): the harvest follows the same rule, so a scoped harvest is ledgered
-  under icfs_documents_partial. Both steps now end as an error with exit code 1 when more than half
+  under icfs_documents_partial. The extraction is due after six days, and also once a full harvest
+  has ended since it last began: after a night with the portal down it would otherwise read every
+  later harvest days late. Both steps now end as an error with exit code 1 when more than half
   of a run's requests failed (for the extraction only `fetch_failed` counts, since the other
   outcomes come back every week), and so does a full harvest that finds no document at all. Before,
   a portal that refused everything was recorded ok, sent no alert and was not asked again for six
