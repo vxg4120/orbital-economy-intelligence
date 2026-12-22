@@ -1501,6 +1501,11 @@ button {
   align-items: center;
   gap: 12px;
 }
+/* the tag of a transfer hangs over the track, so its row keeps that much room above: without it
+   the rule under the panel's title ran straight through "transfer 2023-09-28" */
+.tl-row--tagged {
+  margin-top: 14px;
+}
 .tl-role {
   font-size: var(--fs-micro);
   letter-spacing: 0.09em;
