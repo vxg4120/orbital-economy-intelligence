@@ -142,8 +142,8 @@ describe("the next look at a schedule", () => {
 describe("a satellite without passes", () => {
   it("is explained in the API's own facts", () => {
     const get = (detail: string) => whyNoPasses(`404 ${detail} for /reachability/passes?norad=5`);
-    expect(get("STARLINK-1007 reentered on 2026-12-12")).toBe(
-      "STARLINK-1007 reentered on December 12, 2026, so it has no more passes.",
+    expect(get("STARLINK-1007 is out of orbit since 2026-12-12")).toBe(
+      "The catalogs have STARLINK-1007 out of orbit since December 12, 2026, so it has no more passes.",
     );
     expect(get("no satellite with that norad id")).toBe("No satellite in the catalog has this NORAD number.");
     expect(get("no fresh elements for that norad id")).toContain("no element set from the last 14 days");

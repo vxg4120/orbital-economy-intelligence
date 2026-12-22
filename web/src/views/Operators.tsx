@@ -279,7 +279,7 @@ export function OperatorDetailPanel({
 }) {
   const o = detail.operator;
   const name = operatorName(o.canonical_name);
-  const reentered = o.fleet_total - o.fleet_on_orbit;
+  const gone = o.fleet_total - o.fleet_on_orbit;
   const statusData = Object.entries(detail.fleet_by_status).map(([key, value]) => ({
     key,
     label: statusMeta(key).label,
@@ -358,7 +358,7 @@ export function OperatorDetailPanel({
           label="On orbit"
           value={fmtInt(o.fleet_on_orbit)}
           sub={
-            reentered > 0 ? `${fmtInt(reentered)} ${reentered === 1 ? "has" : "have"} reentered` : undefined
+            gone > 0 ? `${fmtInt(gone)} no longer in orbit` : undefined
           }
         />
         <StatTile label="Active" value={fmtInt(o.fleet_active)} sub="by their latest status" />
@@ -576,7 +576,7 @@ function fleetFacts(s: FleetSatellite): string {
       ? null
       : s.object_type.toLowerCase().replace("_", " "),
     s.launch_date ? `launched ${fmtDate(s.launch_date)}` : null,
-    s.canonical_status === "DECAYED" && s.decay_date ? `reentered ${fmtDate(s.decay_date)}` : null,
+    s.canonical_status === "DECAYED" && s.decay_date ? `in orbit until ${fmtDate(s.decay_date)}` : null,
   ]
     .filter(Boolean)
     .join(" · ");

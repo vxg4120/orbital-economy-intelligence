@@ -68,7 +68,7 @@ describe("the title", () => {
 describe("the lead", () => {
   it("counts every group", () => {
     expect(changedLead(base)).toBe(
-      "The catalogs read on October 16 brought 38 new objects, 3 new names, 3 changes of status and 4 reentries.",
+      "The catalogs read on October 16 brought 38 new objects, 3 new names, 3 changes of status and 4 objects that came down.",
     );
   });
   it("says one in the singular and leaves out what did not happen", () => {
@@ -82,26 +82,26 @@ describe("the lead", () => {
         reentered: { ...one, rows: base.reentered.rows.slice(0, 1) },
       }),
     ).toBe(
-      "The catalogs read on October 16 brought 1 new object, 1 new name, 1 change of status and 1 reentry.",
+      "The catalogs read on October 16 brought 1 new object, 1 new name, 1 change of status and 1 object that came down.",
     );
     expect(changedLead({ ...quiet, reentered: base.reentered })).toBe(
-      "The catalogs read on October 16 brought 4 reentries.",
+      "The catalogs read on October 16 brought 4 objects that came down.",
     );
   });
   it("says so when nothing changed", () => {
     expect(changedLead(quiet)).toBe(
-      "SATCAT, GCAT and Space-Track's decay messages brought no new object, name, status or reentry on October 16.",
+      "SATCAT, GCAT and Space-Track's decay messages brought no new object, name or status on October 16, and nothing that came down.",
     );
   });
   it("says why a catalog is left out, and speaks only for the others", () => {
     const reload = withFeed(quiet, "gcat", { left_out: "bulk", opened: 144052 });
     expect(changedLead(reload)).toBe(
-      "SATCAT and Space-Track's decay messages brought no new object, name, status or reentry on October 16. " +
+      "SATCAT and Space-Track's decay messages brought no new object, name or status on October 16, and nothing that came down. " +
         "GCAT changed 144,052 values at once. That is a reload rather than news, so none of it is listed.",
     );
     const away = withFeed(base, "gcat", { left_out: "other_night", as_of: "2026-10-13" });
     expect(changedLead(away)).toMatch(
-      /4 reentries\. The last read of GCAT was on October 13, so nothing from it is listed\.$/,
+      /4 objects that came down\. The last read of GCAT was on October 13, so nothing from it is listed\.$/,
     );
   });
   it("claims nothing about a night when every catalog is left out", () => {
@@ -124,7 +124,7 @@ describe("the lists", () => {
   it("say how many there are when they hold only the first", () => {
     const out = html(base);
     expect(out).toMatch(/Newly cataloged <span[^>]*>10 of 38<\/span>/);
-    expect(out).toMatch(/Reentered <span[^>]*>4<\/span>/);
+    expect(out).toMatch(/Came down <span[^>]*>4<\/span>/);
   });
   it("show five and fold the rest away, unless that is a single row", () => {
     const page = (n: number) => {
@@ -182,7 +182,7 @@ describe("the lists", () => {
   it("are left out when they are empty", () => {
     const out = html({ ...quiet, renamed: base.renamed });
     expect(out).toContain("Renamed");
-    expect(out).not.toMatch(/Newly cataloged <span|Status changed|Reentered/);
+    expect(out).not.toMatch(/Newly cataloged <span|Status changed|Came down/);
   });
 
   it("are explained only when there is one", () => {

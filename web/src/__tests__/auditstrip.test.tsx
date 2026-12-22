@@ -53,7 +53,7 @@ describe("Kuiper milestone", () => {
   it("says what the other satellites are, and only when there are some", () => {
     const some = render(withParts({ other: 24 }));
     expect(parts(some)).toContainEqual(["other", 24]);
-    expect(text(some)).toContain("Other: above the shell, or no orbit on record yet.");
+    expect(text(some)).toContain("At shell: within 15 km of 630 km. Other: above the shell, or no orbit on record yet.");
     // none left over, and an older API that does not send the field
     for (const other of [0, undefined]) {
       const none = render(withParts({ other }));

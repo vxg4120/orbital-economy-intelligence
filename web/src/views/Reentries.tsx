@@ -6,6 +6,7 @@ import { useListParams } from "../hooks/useListParams";
 import { fmtDateTime, fmtInt } from "../lib/format";
 import {
   countedFrom,
+  coveredThrough,
   isStarlink,
   issuedLine,
   kindOf,
@@ -40,14 +41,14 @@ export function Reentries() {
         <div>
           <h1 className="vhead__title">Predicted reentries</h1>
           <p className="vhead__desc">
-            The satellites, rocket bodies and pieces of debris that Space-Track expects to come down
-            in the next 60 days, week by week, each with its owner and a link to its record.
+            The satellites, rocket bodies and pieces of debris in Space-Track&rsquo;s 60-day
+            reentry predictions, week by week, each with its owner and a link to its record.
           </p>
         </div>
       </header>
       <Panel
         title="Week by week"
-        meta={r && r.pulled_at ? `${longDate(countedFrom(r))} to ${longDate(r.predicted_through)}` : undefined}
+        meta={r && r.pulled_at ? `${longDate(countedFrom(r))} to ${longDate(coveredThrough(r))}` : undefined}
         flush
       >
         <Async state={set} loadingLabel="Loading predictions" loadingRows={10}>

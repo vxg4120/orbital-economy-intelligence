@@ -25,6 +25,7 @@ import {
   shortDate,
   stormSentence,
 } from "../lib/stories";
+import { countedFrom, coveredThrough, HOW_SURE } from "../lib/reentries";
 import { statusMeta } from "../lib/status";
 import { Panel } from "./Panel";
 import { EmptyState } from "./States";
@@ -469,7 +470,9 @@ export function soonLead(r: UpcomingReentries): string {
     ].filter(Boolean),
   );
   const verb = total === 1 ? "object will reenter" : "objects will reenter";
-  let lead = `Space-Track predicts that ${fmtInt(total)} ${verb} in the next ${r.window_days} days: ${kinds}.`;
+  const until =
+    r.as_of === null ? `in the next ${r.window_days} days` : `by ${longDate(coveredThrough(r), countedFrom(r))}`;
+  let lead = `Space-Track predicts that ${fmtInt(total)} ${verb} ${until}: ${kinds}.`;
   if (c.starlink > 0) {
     lead +=
       c.starlink === c.payload
@@ -499,7 +502,7 @@ function soonShown(r: UpcomingReentries): { rows: UpcomingReentry[]; payloads: b
 export function ReenteringSoon({ r }: { r: UpcomingReentries }) {
   const { rows: shown, payloads } = soonShown(r);
   return (
-    <Panel title="Reentering soon" meta={`predictions · ${r.window_days} days`}>
+    <Panel title="Reentering soon" meta={`${r.window_days}-day predictions`}>
       <p className="story__lead">{soonLead(r)}</p>
       {shown.length > 0 ? (
         <>
@@ -531,8 +534,7 @@ export function ReenteringSoon({ r }: { r: UpcomingReentries }) {
         </>
       ) : null}
       <p className="hint story__hint">
-        These are predictions, not reentries, and a predicted date can move by days as an object
-        comes down. Space-Track publishes them once a week
+        These are predictions, not reentries. {HOW_SURE} Space-Track publishes them once a week
         {r.as_of ? `, and the newest prediction in this set was issued on ${longDate(r.as_of)}` : ""}. A prediction never
         changes a decay date on this site. Starlink is a name match.
       </p>
@@ -579,13 +581,13 @@ export function changedLead(c: ChangesResponse): string {
     c.cataloged.total > 0 ? plural(c.cataloged.total, "new object") : "",
     c.renamed.total > 0 ? plural(c.renamed.total, "new name") : "",
     c.status.total > 0 ? plural(c.status.total, "change of status", "changes of status") : "",
-    c.reentered.total > 0 ? plural(c.reentered.total, "reentry", "reentries") : "",
+    c.reentered.total > 0 ? plural(c.reentered.total, "object that came down", "objects that came down") : "",
   ].filter(Boolean);
   const told = c.feeds.filter((f) => !f.left_out).map((f) => FEED_NAMES[f.source]);
   const out: string[] = [];
   if (parts.length > 0) out.push(`The catalogs read on ${day} brought ${andList(parts)}.`);
   else if (told.length > 0)
-    out.push(`${andList(told)} brought no new object, name, status or reentry on ${day}.`);
+    out.push(`${andList(told)} brought no new object, name or status on ${day}, and nothing that came down.`);
   for (const f of c.feeds) {
     const name = FEED_NAMES[f.source];
     if (f.left_out === "bulk")
@@ -714,7 +716,7 @@ export function WhatChanged({
           note={(r) => (r.was ? `was ${statusMeta(r.was).label.toLowerCase()}` : "no status before")}
           side={(r) => <StatusBadge status={r.status} />}
         />
-        <ChangeList title="Reentered" group={c.reentered} note={pieceOf} side={(r) => day(r.date)} />
+        <ChangeList title="Came down" group={c.reentered} note={pieceOf} side={(r) => day(r.date)} />
       </div>
       <p className="hint story__hint">
         {compared

@@ -447,7 +447,7 @@ export function Reachability() {
         />
       </Panel>
 
-      <Panel title="Visible now" meta={sweepMeta} flush>
+      <Panel title="Above you now" meta={sweepMeta} flush>
         <p className="sr-only" role="status">
           {said}
         </p>
@@ -671,13 +671,13 @@ function Matches({
   let line: string;
   if (flying.length > 0) {
     line = `${plural(flying.length, "satellite")} to choose from.`;
-    if (landed.length > 0) line += ` ${plural(landed.length, "more match has", "more matches have")} reentered.`;
+    if (landed.length > 0) line += ` ${plural(landed.length, "more match is", "more matches are")} no longer in orbit.`;
     if (truncated) line += " There are others: add to the name, or type the NORAD number.";
   } else if (landed.length > 0) {
     line =
       landed.length === 1
         ? cameDown(landed[0].canonical_name, landed[0].decay_date)
-        : `All ${fmtInt(landed.length)} matches have reentered, so they have no more passes.`;
+        : `All ${fmtInt(landed.length)} matches are out of orbit, so they have no more passes.`;
   } else if (results.length > 0) {
     line = "What matches has no NORAD number, and passes are looked up by that number.";
   } else {
@@ -955,6 +955,9 @@ function PassTable({ p, minElev }: { p: ReachabilityPassesResponse; minElev: num
         {rises && minElev > 0 ? `Rise and set are when it crosses ${minElev} degrees. ` : ""}
         Computed from the element set of {fmtDateTime(p.element_epoch)}
         {rises ? "; the older it is, the further off the times can be" : ""}.
+        {p.passes.length > 0
+          ? " A pass is when a radio can reach it. To see it, the sky must be dark where you are while the sun still shines on the satellite."
+          : ""}
       </p>
     </>
   );

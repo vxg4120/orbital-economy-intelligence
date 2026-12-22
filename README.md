@@ -27,8 +27,8 @@ The graph is rebuilt twice a day, so its numbers are not copied here. The
   are listed in both SATCAT and GCAT, so they carry identifiers from two independent catalogs. Most
   of the rest are the newest launches, which GCAT has not added yet.
 - **Status disagreements** (`conflicts.status`), where SATCAT still lists an object as
-  ACTIVE/INACTIVE while GCAT has already recorded its reentry (DECAYED). *Nobody agrees on what
-  state a satellite is in.*
+  ACTIVE/INACTIVE while GCAT has already recorded its reentry or breakup (DECAYED). *Nobody agrees
+  on what state a satellite is in.*
 - **Decay-date conflicts** (`conflicts.decay`) across sources, compared on parsed dates and not on
   string formatting. A GCAT date counts only when it ended a phase of the object's history in a
   decay, so the date of a docking or of a transfer into the ISS is not compared.

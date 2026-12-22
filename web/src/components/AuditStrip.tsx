@@ -97,14 +97,11 @@ function KuiperMilestone({ summary }: { summary: AuditSummary }) {
           <LegendDot label="at shell" n={k.at_shell} tone="active" />
           <LegendDot label="raising" n={k.raising} tone="signal" />
           <LegendDot label="deorbited" n={k.deorbited} tone="decayed" />
-          {k.other ? (
-            <>
-              <LegendDot label="other" n={k.other} tone="other" />
-              <span className="hint kuiper__note">
-                Other: above the shell, or no orbit on record yet.
-              </span>
-            </>
-          ) : null}
+          {k.other ? <LegendDot label="other" n={k.other} tone="other" /> : null}
+          <span className="hint kuiper__note">
+            At shell: within 15 km of 630 km.
+            {k.other ? " Other: above the shell, or no orbit on record yet." : ""}
+          </span>
         </div>
         <p className="hint" title={projTitle}>
           {fmtPct(pct)} of the obligation ·{" "}
@@ -217,8 +214,8 @@ function DecayTile({ count }: { count: number }) {
       <span className="decay-tile__label">cataloged as active, and losing altitude</span>
       <span className="decay-tile__value num">{fmtInt(count)}</span>
       <span className="decay-tile__sub">
-        satellites at least 15 km below their early orbit and still falling by more than 0.25 km
-        every two weeks, pulled down by the air or lowered by their operator
+        satellites at least 15 km below where this site first tracked them and still falling by
+        more than 0.25 km every two weeks, pulled down by the air or lowered by their operator
       </span>
     </div>
   );
