@@ -1,8 +1,8 @@
 # Orbital Economy Intelligence — API + built SPA in one image.
 # The same image serves HTTP traffic and (via `docker compose exec`) runs the
 # nightly catalog refresh, since space's ingest deps are already in requirements.txt.
-# Build context = repo root. Target arch matches the host (arm64 on Apple Silicon
-# and on the Hetzner CAX11 ARM box).
+# Build context = repo root. Target arch matches the host (arm64 on Apple Silicon,
+# amd64 on the Hetzner CX33 box).
 
 # ---------- stage 1: build the React SPA ----------
 FROM node:22-slim AS web
@@ -37,5 +37,9 @@ COPY pyproject.toml conftest.py ./
 # Built SPA — api/main.py mounts it at / when web/dist/index.html exists.
 COPY --from=web /web/dist ./web/dist
 EXPOSE 8600
+# Bring the schema up to this version's before serving it, so a plain `docker compose up -d --build`
+# is the whole deploy. When the database cannot be migrated within a minute the site is served
+# anyway: a page that needs the new columns fails until `python scripts/migrate.py` has run, but the
+# others work, and the log says why.
 # --host 0.0.0.0 so the container is reachable from Caddy / other containers.
-CMD ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8600"]
+CMD ["sh", "-c", "python scripts/migrate.py --wait 60 || echo '!! the database was not migrated (see above); serving anyway' >&2; exec uvicorn api.main:app --host 0.0.0.0 --port 8600"]

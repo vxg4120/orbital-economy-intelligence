@@ -139,8 +139,9 @@ about 126 requests of 100 NORAD ids, and lands them in `gp_elements` as
 Requests are spaced 3 s apart and capped at 250 an hour, under Space-Track's 30 a minute and
 300 an hour. With blank credentials the step prints one line and exits 0. `deploy/` is
 bind-mounted but `scripts/` and `ingest/` are baked into the image, so the step needs
-`docker compose up -d --build oei-api` and migration 0027 before it can run; until then it
-soft-fails as `!! oei spacetrack top-up failed`. Spec: `docs/specs/spacetrack-topup.md`.
+`docker compose up -d --build oei-api`, which also applies migration 0027, before it can run;
+until then it soft-fails as `!! oei spacetrack top-up failed`. Spec:
+`docs/specs/spacetrack-topup.md`.
 
 ### 8. Retire the laptop demo
 Once the box is verified, stop the laptop's tunnels/watchdog and repoint any shared links
@@ -150,12 +151,33 @@ to the new domains. The GitHub repos stay the durable code home.
 
 ## Operations
 
-**Update after a git push:**
+**Update after a git push**, outside the 07:10 and 19:10 UTC windows (the nightly runs inside
+the containers, so replacing one stops it halfway):
 ```bash
 cd ~/apps/space && git pull
 cd ~/apps/exodossier && git pull
 cd ~/apps/space/deploy && docker compose up -d --build
+docker compose logs --since 10m oei-api | grep -E 'apply |wait |!!'   # no output: no new migration
 ```
+
+The orbital container brings the schema up to date itself: on start it applies the new files in
+`db/migrations` (`scripts/migrate.py --wait 60`) and then serves. One migration runs at a time, so
+a second container or a run by hand never applies the same file twice.
+
+- **`!! the database was not migrated`** in that log means the new code is serving the old schema.
+  The lines above it say why, usually a table that stayed in use for the whole minute. Run it by
+  hand with more patience; the site needs no restart afterwards:
+  `docker compose exec -T oei-api python scripts/migrate.py --wait 900`
+- **A slow migration** keeps the site down while it runs, because the old container has stopped by
+  then. Apply such a one while the old version still serves, then run the `up` line above:
+  `docker compose build oei-api && docker compose run --rm oei-api python scripts/migrate.py --wait 900`
+- **The views in `metrics/`** are not migrations. Neither the image nor the nightly applies them,
+  so after a pull that changes that folder run
+  `docker compose exec -T oei-api python scripts/apply_metrics.py`. It replaces the plain views;
+  a materialized one that already exists has to be dropped by hand first.
+- **Rolling back:** `git revert` the change and run the `up` line again. Migrations only go
+  forward. What one added stays, and the older code does not look at it; what one dropped or
+  rewrote has to come back from a backup image or a dump.
 
 **Logs:** `docker compose logs -f oei-api` (or `exo-api`, `caddy`, `db`).
 

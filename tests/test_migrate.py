@@ -1,0 +1,252 @@
+"""scripts/migrate.py as the image runs it: one runner at a time, waiting for a database that is
+starting or busy, and never recording a file that did not run to its end.
+
+Each test gets a migrations directory of its own and a scratch schema in the test database (the
+runner's DATABASE_URL carries the search_path), so the real schema_migrations is never touched."""
+
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import psycopg
+import pytest
+from psycopg.conninfo import make_conninfo
+
+from common import db
+from scripts import migrate
+
+ROOT = Path(__file__).resolve().parent.parent
+SCHEMA = "oei_test_migrate"
+
+
+@pytest.fixture
+def scratch(db_conn, tmp_path, monkeypatch):
+    """An empty schema, an empty migrations directory, and waits short enough for a test."""
+    db_conn.execute(f"DROP SCHEMA IF EXISTS {SCHEMA} CASCADE")
+    db_conn.execute(f"CREATE SCHEMA {SCHEMA}")
+    db_conn.commit()
+    monkeypatch.setenv(
+        "DATABASE_URL", make_conninfo(db._database_url(), options=f"-c search_path={SCHEMA},public")
+    )
+    monkeypatch.setattr(migrate, "MIGRATIONS_DIR", tmp_path)
+    monkeypatch.setattr(migrate, "LOCK_TIMEOUT", "50ms", raising=False)
+    monkeypatch.setattr(migrate, "RETRY_S", 0.02, raising=False)
+    yield tmp_path
+    db_conn.rollback()
+    db_conn.execute(f"DROP SCHEMA {SCHEMA} CASCADE")
+    db_conn.commit()
+
+
+@pytest.fixture
+def run(scratch, monkeypatch):
+    """run("--wait", "5") is `python scripts/migrate.py --wait 5`; returns its exit code."""
+    def call(*argv):
+        monkeypatch.setattr(sys, "argv", ["migrate.py", *argv])
+        return migrate.main() or 0
+    return call
+
+
+@pytest.fixture
+def session(scratch):
+    """Another connection to the same schema, inside a transaction until commit()."""
+    conn = db.get_conn()
+    yield conn
+    conn.close()
+
+
+def _recorded(conn):
+    names = [r[0] for r in conn.execute("SELECT filename FROM schema_migrations ORDER BY 1")]
+    conn.commit()
+    return names
+
+
+def _after(seconds, action):
+    timer = threading.Timer(seconds, action)
+    timer.start()
+    return timer
+
+
+@pytest.mark.db
+def test_two_runners_apply_each_file_once(scratch, run, session):
+    # A second container starting, or a run by hand during a deploy. The concurrent index is the
+    # case a runner queued in pg_advisory_lock would deadlock with: the build waits for every
+    # older snapshot, and the queued statement holds one.
+    (scratch / "0001_rows.sql").write_text(
+        "CREATE TABLE rows (n int); SELECT pg_sleep(0.3); INSERT INTO rows VALUES (1);"
+    )
+    (scratch / "0002_index.sql").write_text("CREATE INDEX CONCURRENTLY rows_n ON rows (n);")
+    (scratch / "0003_more.sql").write_text("INSERT INTO rows VALUES (2);")
+
+    with ThreadPoolExecutor(2) as pool:
+        codes = [f.result() for f in [pool.submit(run, "--wait", "20") for _ in range(2)]]
+
+    assert codes == [0, 0]
+    assert session.execute("SELECT array_agg(n ORDER BY n) FROM rows").fetchone()[0] == [1, 2]
+    assert _recorded(session) == ["0001_rows.sql", "0002_index.sql", "0003_more.sql"]
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("argv", [(), ("--wait", "0.3")], ids=["by hand", "waiting"])
+def test_while_another_runner_works_nothing_is_applied(scratch, run, session, capsys, argv):
+    (scratch / "0001_rows.sql").write_text("CREATE TABLE rows (n int);")
+    session.execute("SELECT pg_advisory_lock(%s)", (migrate.LOCK_KEY,))
+
+    assert run(*argv) == 1
+
+    assert "another migration is running" in capsys.readouterr().err
+    assert session.execute("SELECT to_regclass('rows')").fetchone()[0] is None
+
+
+@pytest.mark.db
+def test_a_table_in_use_is_waited_for(scratch, run, session):
+    # A long read holds the table for a second, which is many tries here. Each one has to undo the
+    # first statement of the file again.
+    (scratch / "0001_busy.sql").write_text("CREATE TABLE busy (n int);")
+    run()
+    (scratch / "0002_column.sql").write_text(
+        "CREATE TABLE other (n int); ALTER TABLE busy ADD COLUMN m int;"
+    )
+    session.execute("SELECT * FROM busy")
+    release = _after(1.0, session.commit)
+
+    assert run("--wait", "20") == 0
+
+    release.join()
+    assert _recorded(session) == ["0001_busy.sql", "0002_column.sql"]
+    session.execute("SELECT m FROM busy")
+
+
+@pytest.mark.db
+def test_a_file_that_never_got_its_lock_is_not_recorded(scratch, run, session):
+    (scratch / "0001_busy.sql").write_text("CREATE TABLE busy (n int);")
+    run()
+    (scratch / "0002_column.sql").write_text(
+        "CREATE TABLE other (n int); ALTER TABLE busy ADD COLUMN m int;"
+    )
+    session.execute("SELECT * FROM busy")
+
+    with pytest.raises(psycopg.errors.LockNotAvailable):
+        run("--wait", "0.3")
+
+    session.commit()
+    assert _recorded(session) == ["0001_busy.sql"]
+    # The file ran as one transaction, as it always has, so its first statement is gone too.
+    assert session.execute("SELECT to_regclass('other')").fetchone()[0] is None
+
+
+@pytest.mark.db
+def test_a_file_with_its_own_transactions_is_finished_before_it_is_recorded(scratch, run, session):
+    # The timeout hits the second transaction, after the first one was committed, and leaves the
+    # connection inside a failed transaction that would refuse the next try.
+    (scratch / "0001_busy.sql").write_text("CREATE TABLE busy (n int);")
+    run()
+    (scratch / "0002_parts.sql").write_text(
+        "BEGIN; CREATE TABLE IF NOT EXISTS first_part (n int); COMMIT;"
+        "BEGIN; ALTER TABLE busy ADD COLUMN IF NOT EXISTS second_part int; COMMIT;"
+    )
+    session.execute("SELECT * FROM busy")
+    release = _after(0.5, session.commit)
+
+    assert run("--wait", "20") == 0
+
+    release.join()
+    assert _recorded(session) == ["0001_busy.sql", "0002_parts.sql"]
+    session.execute("SELECT second_part FROM busy, first_part")
+
+
+@pytest.mark.db
+def test_an_index_build_cut_short_is_built_again(scratch, run, session):
+    # CREATE INDEX CONCURRENTLY waits for open writes. Cut short there it leaves an index marked
+    # invalid, which no query uses; IF NOT EXISTS then finds the name taken and skips the build,
+    # and the file would be recorded with nothing but that behind it.
+    (scratch / "0001_busy.sql").write_text("CREATE TABLE busy (n int);")
+    run()
+    (scratch / "0002_index.sql").write_text(
+        "CREATE INDEX CONCURRENTLY IF NOT EXISTS busy_n ON busy (n);"
+    )
+    session.execute("INSERT INTO busy VALUES (1)")
+    release = _after(0.5, session.commit)
+
+    assert run("--wait", "20") == 0
+
+    release.join()
+    assert _recorded(session) == ["0001_busy.sql", "0002_index.sql"]
+    valid = "SELECT indisvalid FROM pg_index WHERE indexrelid = 'busy_n'::regclass"
+    assert session.execute(valid).fetchone()[0] is True
+
+
+@pytest.mark.db
+def test_a_file_that_fails_is_not_recorded_and_not_retried(scratch, run, session):
+    (scratch / "0001_rows.sql").write_text("CREATE TABLE rows (n int);")
+    (scratch / "0002_broken.sql").write_text("CREATE TABLE rows (n int);")
+    (scratch / "0003_later.sql").write_text("CREATE TABLE later (n int);")
+    started = time.monotonic()
+
+    with pytest.raises(psycopg.errors.DuplicateTable) as failure:
+        run("--wait", "20")
+
+    assert time.monotonic() - started < 10
+    assert "0002_broken.sql" in failure.value.__notes__
+    assert _recorded(session) == ["0001_rows.sql"]
+
+
+@pytest.mark.db
+def test_a_database_that_is_still_starting_is_waited_for(scratch, run, session, monkeypatch):
+    # After a reboot docker starts the containers in any order.
+    (scratch / "0001_rows.sql").write_text("CREATE TABLE rows (n int);")
+    answers = [psycopg.OperationalError("the database system is starting up")] * 2
+    connect = db.get_autocommit_conn
+
+    def starting():
+        if answers:
+            raise answers.pop()
+        return connect()
+
+    monkeypatch.setattr(migrate, "get_autocommit_conn", starting)
+    with pytest.raises(psycopg.OperationalError):
+        run()  # one try without --wait
+
+    assert run("--wait", "20") == 0
+    assert _recorded(session) == ["0001_rows.sql"]
+
+
+# ---------------------------------------------------------------------------------------------
+# The image's start command
+# ---------------------------------------------------------------------------------------------
+
+
+def _image_command():
+    lines = (ROOT / "Dockerfile").read_text().splitlines()
+    return json.loads(next(ln for ln in lines if ln.startswith("CMD ")).removeprefix("CMD "))
+
+
+@pytest.mark.parametrize("migrated", [True, False])
+def test_the_image_migrates_and_then_serves_either_way(tmp_path, migrated):
+    for name, body in {
+        "python": f'echo "python $*" >> "$CALLS"; exit {0 if migrated else 1}',
+        "uvicorn": 'echo "uvicorn $*" >> "$CALLS"; echo "pid $$" >> "$CALLS"',
+    }.items():
+        stub = tmp_path / name
+        stub.write_text(f"#!/bin/sh\n{body}\n")
+        stub.chmod(0o755)
+    calls = tmp_path / "calls"
+
+    server = subprocess.Popen(
+        _image_command(), stderr=subprocess.PIPE, text=True,
+        env={"PATH": f"{tmp_path}:{os.environ['PATH']}", "CALLS": str(calls)},
+    )
+    _, err = server.communicate(timeout=30)
+
+    first, second, pid = calls.read_text().splitlines()
+    assert re.fullmatch(r"python scripts/migrate\.py --wait \d+", first)
+    assert second == "uvicorn api.main:app --host 0.0.0.0 --port 8600"
+    # The server replaces the shell, so `docker stop` reaches it and it can finish its requests.
+    assert pid == f"pid {server.pid}"
+    assert server.returncode == 0
+    assert ("!! the database was not migrated" in err) is not migrated
