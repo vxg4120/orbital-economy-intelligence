@@ -1,12 +1,13 @@
 """CelesTrak GP (OMM JSON) loader tests: landing + ON CONFLICT dedup + generated columns."""
 
 import json
+import re
 from pathlib import Path
 
 import pytest
 import responses
 
-from ingest import celestrak_gp
+from ingest import celestrak_gp, runlog
 from tests.fixtures.dbutil import cleanup_since, run_id_baseline
 
 FIXTURE = Path(__file__).parent / "fixtures" / "gp_sample.json"
@@ -149,3 +150,103 @@ def test_land_gp_rows_skips_stub_rows_missing_required_keys(db_conn):
         assert cur.fetchone()[0] == 1
         cur.execute("DELETE FROM gp_elements WHERE source = 'test_stub_skip'")
     db_conn.commit()
+
+
+# ---------------------------------------------------------------------------------------------
+# A 200 answer that is not a whole set of element sets
+# ---------------------------------------------------------------------------------------------
+
+
+def _element_sets(n: int) -> list[dict]:
+    return [dict(FIXTURE_ROWS[0], NORAD_CAT_ID=900000200 + i) for i in range(n)]
+
+
+STUBS = [{"OBJECT_NAME": "OEI-TEST"}] * 8
+NOT_ELEMENT_SETS = {
+    "an empty list": "[]",
+    "cut short after two rows": json.dumps(_element_sets(2)),
+    "cut short inside a row": json.dumps(_element_sets(8))[:-40],
+    "mostly stub rows": json.dumps(_element_sets(2) + STUBS),
+    "an object": '{"error": "temporarily unavailable"}',
+    "a list of strings": '["temporarily unavailable"]',
+    "an error page": "<!DOCTYPE html>\n<title>Service unavailable</title>",
+    "an empty body": "",
+}
+
+
+def _last_run(conn, group):
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT status, rows_ingested, notes FROM ingest_run WHERE endpoint = %s "
+            "ORDER BY ingest_run_id DESC LIMIT 1",
+            (celestrak_gp.ENDPOINT_TMPL.format(group=group),),
+        )
+        return cur.fetchone()
+
+
+def _landed(conn):
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT count(*) FROM gp_elements WHERE norad_id BETWEEN 900000200 AND 900000299"
+        )
+        return cur.fetchone()[0]
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("body", NOT_ELEMENT_SETS.values(), ids=NOT_ELEMENT_SETS.keys())
+@responses.activate
+def test_an_answer_that_is_not_a_whole_set_is_refused(clean_db, body):
+    # An empty list used to close the run ok with 0 rows, so no alert went out and the next pull
+    # was held back as fresh. Text that is not JSON left the run open with no status at all.
+    group = "testguard"
+    earlier = runlog.start_run(clean_db, "celestrak", f"gp_{group}")
+    runlog.finish_run(clean_db, earlier, rows=8, bytes_dl=1, status="ok")
+    with clean_db.cursor() as cur:
+        cur.execute("UPDATE ingest_run SET finished_at = now() - interval '12 hours' "
+                    "WHERE ingest_run_id = %s", (earlier,))
+    responses.add(responses.GET, _gp_url(group), body=body, status=200)
+
+    with pytest.raises(ValueError):
+        celestrak_gp.run(clean_db, group=group)
+
+    status, rows, notes = _last_run(clean_db, group)
+    assert (status, rows) == ("error", 0)
+    assert notes
+    assert _landed(clean_db) == 0
+
+
+@pytest.mark.db
+@responses.activate
+def test_an_answer_cut_inside_a_row_is_quoted_at_its_end_too(clean_db):
+    # Its start looks like any other night's, so the end is what shows the operator the cut.
+    body = json.dumps(_element_sets(8))[:-40]
+    responses.add(responses.GET, _gp_url("testcut"), body=body, status=200)
+
+    with pytest.raises(ValueError, match=re.escape(body[-20:])):
+        celestrak_gp.run(clean_db, group="testcut")
+
+
+@pytest.mark.db
+@responses.activate
+def test_a_small_group_is_not_compared_with_a_large_one(clean_db):
+    big = runlog.start_run(clean_db, "celestrak", "gp_testbig")
+    runlog.finish_run(clean_db, big, rows=16000, bytes_dl=1, status="ok")
+    responses.add(responses.GET, _gp_url("testsmall"), body=json.dumps(_element_sets(3)))
+
+    assert celestrak_gp.run(clean_db, group="testsmall") == 3
+
+
+@pytest.mark.db
+@responses.activate
+def test_a_landing_failure_closes_the_run(clean_db):
+    # mean_motion is NOT NULL, so this row fails in the database, after the shape check passed.
+    group = "testlandfail"
+    broken = dict(_element_sets(1)[0], MEAN_MOTION=None)
+    responses.add(responses.GET, _gp_url(group), body=json.dumps([broken]), status=200)
+
+    with pytest.raises(Exception, match="mean_motion"):
+        celestrak_gp.run(clean_db, group=group)
+
+    status, rows, notes = _last_run(clean_db, group)
+    assert (status, rows) == ("error", 0)
+    assert "mean_motion" in notes

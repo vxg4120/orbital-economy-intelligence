@@ -150,7 +150,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  still disagrees: {file}: {url}", file=sys.stderr)
     if stray:
         return 1
-    print(f"origin: {old} -> {new}. Rebuild the image so web/dist carries it "
+    print(f"origin: {old} -> {new}. Redraw the share card, which prints the address "
+          "(python scripts/make_og.py), then rebuild the image so web/dist carries both "
           "(docker compose up -d --build oei-api).")
     return 0
 

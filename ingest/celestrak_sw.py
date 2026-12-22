@@ -102,6 +102,27 @@ def parse_rows(text: str) -> list[dict]:
     return rows
 
 
+def _check_end(conn, rows: list[dict]) -> None:
+    """Raise when the file ends before the last good one did. It runs from 1957 to the last
+    predicted month, so a file cut short lacks the days the pages show, and 25,000 rows hide the
+    loss of a year within what check_snapshot allows."""
+    with conn.cursor() as cur:
+        cur.execute(
+            f"SELECT max(sw_date) FROM {TABLE} WHERE ingest_run_id = ("
+            "SELECT max(ingest_run_id) FROM ingest_run WHERE source = %s AND endpoint = %s "
+            "AND status = 'ok' AND rows_ingested > 0)",
+            (SOURCE, ENDPOINT),
+        )
+        last = cur.fetchone()[0]
+    end = max(row["sw_date"] for row in rows)
+    if last is not None and end < last and not runlog.accept_shrink:
+        raise ValueError(
+            f"the file ends on {end}, the last good one on {last}. That looks like a file cut "
+            "short, so nothing was landed. If CelesTrak really did shorten it, run ingest_all.py "
+            "with --source sw --accept-shrink"
+        )
+
+
 def _land_rows(conn, rows: list[dict], run_id: int) -> int:
     with conn.cursor() as cur:
         cur.executemany(
@@ -122,10 +143,13 @@ def run(conn) -> int:
         logger.info("space weather: skipped, fresh run within %s", MIN_INTERVAL)
         return 0
 
-    rows = parse_rows(resp.text)
     try:
+        rows = parse_rows(resp.text)
+        runlog.check_snapshot(conn, SOURCE, ENDPOINT, len(rows))
+        _check_end(conn, rows)
         n = _land_rows(conn, rows, resp.oei_run_id)
     except Exception as exc:
+        # a refused file closes its run too: left open, it would sit in the ledger with no status
         conn.rollback()
         runlog.finish_run(
             conn, resp.oei_run_id, rows=0, bytes_dl=resp.oei_bytes, status="error",

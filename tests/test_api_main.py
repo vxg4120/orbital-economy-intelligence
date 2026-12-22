@@ -6,6 +6,7 @@ passes. When the mount IS present, unknown /api/* paths must keep their real JSO
 being swallowed into the 200 HTML shell (which the JSON client can't parse).
 """
 
+import os
 import pathlib
 import warnings
 
@@ -18,8 +19,10 @@ with warnings.catch_warnings():
 from api.main import app
 
 _WEB_DIST = pathlib.Path(__file__).resolve().parent.parent / "web" / "dist"
+# CI's web job builds the SPA and sets REQUIRE_WEB_DIST, so there a missing build fails these
+# tests instead of skipping them.
 _needs_spa = pytest.mark.skipif(
-    not (_WEB_DIST / "index.html").exists(),
+    not (_WEB_DIST / "index.html").exists() and not os.environ.get("REQUIRE_WEB_DIST"),
     reason="SPA not built at web/dist; catch-all mount is absent",
 )
 
@@ -59,3 +62,42 @@ def test_health_is_a_cheap_liveness_probe(client):
     r = client.get("/api/health")
     assert r.status_code == 200
     assert r.json() == {"status": "ok", "service": "oei-api"}
+
+
+def test_head_is_answered_like_get_on_the_api(client):
+    """Uptime monitors and link checkers probe with HEAD. The API routes accept only GET, so it
+    fell through to the SPA's catch-all, which 404s every /api/ path, and /api/health, the
+    endpoint kept for such checks, read as a site that is down (audit 2026-12-22)."""
+    r = client.head("/api/health")
+    assert r.status_code == 200
+    assert r.headers["content-type"].startswith("application/json")
+    assert r.content == b""
+    # a path that is not there stays not there
+    assert client.head("/api/nope").status_code == 404
+    # and the scope the server holds is left alone: it is what makes it drop the body
+    assert client.get("/api/health").json() == {"status": "ok", "service": "oei-api"}
+
+
+def test_head_is_rewritten_for_the_api_only():
+    """The pages and the sitemap answer HEAD themselves, and nothing but HEAD is touched."""
+    import asyncio
+
+    from api.main import HeadAsGet
+
+    seen = []
+
+    async def inner(scope, _receive, _send):
+        seen.append(scope.get("method"))
+
+    def pass_through(**scope):
+        before = dict(scope)
+        asyncio.run(HeadAsGet(inner)(scope, None, None))
+        assert scope == before, "the caller's scope was changed"
+        return seen.pop()
+
+    assert pass_through(type="http", method="HEAD", path="/api/stats") == "GET"
+    assert pass_through(type="http", method="GET", path="/api/stats") == "GET"
+    assert pass_through(type="http", method="POST", path="/api/review/verdict") == "POST"
+    assert pass_through(type="http", method="HEAD", path="/") == "HEAD"
+    assert pass_through(type="http", method="HEAD", path="/sitemap.xml") == "HEAD"
+    assert pass_through(type="lifespan") is None

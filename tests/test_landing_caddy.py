@@ -1,6 +1,7 @@
 """Real Caddy routing checks; set CADDY_BIN to a local binary to enable."""
 
 import http.client
+import json
 import os
 import re
 import shutil
@@ -11,7 +12,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 import pytest
 
@@ -63,9 +64,7 @@ def landing(tmp_path):
         sockets.append(sock)
     ports = [sock.getsockname()[1] for sock in sockets]
     site = tmp_path / "landing"
-    (site / "img").mkdir(parents=True)
-    for name in ("index.html", "404.html", "img/portrait.jpg"):
-        shutil.copyfile(ROOT / "deploy/landing" / name, site / name)
+    shutil.copytree(ROOT / "deploy/landing", site)
     config = (ROOT / "deploy/caddy/Caddyfile").read_text()
     config = config.replace(
         "email {$ACME_EMAIL}",
@@ -144,6 +143,16 @@ def test_missing_recovery_asset_does_not_report_success(landing):
         check_landing(base_url)
 
 
+@pytest.mark.parametrize("name", ["lab/index.html", "css/site.css", "og.png", "og-lab.png"])
+def test_a_file_missing_after_a_deploy_does_not_report_success(landing, name):
+    # The files whose loss the homepage itself does not show: the second page, the stylesheet of
+    # the consulting pages, and the pictures that a chat or a feed fetches for a shared link.
+    base_url, site, *_ = landing
+    (site / name).unlink()
+    with pytest.raises(RuntimeError):
+        check_landing(base_url)
+
+
 def _get(url):
     """(status, body, headers) for any status."""
     try:
@@ -152,6 +161,24 @@ def _get(url):
         response = error
     with response:
         return response.status, response.read(), response.headers
+
+
+def test_only_fonts_are_kept_without_asking(landing):
+    """Without a Cache-Control a browser keeps a file for about a tenth of its age, so after a
+    deploy a returning visitor got the new page with the old stylesheet. Only a font never changes
+    under its name, and only one that is there: the 404 page for a missing one must not be kept."""
+    base_url, *_ = landing
+    for path in ("/", "/checkup/", "/css/site.css", "/img/portrait.jpg", "/og.png?v=20261222"):
+        status, _, headers = _get(base_url + path)
+        assert status == 200, path
+        assert headers.get_all("Cache-Control") == ["no-cache"], path
+        assert headers["ETag"], path  # what turns the question into a 304
+    for path in ("/no-such-page", "/fonts/no-such-font.woff2"):
+        status, body, headers = _get(base_url + path)
+        assert status == 404 and b"Not on the chart" in body, path
+        assert headers.get_all("Cache-Control") == ["no-cache"], path
+    _, _, headers = _get(base_url + "/fonts/Fraunces-var.woff2")
+    assert headers.get_all("Cache-Control") == ["public, max-age=31536000, immutable"]
 
 
 def test_spa_hosts_answer_probes_and_robots_before_the_proxy(landing):
@@ -190,6 +217,27 @@ def test_orbital_sitemap_comes_from_the_app_and_exo_keeps_its_literal(landing):
     # the <loc>s name the host that was asked, so an exo move needs no edit here
     assert f"<loc>https://{exo.removeprefix('http://').split(':')[0]}/</loc>".encode() in body
     assert b"vibcreates.com" not in body
+
+
+def test_the_log_does_not_keep_the_place_a_visitor_asked_about(landing):
+    """/reachability has the visitor's place in its address, so its requests and their Referer
+    carry it, and the access log holds the visitor's IP address in the same line."""
+    _, site, orbital, _ = landing
+    request = Request(orbital + "/api/reachability?lat=51.48&lon=-0.01&min_elevation=10",
+                      headers={"Referer": orbital + "/reachability?lat=51.48&lon=-0.01&norad=25544"})
+    with pytest.raises(HTTPError):  # the stub answers every /api/ path with a 404
+        urlopen(request, timeout=15)
+    log = site.parent / "logs/orbital.log"
+    for _ in range(100):
+        if "/api/reachability" in (text := log.read_text() if log.exists() else ""):
+            break
+        time.sleep(0.05)
+    else:
+        pytest.fail("the request never reached the access log")
+    assert "51.48" not in text and "-0.01" not in text
+    logged = json.loads(text.splitlines()[-1])["request"]
+    assert logged["uri"] == "/api/reachability?min_elevation=10"
+    assert logged["headers"]["Referer"] == [orbital + "/reachability?norad=25544"]
 
 
 def test_only_a_real_bundle_is_cached_for_a_year(landing):

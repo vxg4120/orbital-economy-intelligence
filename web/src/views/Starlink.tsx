@@ -379,18 +379,19 @@ export function StarlinkBody({ s }: { s: StarlinkResponse }) {
         ingest.
       </p>
 
+      {/* Every figure in full. Shortened to one decimal, the count in orbit and the count in
+          operation both read 11.1K, under a sentence that has just given one of them exactly. */}
       <div className="grid grid--stats grid--stats-3">
         <StatTile
           lead
           hero
           label="In orbit"
-          n={s.in_orbit}
+          value={fmtInt(s.in_orbit)}
           sub="Launched and not reentered by the reference date."
         />
         <StatTile
           label="Operational"
-          n={s.operational}
-          value={s.operational === null ? "n/a" : undefined}
+          value={s.operational === null ? "n/a" : fmtInt(s.operational)}
           sub={
             s.operational === null
               ? "Status data is unavailable for this count."
@@ -404,13 +405,17 @@ export function StarlinkBody({ s }: { s: StarlinkResponse }) {
         />
         <StatTile
           label="Launched"
-          n={s.launched_total}
+          value={fmtInt(s.launched_total)}
           sub={s.first_launch ? <>since <span className="num">{s.first_launch}</span></> : "in total"}
         />
-        <StatTile label="Reentered" n={s.reentered_total} sub="with a reentry date on record" />
+        <StatTile
+          label="Reentered"
+          value={fmtInt(s.reentered_total)}
+          sub="with a reentry date on record"
+        />
         <StatTile
           label={`Launched in ${s.year}`}
-          n={s.launched_ytd}
+          value={fmtInt(s.launched_ytd)}
           sub={
             <>
               through <span className="num">{s.as_of}</span>
@@ -419,7 +424,7 @@ export function StarlinkBody({ s }: { s: StarlinkResponse }) {
         />
         <StatTile
           label="Reentered, last 30 days"
-          n={s.reentered_30d}
+          value={fmtInt(s.reentered_30d)}
           sub={
             <>
               <span className="num">{fmtInt(s.reentered_ytd)}</span> in {s.year} so far

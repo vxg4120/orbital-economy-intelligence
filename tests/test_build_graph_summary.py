@@ -61,6 +61,17 @@ def test_a_summary_without_the_key_prints_no_coverage_line(capsys):
     assert "gcat coverage" not in capsys.readouterr().out
 
 
+def test_the_summary_counts_gcat_owners_credited_to_a_country(capsys):
+    """A GCAT owner the graph does not know falls through to SATCAT's country code. Coverage
+    still reads 100% and "unmatched owner values" 0, so until this line nothing in the log said
+    that 2,057 objects had been credited that way."""
+    build_graph._print_summary(_summary(gcat_owner_fell_to_country={
+        "satellites": 3, "values": ["ZZXXXX/ZZYYYY?", "ZZWYZ?"]}))
+    out = capsys.readouterr().out.splitlines()
+    at = out.index("GCAT owners credited to a country: 3 satellites")
+    assert out[at + 1:at + 3] == ["  'ZZXXXX/ZZYYYY?'", "  'ZZWYZ?'"]
+
+
 def _seed_satellite(cur, norad, gcat_keys=(), expired_keys=()):
     cur.execute(
         "INSERT INTO satellite (norad_id, canonical_name) VALUES (%s, 'ZZ GCAT COVERAGE') "

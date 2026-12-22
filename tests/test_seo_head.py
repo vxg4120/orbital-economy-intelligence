@@ -5,6 +5,7 @@ need no build. The TestClient tests need the built SPA at web/dist and are skipp
 """
 
 import json
+import os
 import pathlib
 import re
 import warnings
@@ -18,8 +19,10 @@ with warnings.catch_warnings():
     from fastapi.testclient import TestClient
 
 _WEB_DIST = pathlib.Path(__file__).resolve().parent.parent / "web" / "dist"
+# CI's web job builds the SPA and sets REQUIRE_WEB_DIST, so there a missing build fails these
+# tests instead of skipping them.
 _needs_spa = pytest.mark.skipif(
-    not (_WEB_DIST / "index.html").exists(),
+    not (_WEB_DIST / "index.html").exists() and not os.environ.get("REQUIRE_WEB_DIST"),
     reason="SPA not built at web/dist; catch-all mount is absent",
 )
 
@@ -142,7 +145,8 @@ def test_param_values_are_percent_encoded_and_attributes_escaped():
 def test_every_app_route_is_in_the_table():
     """The patterns the SPA router declares (App.tsx) all resolve to a titled entry."""
     for path in ("/", "/resolver", "/resolver/1", "/conflicts", "/operators", "/operators/7",
-                 "/review", "/review/42", "/buses", "/buses/x", "/reachability", "/filings"):
+                 "/review", "/review/42", "/buses", "/buses/x", "/reachability", "/filings",
+                 "/starlink", "/reentries"):
         assert seo.match(ROUTES, path) is not None, path
 
 

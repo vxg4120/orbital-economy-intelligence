@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   getReviewCase,
   getReviewCases,
@@ -18,16 +18,21 @@ import type {
 } from "../api/types";
 import { isCosparEvidence } from "../api/types";
 import { useApi } from "../hooks/useApi";
+import { useListParams } from "../hooks/useListParams";
 import { SITE_NAME, useDocumentTitle } from "../seo";
 import {
   NEEDS_CORRECTION,
+  QUEUE,
   VERDICT_META,
   buildCanonicalMap,
+  claimsDisagree,
   stratumLabel,
   verdictMeta,
 } from "../lib/reviewStrata";
 import { fmtDate, fmtDateTime } from "../lib/format";
+import { dropDraft, keepDraft, openCase } from "../lib/caseDrafts";
 import { guideFor } from "../lib/reviewGuides";
+import { caseKey } from "../lib/reviewKeys";
 import { Panel } from "../components/Panel";
 import { SourceBadge } from "../components/SourceBadge";
 import { StatusBadge } from "../components/StatusBadge";
@@ -37,15 +42,6 @@ import { EmptyState, ErrorState, Loading } from "../components/States";
 import { coarsePointer } from "../lib/pointer";
 
 const TOKEN_KEY = "oei_review_token";
-
-/** The queue's filter query, carried from the queue to a case and back. */
-function queueQuery(type: string | undefined, only: string | undefined): string {
-  const q = new URLSearchParams();
-  if (type) q.set("type", type);
-  if (only && only !== "unlabeled") q.set("only", only);
-  const str = q.toString();
-  return str ? `?${str}` : "";
-}
 
 /** Storage can throw (Safari with all cookies blocked, a sandboxed frame); the token is a
     convenience, so a blocked store reads as "no token" rather than a terminal fault. */
@@ -124,10 +120,10 @@ const ATTR_ORDER = ["name", "owner", "status", "object_type", "decay_date", "lau
 
 export function ReviewCase() {
   const { caseId } = useParams<{ caseId: string }>();
-  const [params] = useSearchParams();
   const navigate = useNavigate();
-  const type = params.get("type") ?? undefined;
-  const only = params.get("only") ?? undefined;
+  // the queue this case was opened from: its filter and page stay in the address from case to case
+  const from = useListParams(QUEUE);
+  const type = from.filters.type || undefined;
   const id = caseId ? Number(caseId) : NaN;
   const idOk = Number.isFinite(id);
 
@@ -141,9 +137,8 @@ export function ReviewCase() {
   const queue = useApi(() => getReviewCases(type, "unlabeled", 500, 0), [type]);
   const queueIds = useMemo(() => (queue.data?.rows ?? []).map((r) => r.case_id), [queue.data]);
 
-  const goTo = (nextId: number) =>
-    navigate(`/review/${nextId}${type ? `?type=${type}` : ""}`);
-  const queueHref = `/review${queueQuery(type, only)}`;
+  const goTo = (nextId: number) => navigate(from.href(`/review/${nextId}`));
+  const queueHref = from.href("/review");
   const goQueue = () => navigate(queueHref);
 
   const idx = queueIds.indexOf(id);
@@ -203,7 +198,16 @@ export function ReviewCase() {
         // a skeleton about the height of a case, so the verdict bar's slot does not collapse
         <Loading label="Loading case" rows={14} />
       ) : d ? (
-        <CaseBody detail={d} type={type} onPrev={goPrev} onNext={goNext} onDone={goQueue} />
+        // keyed by the case: what is typed belongs to one case and never carries over to the next
+        <CaseBody
+          key={d.case_id}
+          detail={d}
+          type={type}
+          onPrev={goPrev}
+          onNext={goNext}
+          onOpen={goTo}
+          onDone={goQueue}
+        />
       ) : (
         <EmptyState title="Not found" message={`No case ${id}.`} />
       )}
@@ -216,15 +220,16 @@ function CaseBody({
   type,
   onPrev,
   onNext,
+  onOpen,
   onDone,
 }: {
   detail: ReviewCaseDetail;
   type: string | undefined;
   onPrev: () => void;
   onNext: () => void;
+  onOpen: (caseId: number) => void;
   onDone: () => void;
 }) {
-  const navigate = useNavigate();
   const ev = detail.evidence;
   const cluster = isCosparEvidence(ev);
   const guide = guideFor(detail.case_type);
@@ -242,13 +247,17 @@ function CaseBody({
   );
   const trackData = track.data && track.data.points.length > 0 ? track.data : null;
 
-  // Pre-seed the verdict from the human's own past label if present, else from the AI suggestion.
-  // The suggested-tag on the button (below) keeps it clear this is a recommendation, not a decision.
-  const [verdict, setVerdict] = useState<Verdict | null>(
-    detail.verdict ?? dossier?.recommended_verdict ?? null,
+  // Seeded from the human's own past label if present, else from the AI suggestion, or from what
+  // was left here before moving to another case. The suggested-tag on the button (below) keeps it
+  // clear that a suggestion is a recommendation, not a decision.
+  const [opened] = useState(() => openCase(detail));
+  const [verdict, setVerdict] = useState(opened.verdict);
+  const [corrected, setCorrected] = useState(opened.corrected);
+  const [notes, setNotes] = useState(opened.notes);
+  useEffect(
+    () => keepDraft(detail, { verdict, corrected, notes }),
+    [detail, verdict, corrected, notes],
   );
-  const [corrected, setCorrected] = useState(detail.corrected_answer ?? "");
-  const [notes, setNotes] = useState(detail.verdict_notes ?? "");
   const [token, setToken] = useState(() => readStoredToken());
   const [needToken, setNeedToken] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -288,6 +297,7 @@ function CaseBody({
         tok,
       );
       if (!MOCK && tok) storeToken(tok);
+      dropDraft(detail.case_id);
     } catch (e) {
       const msg = e instanceof ApiError ? e.message : "Submit failed";
       setErr(msg);
@@ -303,11 +313,8 @@ function CaseBody({
     // (a retry would then send overwrite=false and get a 409).
     try {
       const { next_case_id } = await getReviewNext(type, detail.case_id);
-      if (next_case_id !== null) {
-        navigate(`/review/${next_case_id}${type ? `?type=${type}` : ""}`);
-      } else {
-        onDone();
-      }
+      if (next_case_id !== null) onOpen(next_case_id);
+      else onDone();
     } catch {
       onDone();
     } finally {
@@ -330,31 +337,27 @@ function CaseBody({
       !!el &&
       !onVerdict &&
       (el.tagName === "BUTTON" || el.tagName === "A" || el.tagName === "SELECT");
-    if (e.key === "Enter") {
+    const key = caseKey(e);
+    if (key === null) return;
+    if (key === "submit") {
       if (onControl || e.isComposing) return;
       e.preventDefault();
       void doSubmit();
-      return;
-    }
-    if (e.key === "Escape") {
+    } else if (key === "leave") {
       if (inInput) el!.blur();
-      return;
-    }
-    if (inInput) return; // don't fire single-key shortcuts while typing
-    const k = e.key.toLowerCase();
-    if (k === "c") setVerdict("correct");
-    else if (k === "i") setVerdict("incorrect");
-    else if (k === "p") setVerdict("partial");
-    else if (k === "u") setVerdict("unresolvable");
-    else if (k === "n") {
+    } else if (inInput) {
+      return; // don't fire single-key shortcuts while typing
+    } else if (key === "note") {
       e.preventDefault();
       notesRef.current?.focus();
-    } else if (k === "k" || e.key === "ArrowLeft" || e.key === "ArrowUp") {
+    } else if (key === "previous") {
       e.preventDefault();
       onPrev();
-    } else if (k === "j" || e.key === "ArrowRight" || e.key === "ArrowDown") {
+    } else if (key === "next") {
       e.preventDefault();
       onNext();
+    } else {
+      setVerdict(key);
     }
   };
   useEffect(() => {
@@ -379,6 +382,17 @@ function CaseBody({
   return (
     <>
       <div className="rc-grid">
+        {/* first, because the verdict buttons are on the screen from the start and judge this answer */}
+        <div className="grid grid--2 rc-qa">
+          <Panel title="The question" flush>
+            <p className="rc-question">{detail.question}</p>
+          </Panel>
+          <Panel title="System answer" meta="what the graph resolved when drawn" flush>
+            <p className="rc-answer">{detail.system_answer}</p>
+            {!cluster ? <ResolvedLine ev={ev} /> : null}
+          </Panel>
+        </div>
+
         <SnapshotNote detail={detail} />
         {sats.map((s, i) => (
           <div className="rc-sat" key={s.satellite_id ?? i}>
@@ -403,7 +417,7 @@ function CaseBody({
             <div className="lifetrack" aria-hidden="true">
               <div className="skeleton" style={{ height: LIFETRACK_COMPACT_H }} />
               <LifeTrackFoot
-                right={(!cluster && ev.norad_id !== null ? `NORAD ${ev.norad_id} · ` : "") + "… d · … pts"}
+                right={(!cluster && ev.norad_id !== null ? `NORAD ${ev.norad_id} · ` : "") + "… days · … points"}
               />
             </div>
           </Panel>
@@ -412,16 +426,6 @@ function CaseBody({
             <LifeTrack data={trackData} variant="compact" />
           </Panel>
         ) : null}
-
-        <div className="grid grid--2 rc-qa">
-          <Panel title="The question" flush>
-            <p className="rc-question">{detail.question}</p>
-          </Panel>
-          <Panel title="System answer" meta="what the graph resolved when drawn" flush>
-            <p className="rc-answer">{detail.system_answer}</p>
-            {!cluster ? <ResolvedLine ev={ev} /> : null}
-          </Panel>
-        </div>
 
         {guide ? (
           <div className={`rc-guide${guideOpen ? " is-open" : ""}`}>
@@ -570,9 +574,7 @@ function ClaimsGrid({ ev }: { ev: GoldSatelliteEvidence }) {
           <tbody>
             {attrs.map((attr) => {
               const row = cell.get(attr)!;
-              const values = sources.map((s) => row.get(s) ?? "");
-              const distinct = new Set(values.filter((v) => v !== ""));
-              const conflict = distinct.size > 1;
+              const conflict = claimsDisagree(ev, attr, row, canon);
               return (
                 <tr key={attr} className={conflict ? "is-conflict" : ""}>
                   <th className="claims__attr">
@@ -822,7 +824,7 @@ function VerdictBar(props: {
               className="vinput vinput--token"
               value={props.token}
               onChange={(e) => props.onToken(e.target.value)}
-              placeholder="X-Review-Token"
+              placeholder="Review token"
               aria-label="Review token"
               type="password"
               autoComplete="off"

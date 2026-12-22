@@ -81,6 +81,25 @@ describe("LatestLaunches lead", () => {
     const out = html(<LatestLaunches s={s} />);
     expect(out).toContain("company attribution in the catalog is incomplete for every month scanned.");
   });
+  // Audit 2026-12-22: the live lead read "The ten newest launches carried 89 payloads ... 1 of
+  // them are still cataloged", about one launch with six payloads.
+  it("counts launches, not payloads, and has a singular", () => {
+    const lead = (pending: number) =>
+      html(
+        <LatestLaunches
+          s={{
+            ...base,
+            recent_launches: base.recent_launches.map((r, i) => ({ ...r, owner_attributed: i >= pending })),
+          }}
+        />,
+      );
+    const rest = "still cataloged mainly under a country or placeholder owner rather than a company.";
+    expect(lead(1)).toContain(` 1 of those launches is ${rest}`);
+    expect(lead(3)).toContain(` 3 of those launches are ${rest}`);
+    expect(lead(0)).not.toContain("still cataloged");
+    expect(lead(10)).toContain(" All of those launches are still cataloged under");
+    for (const n of [1, 3, 10]) expect(lead(n)).not.toContain("of them are");
+  });
 });
 
 /** Audit 2026-11-13: the hint said the lead is the launch's "first named payload", while three
@@ -104,6 +123,13 @@ describe("country or placeholder owners", () => {
     expect(out).toContain("Owner cataloged only as a country or placeholder, or none yet");
     expect(out).toContain("sometimes a placeholder such as To Be Determined.");
     expect(out).not.toContain("owners that are a country code");
+  });
+  // Audit 2026-12-22: "whose owner is known only by a SATCAT owner code" was false for JWST and
+  // the other payloads in the row whose owner GCAT names in a form the graph had not matched.
+  it("says what the graph matched, not that the owner is unknown elsewhere", () => {
+    const out = html(<FleetShare s={base} />);
+    expect(out).toContain("payloads that could be matched only to a SATCAT owner code,");
+    expect(out).not.toContain("known only by a SATCAT owner code");
   });
   it("says pending constellation payloads carry a country or placeholder code", () => {
     const out = html(<ConstellationRace s={base} />);

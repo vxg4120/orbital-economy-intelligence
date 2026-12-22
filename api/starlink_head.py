@@ -27,6 +27,7 @@ import psycopg
 from api import cache
 from api.routers import starlink
 from api.seo import EntityHead
+from api.share_card import starlink_card
 
 log = logging.getLogger(__name__)
 
@@ -174,7 +175,7 @@ def starlink_head(p: dict, origin: str, site_name: str) -> EntityHead | None:
         ],
     }
     ld = {"@context": "https://schema.org", "@graph": [dataset, faq_page]}
-    return EntityHead(title, description, PATH, ld, body=starlink_body(p))
+    return EntityHead(title, description, PATH, ld, body=starlink_body(p), card=starlink_card(p))
 
 
 def page_head(origin: str, site_name: str,

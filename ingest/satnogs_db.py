@@ -105,6 +105,7 @@ def run(conn) -> int:
                 next_url = payload.get("next")
                 fetched += 1
         rows = parse_rows(pages)
+        runlog.check_snapshot(conn, SOURCE, ENDPOINT, len(rows))
         landed = _land_rows(conn, rows, resp.oei_run_id)
     except Exception as exc:
         conn.rollback()

@@ -37,7 +37,8 @@ def _urls(xml):
 
 
 def test_the_sections_are_the_ones_caddy_served_with_the_same_hints():
-    """The literal Caddy answered with until the app served its own, origin aside."""
+    """The literal Caddy answered with until the app served its own, origin aside, and the pages
+    that came after it."""
     xml = sitemap.render(ROUTES, sitemap.static_entries(ROUTES))
     assert _urls(xml) == [
         (f"{ORIGIN}/", "daily", "1.0"),
@@ -49,6 +50,7 @@ def test_the_sections_are_the_ones_caddy_served_with_the_same_hints():
         (f"{ORIGIN}/buses", "daily", None),
         (f"{ORIGIN}/reachability", "daily", None),
         (f"{ORIGIN}/filings", "daily", None),
+        (f"{ORIGIN}/reentries", "daily", None),
     ]
 
 
@@ -150,10 +152,10 @@ def test_numbered_parts_404_unless_the_sitemap_is_chunked(client_with, monkeypat
     assert client_with().get("/sitemap-1.xml").status_code == 404
     assert client_with().get("/sitemap-x.xml").status_code == 404
     monkeypatch.setattr(sitemap, "CHUNK", 6)
-    client = client_with(sats=range(1, 4))  # 9 sections + 3 entities: two parts
+    client = client_with(sats=range(1, 3))  # 10 sections + 2 entities: two parts
     assert ET.fromstring(client.get("/sitemap.xml").text).tag.endswith("sitemapindex")
-    assert len(_urls(client_with(sats=range(1, 4)).get("/sitemap-2.xml").text)) == 6
-    assert client_with(sats=range(1, 4)).get("/sitemap-3.xml").status_code == 404
+    assert len(_urls(client_with(sats=range(1, 3)).get("/sitemap-2.xml").text)) == 6
+    assert client_with(sats=range(1, 3)).get("/sitemap-3.xml").status_code == 404
 
 
 def test_head_is_answered_like_get(client_with):
@@ -168,11 +170,11 @@ def test_head_is_answered_like_get(client_with):
 def test_with_the_cache_on_no_request_connection_is_opened(monkeypatch):
     """The warm list never reads the request connection, so none is opened: a warm sitemap
     costs no connect and an outage cannot hold it up."""
-    from api.routers import sitemap as router
+    from api import deps
 
     monkeypatch.setattr(cache, "_enabled", True)
-    monkeypatch.setattr(router, "get_db", lambda: pytest.fail("must not connect"))
-    assert list(router.optional_db()) == [None]
+    monkeypatch.setattr(deps, "get_conn", lambda: pytest.fail("must not connect"))
+    assert list(deps.optional_db(request=None)) == [None]
 
 
 def test_with_the_database_down_the_sections_are_still_served(client_with):
@@ -219,8 +221,9 @@ def _sat(cur, norad, object_type, status):
     return sat
 
 
-def _owner(cur, name, sats):
-    cur.execute("INSERT INTO operator (canonical_name) VALUES (%s) RETURNING operator_id", (name,))
+def _owner(cur, name, sats, opclass="commercial"):
+    cur.execute("INSERT INTO operator (canonical_name, operator_class) VALUES (%s, %s) "
+                "RETURNING operator_id", (name, opclass))
     op = cur.fetchone()[0]
     for sat in sats:
         cur.execute(
@@ -249,3 +252,20 @@ def test_active_payloads_and_payload_owners_are_listed_and_the_long_tail_is_not(
         assert f"/resolver/{sat}" not in paths
     assert {f"/operators/{fleet}", f"/operators/{history}"} <= paths
     assert f"/operators/{junk}" not in paths
+
+
+@pytest.mark.db
+def test_an_owner_code_is_not_offered_to_search_engines(conn):
+    """Audit 2026-12-22 (api.A8): the sitemap listed "To Be Determined" and "United States" with
+    the operators. An operator without a class is an owner code of SATCAT's, not an operator."""
+    with conn.cursor() as cur:
+        live = _sat(cur, 990000011, "PAYLOAD", "ACTIVE")
+        country = _sat(cur, 990000012, "PAYLOAD", "ACTIVE")
+        fleet = _owner(cur, "Test Sitemap Fleet Co", [live])
+        code = _owner(cur, "Test Sitemap Owner Code", [country], opclass=None)
+        cur.execute("REFRESH MATERIALIZED VIEW mv_latest_satellite_status")
+    conn.row_factory = dict_row
+    paths = {e.path for e in sitemap.entity_entries(conn)}
+    assert f"/operators/{fleet}" in paths and f"/operators/{code}" not in paths
+    # the satellite is real, whoever owns it
+    assert f"/resolver/{country}" in paths

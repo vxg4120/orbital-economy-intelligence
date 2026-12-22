@@ -8,6 +8,7 @@ import requests
 import responses
 
 from ingest import gcat_loader
+from scripts import ingest_all
 from tests.fixtures.dbutil import cleanup_since, run_id_baseline
 
 SATCAT_FIXTURE = Path(__file__).parent / "fixtures" / "gcat_satcat_sample.tsv"
@@ -321,3 +322,100 @@ def test_a_part_that_answers_200_with_only_a_header_fails_the_whole_run(
     assert (status, rows) == ("error", 0)
     assert "satcat100k: no data rows" in notes
     assert _landed_jcats(clean_db, "raw_gcat_satcat", run_id) == []
+
+
+# ---------------------------------------------------------------------------------------------
+# A file that was cut short
+# ---------------------------------------------------------------------------------------------
+
+
+def _part(first: int, rows: int) -> str:
+    """A catalog file with `rows` objects, numbered from `first`."""
+    lines = [f"S{first + i:05d}\t{first + i}\tOEI-TEST-CUT-{i}" for i in range(rows)]
+    return "\n".join(["#JCAT\tSatcat\tName", *lines]) + "\n"
+
+
+@pytest.fixture
+def gcat_answers(clean_db, monkeypatch, tmp_path, _unique_gcat_endpoints):
+    """answers(padded, extended) makes the next pull, a day after the last one, find that many
+    objects up to S99999 and from S100000 on, in both catalogs."""
+    monkeypatch.setattr(gcat_loader, "DATA_DIR", tmp_path)
+
+    def answers(padded, extended):
+        with clean_db.cursor() as cur:
+            cur.execute(
+                "UPDATE ingest_run SET finished_at = finished_at - interval '1 day' "
+                "WHERE endpoint IN ('gcat_satcat_test', 'gcat_psatcat_test')"
+            )
+        clean_db.commit()
+        for url in gcat_loader.SATCAT_URLS[:1] + gcat_loader.PSATCAT_URLS[:1]:
+            responses.upsert(responses.GET, url, body=_part(1, padded), status=200)
+        for url in gcat_loader.SATCAT_URLS[1:] + gcat_loader.PSATCAT_URLS[1:]:
+            responses.upsert(responses.GET, url, body=_part(100000, extended), status=200)
+
+    return answers
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("padded, extended, said", [
+    (30, 4, "34 rows, against 104"),
+    # The file of the newest satellites is one row in fifty: 101 rows of 104 is within the limit.
+    (100, 1, "1 rows from S100000 on, against 4"),
+], ids=["the first file", "the second file, hidden in the total"])
+@responses.activate
+def test_a_catalog_cut_short_is_refused(clean_db, gcat_answers, padded, extended, said):
+    # Landed, it became the newest good catalog, the claims pass closed every claim the missing
+    # rows used to make, and the next slot was skipped as fresh.
+    gcat_answers(100, 4)
+    assert gcat_loader.run(clean_db) == {"satcat": 104, "psatcat": 104}
+    gcat_answers(padded, extended)
+
+    with pytest.raises(ValueError, match=said):
+        gcat_loader.run(clean_db)
+
+    run_id, status, rows, _bytes, notes = _runs(clean_db, "gcat_satcat_test")[-1]
+    assert (status, rows) == ("error", 0)
+    assert said in notes and "--accept-shrink" in notes
+    assert _landed_jcats(clean_db, "raw_gcat_satcat", run_id) == []
+    assert not gcat_loader.runlog.fresh_within(
+        clean_db, "gcat", "gcat_satcat_test", gcat_loader.MIN_INTERVAL
+    )
+
+
+@pytest.mark.db
+@responses.activate
+def test_a_payload_catalog_cut_short_is_refused_too(clean_db, gcat_answers):
+    gcat_answers(100, 4)
+    gcat_loader.run(clean_db)
+    gcat_answers(100, 4)
+    responses.upsert(responses.GET, gcat_loader.PSATCAT_100K_URL, body=_part(100000, 1), status=200)
+
+    with pytest.raises(ValueError, match="1 rows from S100000 on, against 4"):
+        gcat_loader.run(clean_db)
+
+    assert _runs(clean_db, "gcat_satcat_test")[-1][1] == "ok"
+    assert _runs(clean_db, "gcat_psatcat_test")[-1][1] == "error"
+
+
+@pytest.mark.db
+@responses.activate
+def test_a_catalog_may_lose_a_few_objects(clean_db, gcat_answers):
+    gcat_answers(100, 40)
+    gcat_loader.run(clean_db)
+    gcat_answers(96, 39)
+    assert gcat_loader.run(clean_db) == {"satcat": 135, "psatcat": 135}
+
+
+@pytest.mark.db
+@responses.activate
+def test_a_catalog_that_really_shrank_can_be_accepted_by_hand(clean_db, gcat_answers, monkeypatch):
+    monkeypatch.setattr(gcat_loader.runlog, "accept_shrink", False)  # main() sets it
+    gcat_answers(100, 4)
+    gcat_loader.run(clean_db)
+    gcat_answers(100, 1)
+
+    assert ingest_all.main(["--source", "gcat"], conn=clean_db) == 1
+    assert ingest_all.main(["--source", "gcat", "--accept-shrink"], conn=clean_db) == 0
+    # From then on the smaller catalog is the one to compare with, and no flag is needed.
+    gcat_answers(100, 1)
+    assert ingest_all.main(["--source", "gcat"], conn=clean_db) == 0

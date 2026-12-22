@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { matchPath } from "react-router-dom";
 import seoRoutes from "../public/seo-routes.json";
+import { operatorName } from "./lib/stories";
 
 /** What each route tells browsers, crawlers and share cards. The table itself lives in
  *  public/seo-routes.json so the API can read the same file from dist and write a correct head
@@ -20,7 +21,13 @@ export type RouteMeta = {
 };
 
 type SeoConfig = {
-  site: { name: string; origin: string; description: string };
+  site: {
+    name: string;
+    origin: string;
+    description: string;
+    /** The picture a link to a page without its own share card previews with. */
+    image: { path: string; alt: string };
+  };
   routes: RouteMeta[];
 };
 
@@ -28,6 +35,7 @@ const CONFIG = seoRoutes as SeoConfig;
 
 export const SITE_NAME = CONFIG.site.name;
 export const SITE_ORIGIN = CONFIG.site.origin;
+export const SITE_IMAGE = CONFIG.site.image;
 export const ROUTE_META = CONFIG.routes;
 
 const NOT_FOUND = ROUTE_META.find((m) => m.pattern === "*") ?? ROUTE_META[ROUTE_META.length - 1];
@@ -96,7 +104,7 @@ function samePath(a: string, b: string): boolean {
  *  names nothing), marked with data-entity set to the path it was written for. While the location
  *  is still that path the head is left as it is, so a crawler that runs script reads the same
  *  head as one that does not; on the first navigation elsewhere the entity's JSON-LD and marker
- *  go and the route table takes over. */
+ *  go and the route table takes over, and the site's share card replaces the entity's. */
 export function applyRouteMeta(pathname: string, search = ""): void {
   const marked = document.head.querySelector("[data-entity]");
   if (marked && samePath(marked.getAttribute("data-entity") ?? "", pathname)) return;
@@ -126,6 +134,12 @@ export function applyRouteMeta(pathname: string, search = ""): void {
     meta.description,
     namedMeta("twitter:description"),
   );
+  // the page left behind may have had a share card of its own
+  const image = `${SITE_ORIGIN}${SITE_IMAGE.path}`;
+  setMeta('meta[property="og:image"]', "content", image, propertyMeta("og:image"));
+  setMeta('meta[property="og:image:alt"]', "content", SITE_IMAGE.alt, propertyMeta("og:image:alt"));
+  setMeta('meta[name="twitter:image"]', "content", image, namedMeta("twitter:image"));
+  setMeta('meta[name="twitter:image:alt"]', "content", SITE_IMAGE.alt, namedMeta("twitter:image:alt"));
 
   // A dead link gets no canonical and a noindex; everything else the reverse.
   const link = document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]');
@@ -163,15 +177,19 @@ export function satelliteTitle(
   return `${name} · ${SITE_NAME}`;
 }
 
-/** An operator's tab title; api/entity_head.py operator_title writes the same string. */
-export function operatorTitle(name: string): string {
-  return `${name} · Satellite operator · ${SITE_NAME}`;
+/** An operator's tab title; api/entity_head.py operator_title writes the same string. Without a
+ *  class it is one of SATCAT's owner codes or a placeholder, and no satellite operator. */
+export function operatorTitle(catalogName: string, operatorClass: string | null): string {
+  const name = operatorName(catalogName);
+  return operatorClass === null
+    ? `${name} · ${SITE_NAME}`
+    : `${name} · Satellite operator · ${SITE_NAME}`;
 }
 
 /** A view that knows more than the route table (a resolved satellite's name, an operator, a bus
  *  cohort) narrows the tab title through here. RouteMeta writes the route title first on every
- *  navigation, so the override only has to win within its own render; nothing is restored on the
- *  way out, and the share-card tags keep the route's generic copy. */
+ *  navigation to another page, so the override only has to win within its own render; nothing is
+ *  restored on the way out, and the share-card tags keep the route's generic copy. */
 export function useDocumentTitle(override: string | undefined) {
   useEffect(() => {
     if (override) document.title = override;

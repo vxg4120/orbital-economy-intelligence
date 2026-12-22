@@ -6,9 +6,13 @@ rules are asserted on the stored rows themselves, which makes these tests double
 gates on the live attribution.
 """
 
+from collections import defaultdict
+
 import pytest
 
+from common.db import get_conn
 from identity import bus
+from scripts import build_bus
 
 
 @pytest.mark.db
@@ -132,6 +136,75 @@ def test_snapshot_capture_is_idempotent_within_month(db_conn):
             pytest.skip("benchmark views not applied in this database")
         second = bus.snapshot_benchmarks(db_conn)
         assert second["manufacturer"] == 0 and second["bus"] == 0
+    finally:
+        db_conn.rollback()
+
+
+@pytest.mark.db
+def test_a_new_version_leaves_frozen_months_alone(db_conn):
+    """METHODOLOGY_VERSION can change in the middle of a month. The months already frozen, this
+    one included, keep the figures and the version they were frozen with."""
+    rows = "SELECT * FROM bus_benchmark_snapshots WHERE slug = 'zz-test' ORDER BY 1, 2"
+    try:
+        with db_conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO bus_benchmark_snapshots "
+                "SELECT date_trunc('month', current_date - ago)::date, kind, 'zz-test', 'ZZ Test',"
+                "       '{\"median_days_to_operational\": 636}', '0.9', now() - interval '3 days' "
+                "FROM unnest(ARRAY[0, 40]) AS ago, unnest(ARRAY['manufacturer', 'bus']) AS kind"
+            )
+            before = cur.execute(rows).fetchall()
+            assert len(before) == 4
+            assert bus.snapshot_benchmarks(db_conn) == {"manufacturer": 0, "bus": 0}
+            assert cur.execute(rows).fetchall() == before
+    finally:
+        db_conn.rollback()
+
+
+def test_the_build_applies_its_definitions_before_it_freezes_a_month(monkeypatch):
+    """The snapshot is labelled with this version, so the views must hold this version's
+    definitions before the behavior matview is refreshed from them, and on a connection of their
+    own that is closed by then: inside the build's transaction the views would stay locked."""
+    calls = []
+
+    class Connection:
+        def __init__(self, name):
+            self.name = name
+
+        def commit(self):
+            calls.append(f"commit {self.name}")
+
+        def close(self):
+            calls.append(f"close {self.name}")
+
+    def record(step, result=None):
+        return lambda conn: calls.append(f"{step} on {conn.name}") or result
+
+    monkeypatch.setattr(build_bus, "get_autocommit_conn", lambda: Connection("autocommit"))
+    monkeypatch.setattr(build_bus, "get_conn", lambda: Connection("build"))
+    monkeypatch.setattr(build_bus, "apply_definitions", record("definitions"))
+    monkeypatch.setattr(bus, "build", record("attribution", defaultdict(int)))
+    monkeypatch.setattr(bus, "refresh_behavior_matview", record("refresh", True))
+    monkeypatch.setattr(bus, "snapshot_benchmarks", record("snapshot", {}))
+    build_bus.main()
+
+    assert calls == [
+        "definitions on autocommit", "close autocommit",
+        "attribution on build", "refresh on build", "snapshot on build",
+        "commit build", "close build",
+    ]
+
+
+@pytest.mark.db
+def test_the_bus_pages_answer_while_their_figures_are_refreshed(db_conn):
+    """The refresh and the commit after it take longer than a page waits for an answer, so nobody
+    who reads the bus views may have to wait for them."""
+    try:
+        if not bus.refresh_behavior_matview(db_conn):
+            pytest.skip("benchmark views not applied in this database")
+        with get_conn() as reader:
+            reader.execute("SET lock_timeout = '2s'")
+            reader.execute("SELECT 1 FROM v_bus_sat LIMIT 1")
     finally:
         db_conn.rollback()
 

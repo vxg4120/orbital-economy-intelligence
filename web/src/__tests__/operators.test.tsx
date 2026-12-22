@@ -35,6 +35,11 @@ describe("leagueMeta", () => {
     );
     expect(leagueMeta("name", null)).toBe("sorted by name");
   });
+  it("counts what a search found, not the league", () => {
+    const found = league({ total: 3, with_fleet: 2, with_on_orbit: 1 });
+    expect(leagueMeta("fleet", found, "hughes")).toBe("sorted by fleet · 3 operators match the search.");
+    expect(leagueMeta("fleet", { ...found, total: 1 }, "hughes")).toBe("sorted by fleet · 1 operator matches the search.");
+  });
 });
 
 const detail = (over: Partial<OperatorDetail>): OperatorDetail => ({
@@ -78,6 +83,144 @@ describe("Acquisition history panel", () => {
     const html = renderDetail(detail({}));
     expect(html).toContain("No curated merger or acquisition on record");
     expect(html).not.toContain("links above");
+  });
+});
+
+/** Audit 2026-12-22: "Fleet by status" and "Fleet by regime" were bars without a number, and the
+    totals the API sends were printed nowhere on the page. */
+describe("the numbers of a fleet", () => {
+  const spacex = detail({
+    operator: {
+      operator_id: 1, canonical_name: "SpaceX", country: "United States", operator_class: "commercial",
+      fleet_total: 13675, fleet_on_orbit: 11219, fleet_active: 10851,
+    },
+    fleet_by_status: { ACTIVE: 10851, DECAYED: 2456, PARTIAL: 290, UNKNOWN: 76, INACTIVE: 2 },
+    fleet_by_regime: { NO_ELEMENTS: 590, HEO: 29, LEO: 10600 },
+  });
+  const text = renderDetail(spacex).replace(/<[^>]+>/g, " ");
+
+  it("are printed in full: all of it, what is in orbit and what is active", () => {
+    for (const n of ["13,675", "11,219", "10,851"]) expect(text).toContain(n);
+    expect(text).toContain("2,456 no longer in orbit");
+  });
+
+  it("are read out with each chart", () => {
+    const names = [...renderDetail(spacex).matchAll(/role="img" aria-label="([^"]+)"/g)].map((m) => m[1]);
+    expect(names).toEqual([
+      "Fleet by status: Active 10,851, Decayed 2,456, Partial 290, Unknown 76, Inactive 2.",
+      "Fleet by regime: LEO 10,600, HEO 29, No element set 590.",
+    ]);
+  });
+
+  it("say that nothing is in orbit instead of drawing no bars", () => {
+    const swarm = detail({
+      operator: { ...spacex.operator, canonical_name: "Swarm Technologies", fleet_total: 68, fleet_on_orbit: 0, fleet_active: 0 },
+      fleet_by_status: { DECAYED: 68 },
+    });
+    expect(renderDetail(swarm)).toContain("Nothing in orbit");
+  });
+});
+
+/** Nearly every operator had a "Parents" and a "Children" with a dash under it, and the page of one
+    with no satellite in its name said so in five panels. */
+describe("what an operator does not have", () => {
+  const panels = (html: string) => [...html.matchAll(/class="panel__title"[^>]*>([^<]+)</g)].map((m) => m[1]);
+  const eutelsat = { operator_id: 3, canonical_name: "Eutelsat", relationship: "merged_into", valid_from: null, valid_to: null };
+
+  it("is not announced: a relation is named only where there is one", () => {
+    const alone = renderDetail(detail({}));
+    expect(alone).not.toContain("Part of");
+    expect(alone).not.toContain("Subsidiaries");
+    const oneweb = renderDetail(detail({ parents: [eutelsat] }));
+    expect(oneweb).toContain('<span class="label">Part of</span>');
+    expect(oneweb).toContain('href="/operators/3"');
+    expect(oneweb).not.toContain("Subsidiaries");
+    expect(renderDetail(detail({ children: [eutelsat] }))).toContain('<span class="label">Subsidiaries</span>');
+  });
+
+  it("is said once for an operator with no satellite in its name", () => {
+    const none = renderDetail(detail({
+      operator: { ...detail({}).operator, fleet_total: 0, fleet_on_orbit: 0, fleet_active: 0 },
+      congestion: null,
+    } as Partial<OperatorDetail>));
+    expect(panels(none)).toEqual(["Acquisition history", "Fleet"]);
+    expect(none.split("No object is on record in its name.")).toHaveLength(2);
+  });
+});
+
+/** Audit 2026-12-22: OneWeb's own page named OneWeb as the company that took it over. */
+describe("the other side of an acquisition", () => {
+  const merger = { child: "OneWeb", parent: "Eutelsat", relationship: "merged_into", valid_from: "2023-09-28", valid_to: null };
+  const page = (canonical_name: string, over = merger) =>
+    renderDetail(detail({
+      operator: { ...detail({}).operator, canonical_name },
+      acquisitions: [over],
+    }));
+
+  const bought = { child: "Intelsat", parent: "SES", relationship: "acquired_by", valid_from: "2025-07-17", valid_to: null };
+
+  it("is the buyer on the page of the company that was bought", () => {
+    expect(page("OneWeb")).toContain(">Merged into Eutelsat<");
+    expect(page("Intelsat", bought)).toContain(">Bought by SES<");
+  });
+  it("is the company that was bought on the page of the buyer", () => {
+    expect(page("Eutelsat")).toContain(">OneWeb merged into it<");
+    expect(page("SES", bought)).toContain(">Bought Intelsat<");
+  });
+  it("is never called what the database calls it", () => {
+    expect(page("OneWeb") + page("SES", bought)).not.toMatch(/merged_into|acquired_by/);
+  });
+});
+
+/** GCAT gives JWST to "GSFC/ESA": the first is the owner, and the others' pages did not know it. */
+describe("the satellites an operator is a partner in", () => {
+  const jwst = {
+    satellite_id: 50463, norad_id: 50463, canonical_name: "James Webb Space Telescope", owner_id: 7,
+    owner_name: "NASA Goddard Space Flight Center", canonical_status: "ACTIVE",
+  };
+  it("are listed with their owner, and said to be in no count above", () => {
+    const html = renderDetail(detail({ partner_in: { total: 14, rows: [jwst] } }));
+    expect(html).toContain("a partner in 14");
+    expect(html).toContain('href="/resolver/50463"');
+    expect(html).toContain("NORAD 50463 · owned by NASA Goddard Space Flight Center");
+    expect(html).toContain("not in the numbers above");
+    expect(html).toContain("And 13 more.");
+  });
+  it("take no room where there are none, or where the API is older", () => {
+    expect(renderDetail(detail({ partner_in: { total: 0, rows: [] } }))).not.toContain("Joint satellites");
+    expect(renderDetail(detail({}))).not.toContain("Joint satellites");
+  });
+});
+
+/** The Overview calls the owner of Guowang by its English name, and the league called it by its
+    transliterated one, so nobody could connect the two. */
+describe("an operator with a transliterated name", () => {
+  const catalogName = "Zhongguo Weixing Wangluo Jituan YG";
+  it("leads with its English name, and gives the catalog's own", () => {
+    const html = renderDetail(detail({ operator: { ...detail({}).operator, canonical_name: catalogName } }));
+    expect(html).toMatch(/<h2[^>]*>China Satellite Network Group<\/h2>/);
+    expect(html).toContain(`cataloged as ${catalogName}`);
+    expect(renderDetail(detail({}))).not.toContain("cataloged as");
+  });
+  it("has that name on the page of its neighbours and its relatives", () => {
+    const ref = { operator_id: 2976, canonical_name: catalogName };
+    const html = renderDetail(detail({
+      parents: [ref],
+      congestion: { ...spacexCongestion, top_neighbours: [{ ...ref, per_satellite: 27.1 }] },
+    }));
+    expect(html).toContain("↑ China Satellite Network Group");
+    expect(html).toContain('<a href="/operators/2976">China Satellite Network Group</a>');
+    expect(html).not.toContain(catalogName);
+  });
+});
+
+/** Audit 2026-12-22: "To Be Determined" and "United States" were presented as companies. */
+describe("an owner code", () => {
+  it("is named as one, and an organization is not", () => {
+    const code = detail({ operator: { ...detail({}).operator, canonical_name: "To Be Determined", country: null, operator_class: null } });
+    expect(renderDetail(code)).toContain("not an organization");
+    expect(renderDetail(code)).toContain("cataloged objects under this code");
+    expect(renderDetail(detail({}))).not.toContain("not an organization");
   });
 });
 
@@ -357,7 +500,7 @@ describe("Congestion exposure panel", () => {
     expect(html).toContain('href="/operators/9001"');
     expect(html).toContain("(<span class=\"num\">67</span> per object)");
     expect(html).toContain("density, not collision risk");
-    // The new section adds no en or em dash (the hierarchy above uses one as a placeholder).
+    // The new section adds no en or em dash.
     const section = html.slice(
       html.indexOf("Congestion exposure"),
       html.indexOf("Acquisition history"),

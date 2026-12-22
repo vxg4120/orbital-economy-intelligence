@@ -20,9 +20,11 @@ import type {
   BusProvenanceResponse,
   BusRow,
   BusSort,
+  ChangesResponse,
   CongestionResponse,
   EnvironmentResponse,
   FilingDocumentsResponse,
+  FleetSatellite,
   PendingFilingsResponse,
   LifeTrack,
   OperatorDetail,
@@ -63,6 +65,7 @@ import conflictsDecayFixture from "./fixtures/conflicts_decay.json";
 import conflictsStaleFixture from "./fixtures/conflicts_stale.json";
 import operatorsFixture from "./fixtures/operators.json";
 import operatorDetailFixture from "./fixtures/operator_detail.json";
+import operatorFleetFixture from "./fixtures/operator_fleet.json";
 import congestionFixture from "./fixtures/congestion.json";
 import environmentFixture from "./fixtures/environment.json";
 import filingsFixture from "./fixtures/filings.json";
@@ -80,10 +83,12 @@ import busHistoryFixture from "./fixtures/bus_history.json";
 import reachabilityFixture from "./fixtures/reachability.json";
 import reachabilityPassesFixture from "./fixtures/reachability_passes.json";
 import storiesFixture from "./fixtures/stories.json";
+import changesFixture from "./fixtures/changes.json";
 import starlinkFixture from "./fixtures/starlink.json";
 import upcomingReentriesFixture from "./fixtures/reentries_upcoming.json";
 
 import { naturalDir, type SortDir } from "../lib/busSort";
+import { operatorName } from "../lib/stories";
 
 export const MOCK = import.meta.env.VITE_API_MOCK === "1";
 
@@ -102,7 +107,7 @@ export class ApiError extends Error {
     multi-second aggregate, a dropped connection) would otherwise leave the view on its
     loading state with no way out; past this the caller's Async state shows the error with a
     Retry control. Generous, because the slowest honest answers (a cold /api/stats) take ~10 s. */
-const REQUEST_TIMEOUT_MS = 30_000;
+export const REQUEST_TIMEOUT_MS = 30_000;
 
 async function realGet<T>(path: string, params?: Record<string, string | number>): Promise<T> {
   const qs = params
@@ -182,30 +187,68 @@ const delay = <T>(value: T): Promise<T> =>
 const searchRows = (searchFixture as SearchResponse).results;
 const satelliteMap = satelliteFixture as unknown as Record<string, SatelliteDetail>;
 const operatorRows = (operatorsFixture as OperatorsResponse).rows;
+const operatorAliases: Record<string, string[]> = operatorsFixture.aliases;
 const operatorDetailMap = operatorDetailFixture as unknown as Record<string, OperatorDetail>;
+const operatorFleets: Record<string, FleetSatellite[]> = operatorFleetFixture;
 
 const COSPAR_RE = /^\d{4}-\d{3}[a-z]{1,3}$/i;
 
+const SEARCH_LIMIT = 20;
+const SEARCH_TYPES = ["PAYLOAD", "UNKNOWN", "ROCKET_BODY", "DEBRIS"];
+
+/** Names are compared as the API compares them: lower case, letters and digits only. */
+const nameKey = (name: string) => name.replace(/[^A-Za-z0-9]+/g, "").toLowerCase();
+
+/** A satellite's current names, the one it is shown by first. */
+function namesOf(row: SatelliteSummary): string[] {
+  const ids = satelliteMap[String(row.satellite_id)]?.identifiers ?? [];
+  const current = (type: string) =>
+    ids.filter((i) => i.id_type === type && i.valid_to === null).map((i) => i.id_value);
+  return [row.canonical_name, ...current("name_satcat"), ...current("name_gcat")];
+}
+
+/** An exact name first, then the start of one, then the rest; payloads before the other types. A
+    row says which name matched when it is not the one shown. */
+function mockNameSearch(q: string): SatelliteSummary[] {
+  const key = nameKey(q);
+  if (!key) return [];
+  const rank = (name: string) => {
+    const at = nameKey(name).indexOf(key);
+    return at < 0 ? 3 : at > 0 ? 2 : nameKey(name) === key ? 0 : 1;
+  };
+  return searchRows
+    .map((row) => {
+      const best = namesOf(row).reduce((a, b) => (rank(b) < rank(a) ? b : a));
+      return { rank: rank(best), row: { ...row, matched_name: best === row.canonical_name ? null : best } };
+    })
+    .filter((hit) => hit.rank < 3)
+    .sort(
+      (a, b) =>
+        a.rank - b.rank ||
+        SEARCH_TYPES.indexOf(a.row.object_type) - SEARCH_TYPES.indexOf(b.row.object_type) ||
+        a.row.canonical_name.localeCompare(b.row.canonical_name) ||
+        a.row.satellite_id - b.row.satellite_id,
+    )
+    .map((hit) => hit.row);
+}
+
 function mockSearch(q: string): SearchResponse {
   const query = q.trim();
-  if (!query) return { results: [] };
   let hits: SatelliteSummary[];
   if (/^\d+$/.test(query)) {
     hits = searchRows.filter((r) => r.norad_id !== null && String(r.norad_id) === query);
   } else if (COSPAR_RE.test(query)) {
     hits = searchRows.filter((r) => (r.cospar_id ?? "").toLowerCase() === query.toLowerCase());
   } else {
-    const lower = query.toLowerCase();
-    hits = searchRows
-      .filter((r) => r.canonical_name.toLowerCase().includes(lower))
-      .sort((a, b) => {
-        const ap = a.canonical_name.toLowerCase().startsWith(lower) ? 0 : 1;
-        const bp = b.canonical_name.toLowerCase().startsWith(lower) ? 0 : 1;
-        return ap - bp;
-      });
+    hits = mockNameSearch(query);
   }
-  return { results: hits.slice(0, 20) };
+  return {
+    results: hits.slice(0, SEARCH_LIMIT).map((r) => ({ matched_name: null, ...r })),
+    truncated: hits.length > SEARCH_LIMIT,
+  };
 }
+
+const inDays = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString();
 
 function synthDetail(id: number): SatelliteDetail {
   const row = searchRows.find((r) => r.satellite_id === id);
@@ -221,7 +264,12 @@ function synthDetail(id: number): SatelliteDetail {
     canonical_status: "UNKNOWN",
   };
   return {
-    satellite,
+    satellite: { ...satellite, decay_precision: satellite.decay_date ? "day" : null },
+    other_names: [],
+    // STARLINK-1007 is always ten days from coming down: a date in the fixtures would pass, and a
+    // prediction whose date has passed is not shown
+    reentry_prediction:
+      id === 44713 ? { predicted_date: inDays(10).slice(0, 10), msg_epoch: inDays(-6) } : null,
     identifiers: [],
     ownership: [],
     status_history: [],
@@ -232,34 +280,72 @@ function synthDetail(id: number): SatelliteDetail {
   };
 }
 
-function paginate<Row>(all: Row[], total: number, limit: number, offset: number): Paginated<Row> {
-  return { rows: all.slice(offset, offset + limit), total };
+// The fixtures keep the real corpus's totals but ship one page of rows, so a total taken from
+// the fixture would offer pages the mock cannot fill and land on "Nothing on this page", a state
+// that means the list shrank. The total counts the rows the mock can serve; the stat strip and
+// the tab badges still show the snapshot's counts.
+function paginate<Row>(all: Row[], limit: number, offset: number): Paginated<Row> {
+  return { rows: all.slice(offset, offset + limit), total: all.length };
 }
 
 function sortOperators(rows: OperatorRow[], sort: OperatorSort): OperatorRow[] {
   const copy = [...rows];
   if (sort === "active") copy.sort((a, b) => b.fleet_active - a.fleet_active);
-  else if (sort === "name") copy.sort((a, b) => a.canonical_name.localeCompare(b.canonical_name));
+  else if (sort === "name")
+    copy.sort((a, b) => operatorName(a.canonical_name).localeCompare(operatorName(b.canonical_name)));
   else copy.sort((a, b) => b.fleet_total - a.fleet_total);
   return copy;
 }
 
+function mockOperators(limit: number, offset: number, sort: OperatorSort, q: string): OperatorsResponse {
+  const plain = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const needle = plain(q.trim());
+  const has = (name: string) => plain(name).includes(needle);
+  const rows = sortOperators(operatorRows, sort).flatMap<OperatorRow>((r) => {
+    if (has(r.canonical_name) || has(operatorName(r.canonical_name))) return [{ ...r, matched_alias: null }];
+    const alias = operatorAliases[r.operator_id]?.find(has);
+    return alias ? [{ ...r, matched_alias: alias }] : [];
+  });
+  return {
+    ...paginate(rows, limit, offset),
+    with_fleet: rows.filter((r) => r.fleet_total > 0).length,
+    with_on_orbit: rows.filter((r) => r.fleet_on_orbit > 0).length,
+  };
+}
+
+function mockFleet(id: number, status: string, limit: number, offset: number): Paginated<FleetSatellite> {
+  const owner = operatorRows.find((r) => r.operator_id === id)?.canonical_name;
+  const fleet = operatorFleets[id] ?? searchRows.filter((s) => owner && s.operator_name === owner);
+  const rows = fleet
+    .filter((s) => !status || s.canonical_status === status)
+    .sort((a, b) => (b.launch_date ?? "").localeCompare(a.launch_date ?? "") || a.satellite_id - b.satellite_id);
+  return paginate(rows, limit, offset);
+}
+
 function synthOperatorDetail(id: number): OperatorDetail {
   const row = operatorRows.find((r) => r.operator_id === id);
+  const { fleet_total = 0, fleet_on_orbit = 0, fleet_active = 0 } = row ?? {};
+  // the league row's counts, split so that the page adds up as the API's does
+  const counts = (all: Record<string, number>) =>
+    Object.fromEntries(Object.entries(all).filter(([, n]) => n > 0));
   return {
     operator: {
       operator_id: id,
       canonical_name: row?.canonical_name ?? `OPERATOR ${id}`,
       country: row?.country ?? null,
       operator_class: row?.operator_class ?? null,
-      fleet_total: row?.fleet_total ?? 0,
-      fleet_on_orbit: row?.fleet_on_orbit ?? 0,
-      fleet_active: row?.fleet_active ?? 0,
+      fleet_total,
+      fleet_on_orbit,
+      fleet_active,
     },
     parents: [],
     children: [],
-    fleet_by_status: {},
-    fleet_by_regime: {},
+    fleet_by_status: counts({
+      ACTIVE: fleet_active,
+      UNKNOWN: fleet_on_orbit - fleet_active,
+      DECAYED: fleet_total - fleet_on_orbit,
+    }),
+    fleet_by_regime: counts({ NO_ELEMENTS: fleet_on_orbit }),
     acquisitions: [],
     top_satellites: [],
   };
@@ -517,7 +603,7 @@ export function getSatellite(id: number): Promise<SatelliteDetail> {
 export function getConflictsStatus(limit: number, offset: number): Promise<Paginated<StatusConflictRow>> {
   if (MOCK) {
     const f = conflictsStatusFixture as Paginated<StatusConflictRow>;
-    return delay(paginate(f.rows, f.total, limit, offset));
+    return delay(paginate(f.rows, limit, offset));
   }
   return realGet<Paginated<StatusConflictRow>>("/conflicts/status", { limit, offset });
 }
@@ -525,7 +611,7 @@ export function getConflictsStatus(limit: number, offset: number): Promise<Pagin
 export function getConflictsDecay(limit: number, offset: number): Promise<Paginated<DecayConflictRow>> {
   if (MOCK) {
     const f = conflictsDecayFixture as Paginated<DecayConflictRow>;
-    return delay(paginate(f.rows, f.total, limit, offset));
+    return delay(paginate(f.rows, limit, offset));
   }
   return realGet<Paginated<DecayConflictRow>>("/conflicts/decay", { limit, offset });
 }
@@ -533,22 +619,39 @@ export function getConflictsDecay(limit: number, offset: number): Promise<Pagina
 export function getConflictsStale(limit: number, offset: number): Promise<Paginated<StaleOwnerRow>> {
   if (MOCK) {
     const f = conflictsStaleFixture as Paginated<StaleOwnerRow>;
-    return delay(paginate(f.rows, f.total, limit, offset));
+    return delay(paginate(f.rows, limit, offset));
   }
   return realGet<Paginated<StaleOwnerRow>>("/conflicts/stale-owners", { limit, offset });
 }
 
-export function getOperators(limit: number, offset: number, sort: OperatorSort): Promise<OperatorsResponse> {
-  if (MOCK) {
-    const sorted = sortOperators(operatorRows, sort);
-    return delay(paginate(sorted, (operatorsFixture as OperatorsResponse).total, limit, offset));
-  }
-  return realGet<OperatorsResponse>("/operators", { limit, offset, sort });
+export function getOperators(
+  limit: number,
+  offset: number,
+  sort: OperatorSort,
+  q = "",
+): Promise<OperatorsResponse> {
+  if (MOCK) return delay(mockOperators(limit, offset, sort, q));
+  return realGet<OperatorsResponse>("/operators", { limit, offset, sort, ...(q ? { q } : {}) });
 }
 
 export function getOperator(id: number): Promise<OperatorDetail> {
   if (MOCK) return delay(operatorDetailMap[String(id)] ?? synthOperatorDetail(id));
   return realGet<OperatorDetail>(`/operators/${id}`);
+}
+
+/** The whole fleet, or one status of it, newest launch first. */
+export function getOperatorSatellites(
+  id: number,
+  status: string,
+  limit: number,
+  offset: number,
+): Promise<Paginated<FleetSatellite>> {
+  if (MOCK) return delay(mockFleet(id, status, limit, offset));
+  return realGet<Paginated<FleetSatellite>>(`/operators/${id}/satellites`, {
+    limit,
+    offset,
+    ...(status ? { status } : {}),
+  });
 }
 
 export function getCongestion(): Promise<CongestionResponse> {
@@ -567,7 +670,11 @@ export function getPendingFilings(
   limit = 50,
   offset = 0,
 ): Promise<PendingFilingsResponse> {
-  if (MOCK) return delay(filingsFixture as unknown as PendingFilingsResponse);
+  if (MOCK) {
+    // the fixture is the first 25 rows of its total, so only the rows are cut to the page
+    const f = filingsFixture as unknown as PendingFilingsResponse;
+    return delay({ ...f, rows: f.rows.slice(offset, offset + limit) });
+  }
   const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
   if (q) params.set("q", q);
   if (applicantSlug) params.set("applicant_slug", applicantSlug);
@@ -600,6 +707,12 @@ export function getSatelliteTrack(id: number): Promise<LifeTrack> {
 export function getStories(): Promise<StoriesResponse> {
   if (MOCK) return delay(storiesFixture as unknown as StoriesResponse);
   return realGet<StoriesResponse>("/stories");
+}
+
+/** What the newest catalog reads changed (api/routers/changes.py), warm-cached server-side. */
+export function getChanges(): Promise<ChangesResponse> {
+  if (MOCK) return delay(changesFixture as ChangesResponse);
+  return realGet<ChangesResponse>("/changes");
 }
 
 /** The Starlink hub (api/routers/starlink.py): counts by name rule, as of the latest ingest. */
@@ -763,51 +876,66 @@ function mockReachability(lat: number, lon: number, opts: ReachabilityOpts): Rea
   const minElev = opts.minElev ?? 10;
   const rf = opts.rf ?? "only";
   const limit = opts.limit ?? 50;
-  const visible = reachabilityMock.visible
+  const above = reachabilityMock.visible
     .filter((v) => v.elevation_deg >= minElev)
     .filter((v) => rf === "all" || v.satnogs.length > 0 || v.fcc.length > 0)
-    .slice(0, limit);
+    .sort((a, b) => b.elevation_deg - a.elevation_deg);
   return {
     ...reachabilityMock,
     observer: { ...reachabilityMock.observer, lat, lon, min_elev: minElev },
     computed_at: new Date().toISOString(),
-    visible,
+    visible_total: above.length,
+    visible: above.slice(0, limit),
   };
 }
 
-/** Shifts the fixture's pass times so the first rise lands ~20 minutes out; the
-    schedule then reads like a live prediction instead of a stale timestamp. */
+/** The fixture's schedule, moved to now. A satellite in the sweep is up, so its first pass is half
+    over, as in the API's answer; one picked by name comes over in twenty minutes. A satellite
+    without a schedule of its own borrows the station's. */
 function mockReachabilityPasses(
   lat: number,
   lon: number,
   norad: number,
   opts: ReachabilityPassesOpts,
 ): ReachabilityPassesResponse {
+  const known = searchRows.find((r) => r.norad_id === norad);
+  const up = reachabilityMock.visible.find((v) => v.norad_id === norad);
+  // worded as realGet words the API's 404s
+  const none = (why: string) => new ApiError(`404 ${why} for /reachability/passes`, 404);
+  if (known?.decay_date) throw none(`${known.canonical_name} is no longer in orbit (${known.decay_date} in the catalogs)`);
+  if (!known && !up) throw none("no satellite with that norad id");
+
   const minElev = opts.minElev ?? 10;
-  const fixture = reachabilityPassesMock[String(norad)];
-  if (!fixture) {
-    const row = reachabilityMock.visible.find((v) => v.norad_id === norad);
-    if (!row) throw new ApiError("no elements on record for that object", 404);
-    return {
-      norad_id: norad,
-      name: row.name,
-      observer: { ...reachabilityMock.observer, lat, lon, min_elev: minElev },
-      window_hours: opts.hours ?? 24,
-      element_epoch: row.element_epoch,
-      passes: [],
-      satnogs: row.satnogs,
-      fcc: row.fcc,
-      attribution: reachabilityMock.attribution,
-    };
-  }
-  const base = fixture.passes.length > 0 ? Date.parse(fixture.passes[0].rise) : 0;
-  const shift = fixture.passes.length > 0 ? Date.now() + 20 * 60_000 - base : 0;
+  const fixture = reachabilityPassesMock[String(norad)] ?? reachabilityPassesMock["25544"];
+  const hours = opts.hours ?? fixture.window_hours;
+  const now = Date.now();
+  const first = fixture.passes[0];
+  const shift = now + (up ? -first.duration_s / 2 : 20 * 60) * 1000 - Date.parse(first.rise);
   const move = (iso: string) => new Date(Date.parse(iso) + shift).toISOString();
+  const inHours = (h: number) => new Date(now + h * 3_600_000).toISOString();
   return {
-    ...fixture,
+    norad_id: norad,
+    name: up?.name ?? known?.canonical_name ?? fixture.name,
     observer: { ...fixture.observer, lat, lon, min_elev: minElev },
-    window_hours: opts.hours ?? fixture.window_hours,
-    passes: fixture.passes.map((p) => ({ ...p, rise: move(p.rise), peak: move(p.peak), set: move(p.set) })),
+    window_hours: hours,
+    element_epoch: up?.element_epoch ?? fixture.element_epoch,
+    passes: fixture.passes
+      .filter((p) => p.peak_elevation_deg >= minElev)
+      .map((p) =>
+        p.always_up
+          ? { ...p, rise: inHours(0), peak: inHours(hours / 2), set: inHours(hours), in_progress: true }
+          : {
+              ...p,
+              rise: move(p.rise),
+              peak: move(p.peak),
+              set: move(p.set),
+              in_progress: Date.parse(p.rise) + shift <= now,
+              always_up: false,
+            },
+      ),
+    satnogs: up?.satnogs ?? [],
+    fcc: up?.fcc ?? [],
+    attribution: reachabilityMock.attribution,
   };
 }
 
