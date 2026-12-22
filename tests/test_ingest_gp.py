@@ -1,6 +1,7 @@
 """CelesTrak GP (OMM JSON) loader tests: landing + ON CONFLICT dedup + generated columns."""
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -195,8 +196,8 @@ def _landed(conn):
 @pytest.mark.parametrize("body", NOT_ELEMENT_SETS.values(), ids=NOT_ELEMENT_SETS.keys())
 @responses.activate
 def test_an_answer_that_is_not_a_whole_set_is_refused(clean_db, body):
-    # An empty list used to close the run ok with 0 rows, and text that is not JSON used to leave
-    # the run open with no status at all. Neither printed anything a nightly alert would send.
+    # An empty list used to close the run ok with 0 rows, so no alert went out and the next pull
+    # was held back as fresh. Text that is not JSON left the run open with no status at all.
     group = "testguard"
     earlier = runlog.start_run(clean_db, "celestrak", f"gp_{group}")
     runlog.finish_run(clean_db, earlier, rows=8, bytes_dl=1, status="ok")
@@ -212,6 +213,17 @@ def test_an_answer_that_is_not_a_whole_set_is_refused(clean_db, body):
     assert (status, rows) == ("error", 0)
     assert notes
     assert _landed(clean_db) == 0
+
+
+@pytest.mark.db
+@responses.activate
+def test_an_answer_cut_inside_a_row_is_quoted_at_its_end_too(clean_db):
+    # Its start looks like any other night's, so the end is what shows the operator the cut.
+    body = json.dumps(_element_sets(8))[:-40]
+    responses.add(responses.GET, _gp_url("testcut"), body=body, status=200)
+
+    with pytest.raises(ValueError, match=re.escape(body[-20:])):
+        celestrak_gp.run(clean_db, group="testcut")
 
 
 @pytest.mark.db
