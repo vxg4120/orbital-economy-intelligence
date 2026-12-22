@@ -184,7 +184,8 @@ docker compose logs --since 10m oei-api | grep -E 'apply |wait |!!'   # no outpu
 
 The orbital container brings the schema up to date itself: on start it applies the new files in
 `db/migrations` (`scripts/migrate.py --wait 60`) and then serves. One migration runs at a time, so
-a second container or a run by hand never applies the same file twice.
+a second container or a run by hand never applies the same file twice. Stopping the container in
+the middle of a file is safe too: the database undoes the file, and the next start runs it again.
 
 - **`!! the database was not migrated`** in that log means the new code is serving the old schema.
   The lines above it say why, usually a table that stayed in use for the whole minute. Run it by

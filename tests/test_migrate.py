@@ -182,6 +182,36 @@ def test_an_index_build_cut_short_is_built_again(scratch, run, session):
 
 
 @pytest.mark.db
+def test_a_runner_that_is_killed_leaves_nothing_of_its_file_behind(scratch, run, session):
+    # `docker stop`, or a second deploy, while the container is still migrating. The database went
+    # on without the runner and committed the file, nobody recorded it, and every start after that
+    # failed on "already exists".
+    (scratch / "0001_slow.sql").write_text(
+        "CREATE TABLE slow (n int); SELECT pg_sleep(4); INSERT INTO slow VALUES (1);"
+    )
+    runner = subprocess.Popen(
+        [sys.executable, "-c",
+         "import pathlib, sys; from scripts import migrate;"
+         "migrate.MIGRATIONS_DIR = pathlib.Path(sys.argv[1]); migrate.migrate()", str(scratch)],
+        cwd=ROOT, env=os.environ | {"PYTHONPATH": str(ROOT)},
+    )
+    in_the_file = "SELECT count(*) FROM pg_stat_activity WHERE query LIKE 'CREATE TABLE slow%'"
+    for _ in range(200):
+        if session.execute(in_the_file).fetchone()[0]:
+            break
+        session.commit()  # pg_stat_activity shows one transaction the same picture throughout
+        time.sleep(0.05)
+    runner.kill()
+    runner.wait()
+
+    assert run("--wait", "20") == 0
+
+    session.commit()
+    assert session.execute("SELECT count(*) FROM slow").fetchone()[0] == 1
+    assert _recorded(session) == ["0001_slow.sql"]
+
+
+@pytest.mark.db
 def test_a_file_that_fails_is_not_recorded_and_not_retried(scratch, run, session):
     (scratch / "0001_rows.sql").write_text("CREATE TABLE rows (n int);")
     (scratch / "0002_broken.sql").write_text("CREATE TABLE rows (n int);")
