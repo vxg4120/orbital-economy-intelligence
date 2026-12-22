@@ -257,13 +257,16 @@ The four benchmark metrics — each has a physical meaning **and** a commercial 
    ±5 m is disciplined; a wide tail means birds mid orbit-raising. Live: SpaceX p50 ~42 m with a
    multi-km tail; Eutelsat/OneWeb ~5 m; Planet's doves drift ~0.7 km (by design).
 2. **Time-to-operational** (`v_time_to_operational`) — days from launch until semi-major axis holds
-   within ±15 km of its shell median for 7 consecutive days (a gaps-and-islands SQL pattern).
-   *Physically:* the orbit-raising curve settling. *Commercially:* **deployment efficiency** — how
-   fast an operator turns a launch into revenue. Live: SpaceX ~49 d, Planet ~20 d.
+   within ±15 km of its shell median for 7 consecutive days (a gaps-and-islands SQL pattern). It
+   counts only satellites tracked from launch for at least 90 days, and takes the highest orbit
+   each has held as its target, so a later lowering changes nothing. *Physically:* the
+   orbit-raising curve settling. *Commercially:* **deployment efficiency**, how fast an operator
+   turns a launch into revenue.
 3. **Deorbit compliance** (`v_deorbit_compliance`) — for DECAYED/INACTIVE payloads, elapsed time
    from last-active to reentry vs the FCC 5-year rule. *Physically:* end-of-life disposal.
-   *Commercially:* **regulatory risk and ESG** posture. (Sparse until deeper history lands —
-   honestly flagged.)
+   *Commercially:* **regulatory risk and ESG** posture. (A satellite is judged once those five
+   years are over, and the status history starts in July 2026, so there is no verdict before
+   July 2031.)
 4. **Congestion exposure** (`v_congestion_exposure`) — operator fleet distribution across
    altitude×inclination bins, weighted by catalog density per bin. It counts only objects that
    have not reentered: an object drops out when its recorded decay date falls on or after the

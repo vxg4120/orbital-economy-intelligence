@@ -183,12 +183,12 @@ GROUP BY
 -- ---------------------------------------------------------------------------------------------
 -- v_deorbit_compliance
 -- ---------------------------------------------------------------------------------------------
--- SPEC §7.3 skeleton: for satellites whose latest canonical status is DECAYED or INACTIVE,
--- elapsed time from last-observed-ACTIVE (satellite_status_history) to satellite.decay_date,
--- compliant = elapsed <= 5 years (the FCC post-mission-disposal rule). This view will be SPARSE
--- until Phase 2 (gp_history / decay-message backfill fills in decay_date and status-history
--- depth for older objects) -- most rows showing NULL last_active_at or NULL decay_date is
--- expected here, not a bug.
+-- SPEC §7.3: for satellites whose latest canonical status is DECAYED or INACTIVE, whether they
+-- reentered within five years of the last time this site saw them ACTIVE (the FCC
+-- post-mission-disposal rule). A satellite is judged only once those five years are over: TRUE if
+-- it had reentered by then, FALSE if it was still up or came down later. Judged earlier, only the
+-- satellites that came down could have a verdict, and every rate would read 100%. The status
+-- history starts in July 2026, so `compliant` is NULL on every row until July 2031.
 CREATE OR REPLACE VIEW v_deorbit_compliance AS
 WITH latest_status AS (
     -- Materialized by migration 0025 and refreshed after build_graph in the nightly.
@@ -209,9 +209,8 @@ SELECT
     s.decay_date,
     (s.decay_date - la.last_active_at::date) AS elapsed_days,
     CASE
-        WHEN s.decay_date IS NULL OR la.last_active_at IS NULL THEN NULL
-        WHEN s.decay_date <= (la.last_active_at::date + INTERVAL '5 years') THEN TRUE
-        ELSE FALSE
+        WHEN la.last_active_at IS NULL OR la.last_active_at > now() - INTERVAL '5 years' THEN NULL
+        ELSE COALESCE(s.decay_date <= la.last_active_at::date + INTERVAL '5 years', FALSE)
     END AS compliant
 FROM satellite s
 JOIN latest_status ls ON ls.satellite_id = s.satellite_id
@@ -219,45 +218,76 @@ LEFT JOIN last_active la ON la.satellite_id = s.satellite_id
 WHERE ls.canonical_status IN ('DECAYED', 'INACTIVE');
 
 -- ============================ v_time_to_operational (SPEC §7.2) ============================
+-- Days from launch until a LEO payload first spends seven days in a row within 15 km of its
+-- shell's median altitude. Only satellites whose climb this history shows from start to finish
+-- have a row (docs/BUS_BENCHMARKS_METHODOLOGY.md 5.2, v1.11):
+--   * First element set at most 14 days after launch. For a satellite first seen later, the
+--     figure would be the day our history starts, not the day it arrived.
+--   * Last element set at least 90 days after launch. A satellite launched last month looks
+--     settled wherever it waits before it climbs.
+--   * Measured to the highest orbit the satellite has held, not to its latest one. A fleet that is
+--     lowered later would otherwise become "operational" on the day it reached the lower orbit.
 CREATE OR REPLACE VIEW v_time_to_operational AS
-WITH window_start AS (
-    SELECT min(day)::date AS d FROM sat_daily
-),
-leo_daily AS (
-    -- LEO payload daily orbit series, temporally attributed. LEO gate on sma_avg (semi-major axis,
-    -- km from Earth centre): ~6478 km (100 km alt) .. 8378 km (2000 km alt). Payloads only, launched
-    -- within the data window (launch_date on/after the earliest daily bucket).
+WITH blocks AS (
+    -- Daily rows added up into five-day blocks, for payloads that can pass the 14-day rule. LEO
+    -- gate on sma_avg (semi-major axis, km from Earth centre): ~6478 km (100 km alt) .. 8378 km
+    -- (2000 km alt). The blocks are there for speed: PostgreSQL works out a sliding minimum or
+    -- maximum from scratch at every row, and over daily rows that doubled the view's run time.
     SELECT
-        v.satellite_id, v.norad_id, v.operator_id, v.operator_name,
-        s.launch_date, v.day::date AS d, v.sma_avg
-    FROM v_sat_operator_daily v
-    JOIN satellite s ON s.satellite_id = v.satellite_id
-    CROSS JOIN window_start ws
-    WHERE v.satellite_id IS NOT NULL
-      AND v.operator_id IS NOT NULL
-      AND s.object_type = 'PAYLOAD'
-      AND s.launch_date IS NOT NULL
-      AND s.launch_date >= ws.d
-      AND v.sma_avg BETWEEN 6478 AND 8378
+        s.satellite_id, s.norad_id, s.launch_date, time_bucket('5 days', sd.day) AS block,
+        count(*) AS n_days, sum(sd.sma_avg) AS sma_sum,
+        min(sd.sma_avg) AS sma_min, max(sd.sma_avg) AS sma_max,
+        min(sd.day)::date AS first_d, max(sd.day)::date AS last_d
+    FROM sat_daily sd
+    JOIN satellite s ON s.norad_id = sd.norad_id
+    WHERE s.object_type = 'PAYLOAD'
+      AND s.launch_date >= (SELECT min(day)::date FROM sat_daily) - 14
+      AND sd.sma_avg BETWEEN 6478 AND 8378
+    GROUP BY s.satellite_id, s.norad_id, s.launch_date, time_bucket('5 days', sd.day)
+),
+windows AS (
+    -- The 30 days (six blocks) that end with each block.
+    SELECT
+        satellite_id, norad_id, launch_date, block, first_d, last_d, sma_min,
+        max(block) OVER (PARTITION BY satellite_id) AS last_block,
+        sum(n_days) OVER w AS days_30d,
+        sum(sma_sum) OVER w / sum(n_days) OVER w AS avg_30d,
+        max(sma_max) OVER w - min(sma_min) OVER w AS spread_30d
+    FROM blocks
+    WINDOW w AS (PARTITION BY satellite_id ORDER BY block
+                 RANGE BETWEEN INTERVAL '25 days' PRECEDING AND CURRENT ROW)
+),
+held AS (
+    -- One row per satellite watched from the start and for at least 90 days. stable_sma is the
+    -- highest orbit it has held: the highest 30-day average over windows with at least 20 observed
+    -- days that stayed within 15 km. latest_low is its lowest daily sma in its last two blocks.
+    SELECT
+        satellite_id, norad_id, launch_date, max(last_d) AS last_d,
+        max(avg_30d) FILTER (WHERE days_30d >= 20 AND spread_30d <= 15) AS stable_sma,
+        min(sma_min) FILTER (WHERE block >= last_block - INTERVAL '5 days') AS latest_low
+    FROM windows
+    GROUP BY satellite_id, norad_id, launch_date
+    HAVING min(first_d) <= launch_date + 14 AND max(last_d) >= launch_date + 90
 ),
 per_sat AS (
-    -- One row per satellite: its operator (on its latest data day) and its "eventual stable sma"
-    -- = median sma over its LAST 30 observed days (its settled/operational orbit, after any
-    -- orbit-raising). Requires >=7 observed days so the settle estimate isn't a single blip.
+    -- With its operator on its latest data day. Left out: a satellite that has held no orbit yet,
+    -- and one that now flies more than 15 km above every orbit it has held, because it is still on
+    -- its way up from the orbit it waited in.
     SELECT
-        satellite_id, norad_id, operator_id, operator_name, launch_date,
-        percentile_cont(0.5) WITHIN GROUP (ORDER BY sma_avg)
-            FILTER (WHERE d > max_d - 30) AS stable_sma,
-        count(*) AS n_days
-    FROM (
-        SELECT ld.*, max(d) OVER (PARTITION BY satellite_id) AS max_d
-        FROM leo_daily ld
-    ) x
-    GROUP BY satellite_id, norad_id, operator_id, operator_name, launch_date
-    HAVING count(*) >= 7
+        h.satellite_id, h.norad_id, so.operator_id, o.canonical_name AS operator_name,
+        h.launch_date, h.stable_sma
+    FROM held h
+    JOIN satellite_operator so
+        ON so.satellite_id = h.satellite_id
+       AND so.role = 'owner'
+       AND h.last_d >= so.valid_from
+       AND h.last_d < COALESCE(so.valid_to, 'infinity'::date)
+    JOIN operator o ON o.operator_id = so.operator_id
+    WHERE h.stable_sma IS NOT NULL
+      AND h.latest_low <= h.stable_sma + 15
 ),
 shell AS (
-    -- Constellation shell = operator x 50 km altitude bin of the satellite's eventual stable sma.
+    -- Constellation shell = operator x 50 km altitude bin of the highest orbit each satellite held.
     -- Shell median sma is the target band centre. shell_n = members, surfaced so the rollup can
     -- discount 1-2 member shells (a lone member trivially sits at its own median).
     SELECT
@@ -271,15 +301,19 @@ flagged AS (
     -- Per satellite-day: is sma_avg within +/-15 km of its shell median? Gaps-and-islands key
     -- (d - row_number()) is constant across a run of consecutive calendar days that are all
     -- in-band; a missing day or an out-of-band day shifts the row_number and breaks the run.
+    -- A satellite that held an orbit outside its shell's band is left out: it only crosses the
+    -- band on the way up or down, and a pause there is not an arrival.
     SELECT
-        ld.satellite_id, ps.norad_id, ps.operator_id, ps.operator_name, ps.launch_date,
-        sh.shell_n, ld.d,
-        (ld.d - (row_number() OVER (PARTITION BY ld.satellite_id ORDER BY ld.d))::int) AS grp
-    FROM leo_daily ld
-    JOIN per_sat ps ON ps.satellite_id = ld.satellite_id
+        ps.satellite_id, ps.norad_id, ps.operator_id, ps.operator_name, ps.launch_date,
+        sh.shell_n, sd.day::date AS d,
+        (sd.day::date - (row_number() OVER (PARTITION BY ps.satellite_id ORDER BY sd.day))::int)
+            AS grp
+    FROM per_sat ps
     JOIN shell sh ON sh.operator_id = ps.operator_id
                  AND sh.alt_bin_50km = floor(ps.stable_sma / 50.0)::int
-    WHERE abs(ld.sma_avg - sh.shell_median_sma) <= 15
+    JOIN sat_daily sd ON sd.norad_id = ps.norad_id
+    WHERE abs(sd.sma_avg - sh.shell_median_sma) <= 15
+      AND abs(ps.stable_sma - sh.shell_median_sma) <= 15
 ),
 streaks AS (
     -- Each in-band island: its start day and length. A "7 consecutive in-band days" streak is an

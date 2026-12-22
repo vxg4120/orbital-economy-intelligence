@@ -1,6 +1,6 @@
 {
-  "version": "1.0",
-  "updated_at": "2026-07-23",
+  "version": "1.11",
+  "updated_at": "2026-12-22",
   "title": "Bus benchmarks methodology",
   "doc_url": "https://github.com/vxg4120/orbital-economy-intelligence/blob/main/docs/BUS_BENCHMARKS_METHODOLOGY.md",
   "purpose": "An independent, provenance-tracked performance scoreboard for satellite buses (spacecraft platforms) by manufacturer and bus model, computed from public catalog and orbital element data.",
@@ -28,6 +28,7 @@
     "Co-manufactured objects (A/B) attribute to the first-listed (prime) org; the full code list is preserved.",
     "Parent rollup follows the GCAT org Parent chain upward only through business-class (Class B) orgs, so plant-level subsidiaries roll up to their corporate group while state design bureaus do not collapse into ministries or space agencies.",
     "One curated override: SPXS (SpaceX Seattle) rolls up to SPX (SpaceX); rows using it carry rollup_source 'gcat_orgs+override'.",
+    "Curated aliases (identity/manufacturer_aliases.yml) join sibling GCAT codes that are one company (NPOPM, NPOPMR and RESH publish as one ISS Reshetnev / NPO PM cohort; LAC joins LM as Lockheed Martin), fold successive names of one bus platform (FS-1300 and LS-1300 into SSL-1300), and correct GCAT short-name typos and truncations at display only. Rows resolved this way carry rollup_source 'curated_alias'; retired slugs redirect permanently.",
     "Bus strings are normalized: whitespace collapsed, GCAT's trailing '?' uncertainty marker stripped and recorded, placeholder values dropped, casing variants collapsed to the most common spelling. Distinct variants (Starlink V2M vs V2MO) stay distinct."
   ],
   "metrics": [
@@ -40,7 +41,7 @@
     {
       "key": "tto",
       "label": "Median time to operational",
-      "definition": "Days from launch to the first 7-consecutive-day streak within 15 km of the constellation shell median sma, per v_time_to_operational; cohort restricted to shells with at least 3 members.",
+      "definition": "Days from launch to the first 7-consecutive-day streak within 15 km of the constellation shell median sma, per v_time_to_operational. Only satellites first seen at most 14 days after launch and tracked for at least 90 days count, each measured to the highest orbit it has held for 30 days; cohort restricted to shells with at least 3 members. A group with no value has no satellite that qualifies.",
       "source": "v_time_to_operational (SPEC 7.2), rolled up per group"
     },
     {
@@ -64,7 +65,7 @@
     {
       "key": "compliance",
       "label": "Post-mission disposal (5-year rule)",
-      "definition": "Share of retired payloads with a decidable verdict that re-entered within 5 years of last observed ACTIVE status (the FCC-style rule in v_deorbit_compliance). Sparse until decay-history backfill deepens; n is always reported.",
+      "definition": "Share of retired payloads that re-entered within 5 years of last observed ACTIVE status (the FCC-style rule in v_deorbit_compliance). A satellite is judged only once those 5 years are over, and the status history starts in July 2026, so no group has a value before July 2031; n is always reported.",
       "source": "v_deorbit_compliance (SPEC 7.3)"
     },
     {
@@ -79,9 +80,11 @@
     "GCAT bus and manufacturer attribution is itself incomplete and sometimes uncertain ('?' markers); uncertainty flags are preserved per satellite.",
     "Survivorship effects: lifetime medians are computed over decayed objects only.",
     "Ambiguous bus variants exist; normalization collapses casing but never merges genuinely distinct variants.",
-    "Generic form-factor entries (Cubesat 3U and similar) aggregate many unrelated vehicles and are labeled by their most common manufacturer."
+    "Generic form-factor entries (Cubesat 3U and similar) aggregate many unrelated vehicles and are labeled by their most common manufacturer.",
+    "Time to operational needs the whole climb on record. The orbital history starts in July 2026 for most fleets and a year earlier for eight of them, so satellites launched before that have no value. One that is raised again later is measured to the higher orbit.",
+    "The monthly snapshots of July to November 2026 leave out satellites cataloged from number 100000 on, because GCAT lists those in a second file that was not loaded here until 14 November 2026. Frozen months are not rewritten."
   ],
-  "provenance_guarantee": "Every number is traceable to source rows: each attribution carries (source, source_key = GCAT jcat, ingest_run_id) plus source_assertion records, and the per-metric provenance endpoint returns the exact constituent satellites behind any headline value.",
+  "provenance_guarantee": "Every number is traceable to source rows: each attribution carries (source, source_key = GCAT jcat, ingest_run_id) plus the claim table's records, and the per-metric provenance endpoint returns the exact constituent satellites behind any headline value.",
   "correction_channel": "Operators and manufacturers can confirm or dispute an attribution by emailing vibhavgupta2@gmail.com with the subject 'Bus attribution: {name}'. Every satellite's bus and manufacturer attribution shown here currently comes from GCAT, and no operator correction has been applied yet. A way to record an accepted correction so that it takes precedence over the catalogs has not been built yet.",
   "refresh": "The data refreshes twice a day, at 07:10 and 19:10 UTC. Each run pulls the latest orbital elements and rebuilds the bus attribution and behavior layers, and the catalogs behind the attribution are pulled at most once a day. Monthly leaderboard snapshots are frozen on the first refresh of each month and never rewritten."
 }

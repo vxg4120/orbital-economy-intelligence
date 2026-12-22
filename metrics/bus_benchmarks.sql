@@ -97,8 +97,8 @@ LEFT JOIN mv_bus_behavior_sat b ON b.satellite_id = sb.satellite_id;
 --   station_keeping_share_pct (sk_n): share of behavior-observed ACTIVE payloads whose median
 --     30-day rolling sma stddev is <= 0.100 km, i.e. the orbit is actively held rather than
 --     drifting. p50_station_keeping_km is the cohort median of those per-satellite medians.
---   disposal_compliance_pct (disposal_n): share of v_deorbit_compliance rows with a decidable
---     verdict that met the 5-year rule. Sparse until decay-history backfill deepens.
+--   disposal_compliance_pct (disposal_n): share of v_deorbit_compliance rows with a verdict that
+--     met the 5-year rule. NULL for every cohort until July 2031 (the view says why).
 --   gp_coverage_pct (gp_n): share of the fleet with ANY days in sat_daily. This is the honesty
 --     meter: every behavior metric above is computed only over observed satellites, and this
 --     column says how big that slice is (LEO-biased).

@@ -12,6 +12,7 @@ import type {
   BusGroup,
   BusMethodology,
   BusRow,
+  BusSnapshot,
   BusSort,
 } from "../api/types";
 import { useApi } from "../hooks/useApi";
@@ -35,6 +36,10 @@ function metricNum(v: number | string | null | undefined): number | null {
 
 const LIMIT = 50;
 const MIN_N_OPTIONS = [1, 5, 25, 100];
+
+/** Why no cohort has a disposal rate (methodology 5.6). */
+const NO_DISPOSAL_VERDICT =
+  "No disposal verdict before July 2031: a satellite is judged once five years have passed since it was last seen active, and the status history here starts in July 2026";
 
 /** "n of m observed" caption for a behavior metric, so no number hides its denominator. */
 function nOf(n: number, of: number): string {
@@ -153,7 +158,7 @@ export function Buses() {
     {
       key: "sort:tto",
       header: "TTO days",
-      title: "Sort by median time to operational (days from launch)",
+      title: "Sort by median time to operational (days from launch, over satellites tracked since launch)",
       num: true,
       sortable: true,
       render: (r) => <Cell>{r.median_days_to_operational !== null ? fmtNum(r.median_days_to_operational, 0) : null}</Cell>,
@@ -189,20 +194,20 @@ export function Buses() {
       render: (r) => <Cell>{r.median_lifetime_years !== null ? fmtNum(r.median_lifetime_years, 1) : null}</Cell>,
     },
     {
-      // Post-mission disposal, the 5-year rule (methodology 5.6). Sparse by construction until
-      // the decay-history backfill deepens, so most cohorts show a dash; the title says why and
-      // reports n, which the definition promises for every metric.
+      // Post-mission disposal, the 5-year rule (methodology 5.6). A dash for every cohort until
+      // July 2031; the title says why, and reports n once there is one, which the definition
+      // promises for every metric.
       key: "sort:compliance",
       header: "PMD 5y",
-      title: "Sort by post-mission disposal within 5 years",
+      title: "Sort by post-mission disposal (reentered within 5 years of last seen active)",
       num: true,
       sortable: true,
       render: (r) => (
         <span
           title={
             r.disposal_n > 0
-              ? `n ${fmtInt(r.disposal_n)} decidable disposal verdicts of ${fmtInt(r.decayed_count)} decayed`
-              : "No decidable disposal verdict yet: decay-history backfill pending"
+              ? `n ${fmtInt(r.disposal_n)} retired satellites last seen active at least 5 years ago`
+              : NO_DISPOSAL_VERDICT
           }
         >
           <Cell>{r.disposal_compliance_pct !== null ? fmtPct(r.disposal_compliance_pct) : null}</Cell>
@@ -616,8 +621,10 @@ function BusDetailPanel({ detail, slug }: { detail: BusDetail; slug: string }) {
             foot={nOf(cv("time_to_operational").n, b.fleet_total)}
           />
           <p className="hint">
-            Disposal verdicts: {fmtInt(cv("disposal").n)} decidable of {fmtInt(cv("disposal").of)}{" "}
-            decayed. Uncertain attributions: {fmtInt(detail.provenance?.uncertain_attributions ?? 0)}.
+            {cv("disposal").n > 0
+              ? `Disposal verdicts: ${fmtInt(cv("disposal").n)}.`
+              : `${NO_DISPOSAL_VERDICT}.`}{" "}
+            Uncertain attributions: {fmtInt(detail.provenance?.uncertain_attributions ?? 0)}.
             Attribution built {fmtDate(detail.provenance?.built_at ?? null)}.
           </p>
           <p className="hint">
@@ -634,32 +641,7 @@ function BusDetailPanel({ detail, slug }: { detail: BusDetail; slug: string }) {
               h.snapshots.length === 0 ? (
                 <EmptyState title="No snapshots yet" message="Captured on the first refresh of each month." />
               ) : (
-                <div className="table-wrap">
-                  <table className="dtable">
-                    <thead>
-                      <tr>
-                        <th>Month</th>
-                        <th className="is-num">Fleet</th>
-                        <th className="is-num">On-orbit</th>
-                        <th className="is-num">SK share</th>
-                        <th>Methodology</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {h.snapshots.map((s) => (
-                        <tr key={s.snapshot_month}>
-                          <td className="num">{fmtDate(s.snapshot_month)}</td>
-                          <td className="is-num">{fmtInt(metricNum(s.metrics.fleet_total))}</td>
-                          <td className="is-num">{fmtInt(metricNum(s.metrics.fleet_on_orbit))}</td>
-                          <td className="is-num">
-                            <Cell>{fmtPct(metricNum(s.metrics.station_keeping_share_pct))}</Cell>
-                          </td>
-                          <td>v{s.methodology_version}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                <MonthlyRecord snapshots={h.snapshots} />
               )
             }
           </Async>
@@ -668,6 +650,54 @@ function BusDetailPanel({ detail, slug }: { detail: BusDetail; slug: string }) {
 
       <ReceiptsPanel slug={slug} kind={detail.kind} />
     </div>
+  );
+}
+
+/** GCAT keeps the satellites cataloged from number 100000 on in a second file, which was not
+    loaded here until 14 November 2026, so these months were frozen without them (methodology
+    section 7). A frozen month is never rewritten, so the table marks it instead. */
+const isShortMonth = (month: string) => month >= "2026-07" && month < "2026-12";
+
+/** One cohort's frozen months. */
+export function MonthlyRecord({ snapshots }: { snapshots: BusSnapshot[] }) {
+  return (
+    <>
+      <div className="table-wrap">
+        <table className="dtable">
+          <thead>
+            <tr>
+              <th>Month</th>
+              <th className="is-num">Fleet</th>
+              <th className="is-num">On-orbit</th>
+              <th className="is-num">SK share</th>
+              <th>Methodology</th>
+            </tr>
+          </thead>
+          <tbody>
+            {snapshots.map((s) => (
+              <tr key={s.snapshot_month}>
+                <td className="num">
+                  {fmtDate(s.snapshot_month)}
+                  {isShortMonth(s.snapshot_month) ? "*" : null}
+                </td>
+                <td className="is-num">{fmtInt(metricNum(s.metrics.fleet_total))}</td>
+                <td className="is-num">{fmtInt(metricNum(s.metrics.fleet_on_orbit))}</td>
+                <td className="is-num">
+                  <Cell>{fmtPct(metricNum(s.metrics.station_keeping_share_pct))}</Cell>
+                </td>
+                <td>v{s.methodology_version}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {snapshots.some((s) => isShortMonth(s.snapshot_month)) ? (
+        <p className="hint">
+          * July to November 2026 leave out satellites cataloged from number 100000 on, because
+          GCAT lists those in a second file that was not loaded here until 14 November 2026.
+        </p>
+      ) : null}
+    </>
   );
 }
 

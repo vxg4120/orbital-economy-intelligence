@@ -536,7 +536,7 @@
         },
         "disposal": {
           "n": 0,
-          "of": 1805
+          "of": 12835
         }
       },
       "receipts": "/api/buses/spx/provenance?metric=fleet"
@@ -1035,7 +1035,7 @@
         },
         "disposal": {
           "n": 0,
-          "of": 2
+          "of": 650
         }
       },
       "receipts": "/api/buses/onewus/provenance?metric=fleet"
@@ -1532,7 +1532,7 @@
         },
         "disposal": {
           "n": 0,
-          "of": 422
+          "of": 551
         }
       },
       "receipts": "/api/buses/plan/provenance?metric=fleet"
@@ -2009,7 +2009,7 @@
         },
         "disposal": {
           "n": 0,
-          "of": 187
+          "of": 2760
         }
       },
       "receipts": "/api/buses/starlink-v2m/provenance?metric=fleet"
@@ -2487,7 +2487,7 @@
         },
         "disposal": {
           "n": 0,
-          "of": 2
+          "of": 666
         }
       },
       "receipts": "/api/buses/arrow/provenance?metric=fleet"

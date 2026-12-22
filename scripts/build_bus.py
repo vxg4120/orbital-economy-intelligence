@@ -1,9 +1,10 @@
 """Bus Benchmarks build CLI.
 
-Rebuilds satellite_bus from the latest OK GCAT snapshot (identity/bus.py), refreshes the
-behavior materialized view backing the benchmark views, and freezes the current month's
-leaderboard snapshot (first run of each month wins; later runs insert nothing). The 'bus' and
-'manufacturer' claims behind each row are recorded by the graph build (identity/claims.py).
+Brings the benchmark views to the definitions of this version, rebuilds satellite_bus from the
+latest OK GCAT snapshot (identity/bus.py), refreshes the behavior materialized view backing the
+views, and freezes the current month's leaderboard snapshot (first run of each month wins; later
+runs insert nothing). The 'bus' and 'manufacturer' claims behind each row are recorded by the
+graph build (identity/claims.py).
 
 Runs after scripts/build_graph.py in the daily cycle: attribution joins through the
 satellite_identifier crosswalk the graph build maintains. Safe to re-run at any time.
@@ -18,11 +19,34 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from common.db import get_conn  # noqa: E402
+from common.db import get_autocommit_conn, get_conn  # noqa: E402
 from identity import bus  # noqa: E402
+from scripts import apply_metrics  # noqa: E402
+
+# The files that define the published figures, which METHODOLOGY_VERSION (identity/bus.py) numbers.
+DEFINITIONS = ["benchmark_views.sql", "bus_benchmarks.sql"]
+
+
+def apply_definitions(conn) -> None:
+    """Re-apply the view definitions this version ships. A database without the metrics layer is
+    left without it.
+
+    The version number arrives with a deploy, but the views only change when somebody runs
+    scripts/apply_metrics.py. Without this the first build after a deploy would publish the old
+    figures under the new version, and at the turn of a month it would freeze them that way."""
+    if conn.execute("SELECT to_regclass('mv_bus_behavior_sat') IS NOT NULL").fetchone()[0]:
+        apply_metrics.apply(conn, DEFINITIONS)
 
 
 def main() -> None:
+    # On a connection of its own, before the build: a replaced view stays locked for its readers
+    # until the transaction ends, and the build's is a long one.
+    conn = get_autocommit_conn()
+    try:
+        apply_definitions(conn)
+    finally:
+        conn.close()
+
     conn = get_conn()
     try:
         stats = bus.build(conn)
