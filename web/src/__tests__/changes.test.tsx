@@ -92,13 +92,13 @@ describe("the lead", () => {
   });
   it("says so when nothing changed", () => {
     expect(changedLead(quiet)).toBe(
-      "SATCAT, GCAT and Space-Track's decay messages brought no new object, name or status on October 16, and nothing that came down.",
+      "SATCAT, GCAT and Space-Track's decay messages brought no new object, name or status on October 16, and nothing left orbit.",
     );
   });
   it("says why a catalog is left out, and speaks only for the others", () => {
     const reload = withFeed(quiet, "gcat", { left_out: "bulk", opened: 144052 });
     expect(changedLead(reload)).toBe(
-      "SATCAT and Space-Track's decay messages brought no new object, name or status on October 16, and nothing that came down. " +
+      "SATCAT and Space-Track's decay messages brought no new object, name or status on October 16, and nothing left orbit. " +
         "GCAT changed 144,052 values at once. That is a reload rather than news, so none of it is listed.",
     );
     const away = withFeed(base, "gcat", { left_out: "other_night", as_of: "2026-10-13" });

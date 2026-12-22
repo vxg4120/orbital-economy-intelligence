@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import type { CongestionBin, FullShell } from "../api/types";
 import { fmtInt, fmtPct } from "../lib/format";
-import { operatorName } from "../lib/stories";
+import { operatorName, plural } from "../lib/stories";
 import { useWidth } from "../hooks/useWidth";
 
 /* The theme's sequential ramp: near zero recedes to the surface, and density climbs from there (on
@@ -115,7 +115,7 @@ export function CongestionHeatmap({ bins, fullest = [], maxAltKm = 2000, cellW: 
           onMouseLeave={() => setHover(null)}
         >
           {/* the count as text too, for the keyboard, the screen reader and a touch screen */}
-          <title>{`${altLow}–${altLow + ALT_STEP} km · ${incLow}–${incLow + INC_STEP}° · ${fmtInt(count)} objects`}</title>
+          <title>{`${altLow}–${altLow + ALT_STEP} km · ${incLow}–${incLow + INC_STEP}° · ${plural(count, "object")}`}</title>
         </rect>,
       );
     }

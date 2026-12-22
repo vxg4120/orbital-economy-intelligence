@@ -317,8 +317,8 @@ export function OperatorDetailPanel({
           </div>
           {o.operator_class === null ? (
             <p className="hint">
-              This is an owner code from SATCAT, not an organization. The objects under it could not
-              be matched to an operator.
+              This is an owner code from SATCAT, which usually stands for a country. The objects under
+              it could not be matched to an operator.
             </p>
           ) : null}
         </div>

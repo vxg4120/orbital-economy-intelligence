@@ -293,7 +293,7 @@ export function LatestLaunches({ s }: { s: StoriesResponse }) {
         {pending === rows.length
           ? allPending
           : pending > 0
-            ? ` ${fmtInt(pending)} of those launches ${pending === 1 ? "is" : "are"} still cataloged mainly under a country or placeholder owner rather than a company.`
+            ? ` Of those launches, ${fmtInt(pending)} ${pending === 1 ? "is" : "are"} still cataloged mainly under a country or placeholder owner rather than a company.`
             : ""}
       </p>
       <ol className="launches">
@@ -589,7 +589,7 @@ export function changedLead(c: ChangesResponse): string {
   const out: string[] = [];
   if (parts.length > 0) out.push(`The catalogs read on ${day} brought ${andList(parts)}.`);
   else if (told.length > 0)
-    out.push(`${andList(told)} brought no new object, name or status on ${day}, and nothing that came down.`);
+    out.push(`${andList(told)} brought no new object, name or status on ${day}, and nothing left orbit.`);
   for (const f of c.feeds) {
     const name = FEED_NAMES[f.source];
     if (f.left_out === "bulk")

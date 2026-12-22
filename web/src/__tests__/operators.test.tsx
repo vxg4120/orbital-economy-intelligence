@@ -216,11 +216,16 @@ describe("an operator with a transliterated name", () => {
 
 /** Audit 2026-12-22: "To Be Determined" and "United States" were presented as companies. */
 describe("an owner code", () => {
+  it("is not said to be no organization, for some of them name one", () => {
+    const code = detail({ operator: { ...detail({}).operator, canonical_name: "Asia Satellite Telecommunications Company (ASIASAT)", country: null, operator_class: null } });
+    expect(renderDetail(code)).toContain("which usually stands for a country");
+    expect(renderDetail(code)).not.toContain("not an organization");
+  });
   it("is named as one, and an organization is not", () => {
     const code = detail({ operator: { ...detail({}).operator, canonical_name: "To Be Determined", country: null, operator_class: null } });
-    expect(renderDetail(code)).toContain("not an organization");
+    expect(renderDetail(code)).toContain("This is an owner code from SATCAT");
     expect(renderDetail(code)).toContain("cataloged objects under this code");
-    expect(renderDetail(detail({}))).not.toContain("not an organization");
+    expect(renderDetail(detail({}))).not.toContain("owner code");
   });
 });
 
