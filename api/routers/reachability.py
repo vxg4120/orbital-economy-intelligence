@@ -35,6 +35,9 @@ from api.deps import get_db
 router = APIRouter(prefix="/reachability", tags=["reachability"])
 
 MAX_ELEMENT_AGE_DAYS = 14
+# Everything above the horizon of one place is about 1,200 rows at the most today (min_elev 0,
+# rf=all, London). The answer is cut above this, and visible_total says by how much.
+MAX_VISIBLE = 2000
 _CACHE_TTL_S = 600
 _DEG = math.pi / 180.0
 
@@ -262,26 +265,36 @@ def visible_now(
     alt_m: float = Query(0.0, ge=-500, le=9000),
     min_elev: float = Query(10.0, ge=0, le=90),
     rf: str = Query("only", pattern="^(only|all)$"),
-    limit: int = Query(100, ge=1, le=500),
+    limit: int = Query(100, ge=1, le=MAX_VISIBLE),
 ):
     """Satellites above min_elev right now, highest first, with their RF layers attached.
 
     rf=only (default) restricts to satellites with an active SatNOGS transmitter or an FCC
     authorization, which is the question the endpoint exists to answer; rf=all screens every
     satellite with fresh elements, useful for orientation but silent on receivability.
+
+    ``visible`` holds the highest ``limit`` of them and ``visible_total`` counts them all, so a
+    reader can say what a cut list leaves out.
     """
     rows, sats = _candidates(db, rf_only=(rf == "only"))
-    if not rows:
-        return {"observer": {"lat": lat, "lon": lon, "alt_m": alt_m}, "visible": [],
-                "note": "no candidates with fresh elements", "attribution": SATNOGS_ATTRIBUTION}
     now = dt.datetime.now(dt.timezone.utc)
-    jd, fr = jday(now.year, now.month, now.day, now.hour, now.minute,
-                  now.second + now.microsecond / 1e6)
+    answer = {
+        "observer": {"lat": lat, "lon": lon, "alt_m": alt_m, "min_elev": min_elev},
+        "computed_at": now.isoformat(),
+        "candidates_screened": len(rows),
+        "visible_total": 0,
+        "visible": [],
+        "attribution": SATNOGS_ATTRIBUTION,
+    }
+    if not rows:
+        return answer | {"note": "no candidates with fresh elements"}
+    jd, fr = _epoch_to_sgp4(now)
     err, r_teme, _ = sats.sgp4(np.array([jd]), np.array([fr]))
     r = r_teme[:, 0, :]
     ok = err[:, 0] == 0
     az, el, rng = _az_el_range(r, np.array([jd + fr]), lat, lon, alt_m)
-    visible_idx = [i for i in np.argsort(-el) if ok[i] and el[i] >= min_elev][:limit]
+    above = [i for i in np.argsort(-el) if ok[i] and el[i] >= min_elev]
+    visible_idx = above[:limit]
     ids = [int(rows[i]["norad_id"]) for i in visible_idx]
     rf_map = _rf_payload(db, ids)
     visible = []
@@ -300,13 +313,7 @@ def visible_now(
                 "fcc": rf_map[n]["fcc_authorizations"],
             }
         )
-    return {
-        "observer": {"lat": lat, "lon": lon, "alt_m": alt_m, "min_elev": min_elev},
-        "computed_at": now.isoformat(),
-        "candidates_screened": len(rows),
-        "visible": visible,
-        "attribution": SATNOGS_ATTRIBUTION,
-    }
+    return answer | {"visible_total": len(above), "visible": visible}
 
 
 # ---------------------------------------------------------------------------------------------

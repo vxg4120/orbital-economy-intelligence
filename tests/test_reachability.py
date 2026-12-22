@@ -394,6 +394,39 @@ def test_passes_say_why_there_are_none_to_compute(sky):
         404, "no satellite with that norad id")
 
 
+@pytest.mark.db
+def test_the_sweep_counts_everything_above_the_floor_not_only_the_rows_it_returns(sky):
+    now = _utcnow()
+    # a ring of geostationary satellites: in the zenith, then 20 degrees of longitude further each
+    for i in range(5):
+        sky.plant(700001 + i, now, mean_motion=1.0027379, lon=LON + 20.0 * i,
+                  transmitter=(i % 2 == 0))
+    everything = sky.sweep(rf="all", min_elev=0).json()
+    assert [v["norad_id"] for v in everything["visible"]] == [700001 + i for i in range(5)]
+    assert everything["visible_total"] == 5
+
+    cut = sky.sweep(rf="all", min_elev=0, limit=1).json()
+    assert [v["norad_id"] for v in cut["visible"]] == [700001]
+    assert cut["visible_total"] == 5
+    # the floor and the radio filter both change the count
+    assert sky.sweep(rf="all", min_elev=30, limit=1).json()["visible_total"] == 3
+    assert sky.sweep(rf="only", min_elev=0, limit=1).json()["visible_total"] == 3
+
+
+@pytest.mark.db
+def test_an_empty_catalog_gets_the_same_answer_as_an_empty_sky(sky):
+    """Nothing to screen used to be a shorter answer: no computed_at, no count, no floor."""
+    empty = sky.sweep()
+    assert empty.status_code == 200
+    # one satellite, on the other side of the planet
+    sky.plant(700001, _utcnow(), mean_motion=1.0027379, lon=LON + 180.0, transmitter=True)
+    quiet = sky.sweep()
+    assert (empty.json()["visible"], empty.json()["visible_total"]) == ([], 0)
+    assert (quiet.json()["visible"], quiet.json()["visible_total"]) == ([], 0)
+    assert set(empty.json()) - {"note"} == set(quiet.json())
+    assert empty.json()["observer"] == quiet.json()["observer"]
+
+
 def test_a_pass_reads_the_same_whenever_it_is_asked_for():
     """The scan's steps used to be counted from the request, so the same pass had another rise and
     another peak 43 seconds later (76.3 degrees, then 46.7)."""
