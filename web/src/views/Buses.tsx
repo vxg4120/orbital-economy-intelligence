@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState, type RefObject } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   getBus,
@@ -13,12 +13,14 @@ import type {
   BusMethodology,
   BusRow,
   BusSnapshot,
-  BusSort,
 } from "../api/types";
 import { useApi } from "../hooks/useApi";
+import { useListParams, writeList } from "../hooks/useListParams";
+import { useRevealDetail } from "../hooks/useRevealDetail";
+import { useSearchBox } from "../hooks/useSearchBox";
 import { SITE_NAME, useDocumentTitle } from "../seo";
 import { fmtDate, fmtInt, fmtNum, fmtPct } from "../lib/format";
-import { naturalDir, type SortDir } from "../lib/busSort";
+import { naturalDir } from "../lib/busSort";
 import { Panel } from "../components/Panel";
 import { Cell, DataTable, Pager, pastTheEnd, type Column, type SortSpec } from "../components/DataTable";
 import { StatTile } from "../components/StatTile";
@@ -35,7 +37,20 @@ function metricNum(v: number | string | null | undefined): number | null {
 }
 
 const LIMIT = 50;
-const MIN_N_OPTIONS = [1, 5, 25, 100];
+const MIN_N_OPTIONS = ["1", "5", "25", "100"] as const;
+
+/** What the leaderboard's address holds, the defaults first (useListParams). `kind` picks the
+    board, and says which kind an open cohort's slug is. */
+const BOARD = {
+  limit: LIMIT,
+  sorts: [
+    "fleet", "on_orbit", "tto", "sk_share", "station_keeping", "decayed_share", "lifetime",
+    "compliance", "coverage", "name",
+  ],
+  naturalDir,
+  reversible: true,
+  filters: { kind: ["manufacturer", "bus"], min: ["5", "1", "25", "100"] },
+} as const;
 
 /** Why no cohort has a disposal rate (methodology 5.6). */
 const NO_DISPOSAL_VERDICT =
@@ -51,70 +66,48 @@ export function Buses() {
   const [search] = useSearchParams();
   const navigate = useNavigate();
 
-  const kindParam = search.get("kind");
-  const kind: BusGroup | undefined =
-    kindParam === "manufacturer" || kindParam === "bus" ? kindParam : undefined;
-  // a /buses/<slug>?kind=bus deep link opens the matching leaderboard tab, not Manufacturers
-  const [group, setGroup] = useState<BusGroup>(kind ?? "manufacturer");
-  const [sort, setSort] = useState<BusSort>("fleet");
-  const [dir, setDir] = useState<SortDir>("desc");
-  const [minN, setMinN] = useState(5);
-  const [offset, setOffset] = useState(0);
-
-  const [query, setQuery] = useState("");
-  const [debounced, setDebounced] = useState("");
-  useEffect(() => {
-    const t = setTimeout(() => {
-      setDebounced(query);
-      setOffset(0);
-    }, 180);
-    return () => clearTimeout(t);
-  }, [query]);
+  const list = useListParams(BOARD);
+  const { sort, dir, offset, q } = list;
+  const group: BusGroup = list.filters.kind;
+  const box = useSearchBox(q, list.search);
 
   // While searching, drop the cohort floor to 1 so small or young fleets are findable.
-  const searching = debounced.trim() !== "";
+  const searching = q.trim() !== "";
+  const minN = Number(list.filters.min);
   const effMinN = searching ? 1 : minN;
 
   // keep: a sort, page, floor or search change dims the board in place instead of unmounting it;
   // keyed by the group, so the other leaderboard opens with the loader, not this one's rows
   const board = useApi(
-    () => getBuses(group, sort, effMinN, LIMIT, offset, searching ? debounced : undefined, dir),
-    [group, sort, dir, effMinN, offset, debounced],
+    () => getBuses(group, sort, effMinN, LIMIT, offset, searching ? q : undefined, dir),
+    [group, sort, dir, effMinN, offset, q],
     { keep: true, keepKey: group },
   );
   const methodology = useApi(() => getBusMethodology(), []);
 
+  // an address without a kind (a link from the filings) opens whichever kind the slug names
+  const kind = search.get("kind") === null ? undefined : group;
   const detail = useApi<BusDetail | null>(
     () => (slug ? getBus(slug, kind) : Promise.resolve(null)),
     [slug, kind],
   );
+  const heading = useRevealDetail({
+    id: slug ? `${kind}/${slug}` : null,
+    ready: !board.loading && !detail.loading && detail.data !== null,
+  });
   const cohortName = detail.data?.benchmark.name;
   useDocumentTitle(cohortName ? `${cohortName} · Bus benchmarks · ${SITE_NAME}` : undefined);
 
   const sortSpec: SortSpec = { key: `sort:${sort}`, dir };
-  // A second click on the active column reverses it; a new column starts in its natural
-  // direction. The caret in the header reads from the same state, so it cannot drift.
-  const onSort = (key: string) => {
-    const next = key.replace("sort:", "") as BusSort;
-    if (next === sort) {
-      setDir(dir === "asc" ? "desc" : "asc");
-    } else {
-      setSort(next);
-      setDir(naturalDir(next));
-    }
-    setOffset(0);
-  };
+  const onSort = (key: string) => list.sortBy(key.replace("sort:", "") as typeof sort);
+  // The other board, from its first page in its natural order. An open cohort belongs to the board
+  // it was picked from (its slug may name nothing on the other), so it closes; Back opens it again.
   const pickGroup = (g: BusGroup) => {
-    setGroup(g);
-    setSort("fleet");
-    setDir("desc");
-    setOffset(0);
+    if (g === group) return;
+    const filters = { ...list.filters, kind: g };
+    const at = writeList({ page: 1, sort: "fleet", dir: "desc", q, filters }, BOARD).toString();
+    navigate(at ? `/buses?${at}` : "/buses");
   };
-  // A kind flip that arrives by URL (a constituent link, Back/Forward across one) switches the
-  // leaderboard the same way a click on the toggle does: page one, natural sort.
-  useEffect(() => {
-    if (kind && kind !== group) pickGroup(kind);
-  }, [kind]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The columns read the group from the board itself (BusesResponse.group), not from the toggle,
   // so the header, the sub-label and the receipt links always describe the rows they sit on
@@ -274,8 +267,12 @@ export function Buses() {
             </span>
             <input
               type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              ref={box.ref}
+              value={box.draft}
+              onChange={(e) => box.setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") box.commit();
+              }}
               placeholder={group === "manufacturer" ? "Search manufacturers (e.g. Apex, Airbus)" : "Search bus models (e.g. Aries, LEOStar)"}
               aria-label={group === "manufacturer" ? "Search manufacturers" : "Search bus models"}
               autoComplete="off"
@@ -287,14 +284,11 @@ export function Buses() {
               <button
                 key={n}
                 type="button"
-                className={`tab${minN === n ? " is-active" : ""}`}
-                aria-pressed={minN === n}
+                className={`tab${list.filters.min === n ? " is-active" : ""}`}
+                aria-pressed={list.filters.min === n}
                 disabled={searching}
                 title={searching ? "Search matches all cohort sizes" : undefined}
-                onClick={() => {
-                  setMinN(n);
-                  setOffset(0);
-                }}
+                onClick={() => list.set({ filters: { min: n } })}
               >
                 n≥{n}
               </button>
@@ -316,7 +310,7 @@ export function Buses() {
                   title={
                     searching ? (
                       <>
-                        No cohorts match <q className="state__q">{debounced.trim()}</q>
+                        No cohorts match <q className="state__q">{q.trim()}</q>
                       </>
                     ) : (
                       "No cohorts at this floor"
@@ -333,7 +327,7 @@ export function Buses() {
                   columns={columnsFor(data.group)}
                   rows={data.rows}
                   rowKey={(r) => r.slug}
-                  onRowClick={(r) => navigate(`/buses/${r.slug}?kind=${data.group}`)}
+                  onRowClick={(r) => navigate(list.href(`/buses/${r.slug}`, { kind: data.group }))}
                   sort={sortSpec}
                   onSort={onSort}
                   zebra
@@ -346,7 +340,7 @@ export function Buses() {
                   limit={LIMIT}
                   total={data.total}
                   shown={board.loading ? undefined : data.rows.length}
-                  onOffset={setOffset}
+                  onOffset={list.setOffset}
                 />
               ) : null}
             </>
@@ -359,7 +353,7 @@ export function Buses() {
       ) : detail.loading && detail.data === null ? (
         <Loading label="Loading benchmark detail" />
       ) : detail.data ? (
-        <BusDetailPanel detail={detail.data} slug={slug} />
+        <BusDetailPanel detail={detail.data} slug={slug} heading={heading} />
       ) : null}
 
       <Async state={methodology} loadingLabel="Loading methodology">
@@ -369,7 +363,15 @@ export function Buses() {
   );
 }
 
-function BusDetailPanel({ detail, slug }: { detail: BusDetail; slug: string }) {
+function BusDetailPanel({
+  detail,
+  slug,
+  heading,
+}: {
+  detail: BusDetail;
+  slug: string;
+  heading: RefObject<HTMLHeadingElement>;
+}) {
   const b = detail.benchmark;
   // A retired cohort has no live provenance: it is served from its archived snapshot, so every
   // section that reads live receipts is skipped rather than rendered against nothing.
@@ -400,7 +402,9 @@ function BusDetailPanel({ detail, slug }: { detail: BusDetail; slug: string }) {
       ) : null}
       <div className="idhead">
         <div>
-          <h2 className="idhead__name">{b.name}</h2>
+          <h2 ref={heading} className="idhead__name">
+            {b.name}
+          </h2>
           <div className="idhead__badges">
             <span className="badge">{detail.kind === "manufacturer" ? "manufacturer" : "bus model"}</span>
             {retired ? <span className="badge badge--conflict">retired</span> : null}

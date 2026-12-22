@@ -3,19 +3,27 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { MemoryRouter, Route, Routes, useLocation, useNavigate, type NavigateFunction } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import busDetail from "../api/fixtures/bus_detail.json";
+import busBoard from "../api/fixtures/buses.json";
+import { Buses } from "../views/Buses";
 import { Conflicts } from "../views/Conflicts";
 import { Filings } from "../views/Filings";
 import { Review } from "../views/Review";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+/** What the bus page asked the API for: boards by group, sort and offset, details by slug and kind. */
+const asked = vi.hoisted(() => ({ boards: [] as unknown[][], details: [] as unknown[][] }));
+
 // Lists of the live site's length, one numbered row at a time.
 vi.mock("../api/client", async (original) => {
   const never = () => new Promise(() => {});
-  const list = (total: number, row: (n: number) => object) => async (limit: number, offset: number) => ({
+  const page = (total: number, row: (n: number) => object, limit: number, offset: number) => ({
     total,
     rows: Array.from({ length: Math.max(0, Math.min(limit, total - offset)) }, (_, i) => row(offset + i + 1)),
   });
+  const list = (total: number, row: (n: number) => object) => async (limit: number, offset: number) =>
+    page(total, row, limit, offset);
   const conflict = (n: number) => ({ satellite_id: n, norad_id: n, canonical_name: `object ${n}` });
   const filings = list(1435, (n) => ({ filing_key: n, file_number: `SAT-${n}`, documents_n: 0 }));
   const cases = list(400, (n) => ({ case_id: n, case_type: "status_conflict", subject_ref: `norad:${n}` }));
@@ -29,6 +37,19 @@ vi.mock("../api/client", async (original) => {
     getPendingFilings: (_q: string, _slug: string, limit: number, offset: number) => filings(limit, offset),
     getReviewStats: never,
     getReviewCases: (_type: string, _only: string, limit: number, offset: number) => cases(limit, offset),
+    getBuses: async (group: "manufacturer" | "bus", sort: string, minN: number, limit: number, offset: number, q?: string, dir?: string) => {
+      asked.boards.push([group, sort, dir, minN, q, offset]);
+      const first = busBoard[group].rows[0];
+      const rows = page(382, (n) => ({ ...first, slug: `cohort-${n}`, name: `cohort ${n}` }), limit, offset);
+      return { ...busBoard[group], ...rows };
+    },
+    getBus: async (slug: string, kind?: string) => {
+      asked.details.push([slug, kind]);
+      return Object.values(busDetail as Record<string, object>)[0];
+    },
+    getBusMethodology: never,
+    getBusHistory: never,
+    getBusProvenance: never,
   };
 });
 
@@ -45,6 +66,8 @@ function Shell() {
       <Route path="/conflicts" element={<Conflicts />} />
       <Route path="/filings" element={<Filings />} />
       <Route path="/review" element={<Review />} />
+      <Route path="/buses" element={<Buses />} />
+      <Route path="/buses/:slug" element={<Buses />} />
       <Route path="*" element={<p>elsewhere</p>} />
     </Routes>
   );
@@ -74,6 +97,7 @@ describe("a list's page", () => {
     ["/conflicts?tab=decay", "51–100 of 3,554"],
     ["/filings?q=starlink", "101–200 of 1,435"],
     ["/review?only=all", "51–100 of 400"],
+    ["/buses?kind=bus&sort=name", "51–100 of 382"],
   ])("survives Back and a reload on %s", async (at, second) => {
     await open(at);
     await press("Next");
@@ -133,5 +157,59 @@ describe("a row of the review queue", () => {
     await press("Next");
     await act(async () => host.querySelector<HTMLElement>(".case-row")!.click());
     expect(address).toBe("/review/51?type=status_conflict&only=all&page=2");
+  });
+});
+
+/** The board and the cohort opened from it are one page, so they share an address. */
+describe("the bus leaderboard", () => {
+  beforeEach(() => {
+    asked.boards = [];
+    asked.details = [];
+    window.scrollTo = () => {};
+    window.matchMedia = (() => ({ matches: true })) as unknown as typeof window.matchMedia;
+  });
+  const lastBoard = () => asked.boards[asked.boards.length - 1];
+  const pick = () => act(async () => host.querySelector<HTMLElement>("tr.is-link")!.click());
+
+  it("stays where it was when a row is opened, and shows the row's cohort", async () => {
+    await open("/buses");
+    await press("Decayed");
+    await press("Next");
+    await pick();
+    expect(address).toBe("/buses/cohort-51?sort=decayed_share&page=2&kind=manufacturer");
+    expect(asked.details).toContainEqual(["cohort-51", "manufacturer"]);
+    expect(range()).toBe("51–100 of 382");
+    expect(document.activeElement).toBe(host.querySelector(".idhead__name"));
+  });
+
+  it("closes the open cohort with its board: the slug may name nothing on the other one", async () => {
+    await open("/buses/cohort-51?kind=manufacturer&sort=decayed_share&page=2&min=25");
+    await press("Bus models");
+    expect(address).toBe("/buses?kind=bus&min=25");
+    expect(lastBoard()).toEqual(["bus", "fleet", "desc", 25, undefined, 0]);
+    expect(host.querySelector(".idhead")).toBeNull();
+    await navigate(-1);
+    expect(range()).toBe("51–100 of 382");
+    expect(host.querySelector(".idhead")).not.toBeNull();
+  });
+
+  it("opens the board of the kind the address names, and any kind for an address without one", async () => {
+    await open("/buses/a2100?kind=bus");
+    expect(lastBoard()?.[0]).toBe("bus");
+    expect(asked.details).toEqual([["a2100", "bus"]]);
+    await navigate("/buses/a2100");
+    expect(asked.details[asked.details.length - 1]).toEqual(["a2100", undefined]);
+    await press("Next");
+    expect(asked.details[asked.details.length - 1]).toEqual(["a2100", undefined]);
+  });
+
+  it("starts a column in its own direction and turns it around on the second click", async () => {
+    await open("/buses");
+    await press("TTO days");
+    expect(lastBoard()).toEqual(["manufacturer", "tto", "asc", 5, undefined, 0]);
+    await press("TTO days");
+    expect(address).toBe("/buses?sort=tto&dir=desc");
+    await press("Fleet");
+    expect(address).toBe("/buses");
   });
 });
