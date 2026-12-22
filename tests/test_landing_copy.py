@@ -129,7 +129,9 @@ def test_fcc_lead_times_are_measured_from_the_filing(text):
     2019-07-04) led its first prototypes (2023-10-06) by 51."""
     assert "14 months and Kuiper 39 months" not in text
     assert "filed for Starlink Gen1 15 months before its first test satellites launched" in text
-    assert "filed for Kuiper 51 months before its first prototypes launched" in text
+    # Amazon renamed the network Amazon Leo on 2025-11-13; the 2019 filing was for Kuiper
+    assert ("filed for Kuiper (now called Amazon Leo) 51 months before its first prototypes launched"
+            in text)
 
 
 def test_fcc_queue_is_dated_as_a_snapshot(text):
