@@ -55,7 +55,12 @@ export function Colophon() {
     <div className="colophon">
       <span>{SITE_NAME}</span>
       <span>
-        <a href="/api/buses/methodology" target="_blank" rel="noreferrer">
+        {/* the document, as on the Buses page: the API's copy of it is for programs */}
+        <a
+          href="https://github.com/vxg4120/orbital-economy-intelligence/blob/main/docs/BUS_BENCHMARKS_METHODOLOGY.md"
+          target="_blank"
+          rel="noreferrer"
+        >
           bus benchmark methodology
         </a>{" "}
         <span className="num">v{line?.version ?? "—"}</span>
