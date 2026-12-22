@@ -297,6 +297,25 @@ def test_no_text_leaves_the_card_or_covers_another(layout, card):
     assert _collisions(layout(card())) == []
 
 
+@pytest.mark.parametrize(("owner", "shown"), [
+    ("NASA", "payload · NASA"),
+    ("NASA with Canadian Space Agency", "payload · NASA with Canadian Space Agency"),
+    ("Agenzia Spaziale Italiana with Ministero della Difesa",
+     "payload · Agenzia Spaziale Italiana with…"),
+])
+def test_an_owner_too_long_for_its_line_is_cut_and_not_left_out(layout, owner, shown):
+    """The card of COSMO-SkyMed 1 named neither its owner nor the partner, for both together were
+    longer than the line."""
+    assert shown in [text for *_, text in layout(_sat(owner=owner, canonical_status="INACTIVE"))]
+
+
+def test_the_facts_of_a_row_are_written_in_one_size(layout):
+    card = _sat(norad_id=None, cospar_id="1998-067ABC")
+    values = {f.value for f in card.facts}
+    heights = {round(y1 - y0, 3) for _, y0, _, y1, text in layout(card) if text in values}
+    assert len(card.facts) == 4 and len(heights) == 1
+
+
 @pytest.mark.parametrize("card", _AWKWARD.values(), ids=_AWKWARD.keys())
 def test_every_card_is_a_picture_of_the_size_the_head_declares(card):
     png = draw(card(), HOST)
