@@ -17,13 +17,18 @@ the case study lives at /work/mattress-central-shopify/. The owners' first names
 The old anonymous URL (/work/la-mattress-store-shopify/) was listed in a sitemap with lastmod
 2026-12-10 but was never deployed live (PR #2 is unmerged), so no redirect is needed; no page may
 link it and the sitemap must not list it.
+The moving-to-Shopify guide (/blog/move-to-shopify-without-losing-google-traffic/) may say Vib moved
+Mattress Central from WordPress to Shopify and link the case study, but it carries no readout number
+and no claim about what happened to the store's rankings or traffic. Its slug is hyphenated, so it
+does not trip the "without losing google" wording rule the page text still follows.
 DB-free; it reads only the files.
 """
 
+import csv
 import json
 import os
 import re
-from datetime import date
+from datetime import date, datetime, timezone
 from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path
@@ -36,11 +41,12 @@ HOME = LANDING / "index.html"
 CASE = LANDING / "work/mattress-central-shopify/index.html"
 ARTICLE = LANDING / "blog/shopify-ga4-discrepancy/index.html"
 SHOPPING = LANDING / "blog/google-shopping-free-listings/index.html"
+MIGRATION = LANDING / "blog/move-to-shopify-without-losing-google-traffic/index.html"
 CHECKUP = LANDING / "checkup/index.html"
 TRACKING = LANDING / "tracking/index.html"
 CHATGPT = LANDING / "chatgpt/index.html"
 OFFER_PAGES = (CHECKUP, TRACKING, CHATGPT)
-PAGES = (HOME, CASE, ARTICLE, SHOPPING, *OFFER_PAGES)
+PAGES = (HOME, CASE, ARTICLE, SHOPPING, MIGRATION, *OFFER_PAGES)
 CASE_PATH = "/work/mattress-central-shopify/"
 OLD_CASE_PATH = "/work/la-mattress-store-shopify/"
 STORE_URL = "https://mattresscentralstores.com/"
@@ -89,13 +95,20 @@ def test_json_ld_parses(page):
 
 
 DASHES = "[%s]" % (chr(0x2013) + chr(0x2014))
+# Also the figure dash, the horizontal bar and the minus sign, which read as a dash on the page.
+DASH_LIKE = "[%s]" % "".join(chr(c) for c in (0x2012, 0x2013, 0x2014, 0x2015, 0x2212))
+DASH_ENTITY = re.compile(r"&(?:mdash|ndash|horbar|minus|#821[0-3]|#8722|#x201[2-5]|#x2212);?", re.I)
 
 
 def test_no_en_or_em_dash(page):
-    """Checked in the raw HTML and in the decoded JSON-LD, where an escaped \\u2014 hides."""
-    html, _ = page
+    """Checked in the raw HTML and in the decoded JSON-LD, where an escaped \\u2014 hides, and
+    after decoding entities: &mdash; and &#8212; reach the reader as a dash all the same."""
+    html, text = page
     assert not re.search(DASHES, html)
     assert not re.search(DASHES, json.dumps(_ld(html), ensure_ascii=False))
+    assert not DASH_ENTITY.search(html), DASH_ENTITY.search(html)[0]
+    for where in (unescape(html), text):
+        assert not re.search(DASH_LIKE, where)
 
 
 class _Tags(HTMLParser):
@@ -160,11 +173,28 @@ def test_internal_links_resolve():
             assert target.exists(), f"{path.name}: {href} has no file behind it"
 
 
+def test_link_fragments_point_at_an_id_that_exists():
+    """The short-version boxes and the nav jump to ids (#launch, /#contact): renaming a heading id
+    or mistyping a link would leave the jump dead without breaking any page."""
+    ids = {path: {attrs["id"] for _, attrs in _tags(path.read_text(encoding="utf-8")) if "id" in attrs}
+           for path in PAGES}
+    for path in PAGES:
+        for href in re.findall(r'href="((?:/[^"#?]*)?#[^"]+)"', path.read_text(encoding="utf-8")):
+            target_path, fragment = href.split("#", 1)
+            if not target_path:
+                target = path
+            else:
+                target = LANDING / target_path.lstrip("/") / "index.html"
+            assert target in ids, f"{path.name}: {href} points outside the checked pages"
+            assert fragment in ids[target], f"{path.name}: {href} has no id behind it"
+
+
 def test_sitemap_lists_the_consulting_pages():
     sitemap = (LANDING / "sitemap.xml").read_text(encoding="utf-8")
     for loc in ("https://vibcreates.com/", f"https://vibcreates.com{CASE_PATH}",
                 "https://vibcreates.com/blog/shopify-ga4-discrepancy/", "https://vibcreates.com/lab/",
                 "https://vibcreates.com/blog/google-shopping-free-listings/",
+                "https://vibcreates.com/blog/move-to-shopify-without-losing-google-traffic/",
                 "https://vibcreates.com/checkup/", "https://vibcreates.com/tracking/",
                 "https://vibcreates.com/chatgpt/"):
         assert f"<loc>{loc}</loc>" in sitemap
@@ -187,7 +217,8 @@ def test_sitemap_lists_every_page():
 def test_sitemap_lastmod_is_not_in_the_future():
     sitemap = (LANDING / "sitemap.xml").read_text(encoding="utf-8")
     for lastmod in re.findall(r"<lastmod>([^<]+)</lastmod>", sitemap):
-        assert date.fromisoformat(lastmod) <= date.today(), lastmod
+        # UTC, as CI runs: a date that is today in UTC is still tomorrow on a Pacific laptop at night
+        assert date.fromisoformat(lastmod) <= datetime.now(timezone.utc).date(), lastmod
 
 
 def _meta(html: str, attr: str, name: str) -> str:
@@ -206,8 +237,8 @@ def test_head_snippets_follow_the_headline_rule(page):
             assert "Oct 30 to Dec 11, 2026" in snippet and "season" in snippet
 
 
-@pytest.mark.parametrize("path", (CASE, ARTICLE, SHOPPING, *OFFER_PAGES),
-                         ids=("case", "article", "shopping", "checkup", "tracking", "chatgpt"))
+@pytest.mark.parametrize("path", (CASE, ARTICLE, SHOPPING, MIGRATION, *OFFER_PAGES),
+                         ids=("case", "article", "shopping", "migration", "checkup", "tracking", "chatgpt"))
 def test_meta_description_fits_a_search_snippet(path):
     """Google cuts snippets off at about 155 to 160 characters."""
     assert len(_meta(path.read_text(encoding="utf-8"), "name", "description")) <= 160
@@ -376,12 +407,18 @@ def test_no_client_order_amount_is_published(page):
         assert amount not in html
 
 
+# "without losing Google", and the same promise with a word slipped in: "without losing your
+# Google traffic", "without losing any rankings". Spaces only, so the hyphenated slug of the
+# moving-to-Shopify guide does not match.
+WITHOUT_LOSING = r"without losing (?:(?:your|any|its|their) )?(?:google|(?:google )?(?:traffic|rankings?))"
+
+
 def test_no_rankings_held_claim(page):
     """Average position was about the same (11.8 to 11.7), but the searches behind it changed and
     Dec 1 to 11 was 12.2, so the pages say "about the same", never that rankings held."""
     html, _ = page
     assert not re.search(r"rankings held|held (its|their) (google )?rankings|held through|"
-                         r"no drop|without losing google", html, re.I)
+                         r"no drop|" + WITHOUT_LOSING, html, re.I)
 
 
 def test_case_study_says_what_the_average_position_does_not_prove():
@@ -490,6 +527,7 @@ def test_homepage_links_case_and_article():
     assert f'href="{CASE_PATH}"' in html
     assert 'href="/blog/shopify-ga4-discrepancy/"' in html
     assert 'href="/blog/google-shopping-free-listings/"' in html
+    assert 'href="/blog/move-to-shopify-without-losing-google-traffic/"' in html
 
 
 def test_homepage_work_card_makes_no_unwindowed_search_claim():
@@ -513,7 +551,7 @@ def test_case_study_does_not_overstate_the_launch_work():
 
 BANNED_TREND_CLAIMS = re.compile(
     r"started landing|kept building|more people finding|78% more people|rankings held|"
-    r"held (its|their) (google )?rankings|held through|no drop|without losing google", re.I)
+    r"held (its|their) (google )?rankings|held through|no drop|" + WITHOUT_LOSING, re.I)
 
 
 def test_no_page_claims_trends_the_readout_lacks(page):
@@ -697,6 +735,342 @@ def test_shopping_article_is_linked_from_the_related_pages():
     case = CASE.read_text(encoding="utf-8")
     line = next(li for li in re.findall(r"<li>.*?</li>", case, re.S) if SHOPPING_PATH in li)
     assert not re.findall(FIGURE, line), line
+
+
+# ---- the moving-to-Shopify article ----------------------------------------------------------------
+
+MIGRATION_PATH = "/blog/move-to-shopify-without-losing-google-traffic/"
+REDIRECT_TEMPLATE_PATH = "/downloads/redirect-map-template.csv"
+REDIRECT_TEMPLATE = LANDING / REDIRECT_TEMPLATE_PATH.lstrip("/")
+# Shopify's English help page says addresses that start with these cannot be redirected.
+UNREDIRECTABLE = ("/apps", "/application", "/cart", "/carts", "/orders", "/services")
+# Not on the English help page as far as search excerpts show, but listed in a reply on Shopify's
+# forum and on some translated versions of the page. WooCommerce's main shop page sits at /shop/.
+REPORTED_UNREDIRECTABLE = ("/shop",)
+SHOP_THREAD = "https://community.shopify.com/t/how-can-i-redirect-the-automatically-created-shop-page-to-my-homepage/125520"
+
+
+def test_migration_article_is_a_dated_article_by_vib():
+    html = MIGRATION.read_text(encoding="utf-8")
+    ld = _ld(html)
+    assert ld["@type"] == "Article"
+    assert ld["author"]["@id"] == "https://vibcreates.com/#vib"
+    assert ld["author"]["name"] == "Vibhav Gupta"
+    assert ld["datePublished"] == "2026-12-22"
+    assert date.fromisoformat(ld["dateModified"]) >= date.fromisoformat(ld["datePublished"])
+    assert ld["mainEntityOfPage"] == f"https://vibcreates.com{MIGRATION_PATH}"
+    assert '<meta property="article:published_time" content="2026-12-22" />' in html
+    assert '<time datetime="2026-12-22">' in html
+
+
+def test_migration_article_title_fits_a_search_result():
+    title = re.search(r"<title>(.*?)</title>", MIGRATION.read_text(encoding="utf-8"), re.S)[1]
+    assert len(unescape(title)) <= 65, unescape(title)
+    assert "Shopify" in title and "Google" in title
+
+
+def test_migration_article_publisher_is_a_full_node():
+    ld = _ld(MIGRATION.read_text(encoding="utf-8"))
+    assert ld["publisher"]["@type"] == "Organization"
+    assert ld["publisher"]["name"] == "vibcreates"
+
+
+def test_migration_article_keeps_its_external_citations_as_links():
+    html = MIGRATION.read_text(encoding="utf-8")
+    for url in ("https://developers.google.com/search/docs/crawling-indexing/site-move-with-url-changes",
+                "https://support.google.com/webmasters/answer/9370220",
+                "https://support.google.com/webmasters/answer/7440203",
+                "https://support.google.com/webmasters/answer/7451001",
+                "https://support.google.com/webmasters/answer/9008080",
+                "https://support.google.com/business/answer/6218037",
+                "https://support.google.com/analytics/answer/15884203",
+                "https://support.google.com/analytics/answer/16424072",
+                "https://help.shopify.com/en/manual/online-store/menus-and-links/url-redirect",
+                "https://help.shopify.com/en/manual/migrating-to-shopify/url-redirect",
+                "https://help.shopify.com/en/manual/migrating-to-shopify/migrating-from-woocommerce",
+                "https://help.shopify.com/en/manual/promoting-marketing/seo/find-site-map",
+                "https://help.shopify.com/en/manual/online-store/themes/password-page",
+                "https://help.shopify.com/en/manual/domains/add-a-domain/connecting-domains/connect-domain-manual",
+                "https://woocommerce.com/document/permalinks/",
+                "https://www.screamingfrog.co.uk/seo-spider/pricing/"):
+        assert f'href="{url}"' in html, url
+    # A few inline, beside the facts that carry weight, not only in the Sources list.
+    body = html[html.index("<h1"):html.index("<h2>Sources</h2>")]
+    for url in ("https://developers.google.com/search/docs/crawling-indexing/site-move-with-url-changes",
+                "https://help.shopify.com/en/manual/online-store/menus-and-links/url-redirect",
+                "https://support.google.com/webmasters/answer/9370220",
+                SHOP_THREAD,
+                "https://www.searchenginejournal.com/google-crawling-indexing-recovery-timing-ranges/591829/",
+                "https://changelog.shopify.com/posts/legacy-customer-accounts-are-now-deprecated"):
+        assert f'href="{url}"' in body, url
+    # ... and every source cited inline is in the Sources list too.
+    sources = html[html.index("<h2>Sources</h2>"):]
+    for url in set(re.findall(r'href="(https?://[^"]+)"', body)) - {STORE_URL, "https://search.google.com/test/rich-results"}:
+        assert f'href="{url}"' in sources, url
+
+
+def test_migration_article_ends_with_a_tracked_email_cta():
+    html = MIGRATION.read_text(encoding="utf-8")
+    assert re.search(r'<a class="btn" href="mailto:[^"]+" data-cta="article-migration-checkup">', html)
+    for href in ("/checkup/", "/tracking/", "/blog/shopify-ga4-discrepancy/"):
+        assert f'href="{href}"' in html, href
+
+
+def test_migration_article_quotes_no_help_page_wording():
+    """The help pages could not be opened from here, so the article paraphrases them: any quote
+    is a short menu or report label, never a sentence lifted from Google or Shopify."""
+    html = MIGRATION.read_text(encoding="utf-8")
+    text = _text(MIGRATION)
+    assert text.count('"') % 2 == 0, "an unpaired quote would pair up the wrong stretches of text"
+    long_quotes = {q for q in re.findall("[\"\u201c](.*?)[\"\u201d]", text) if len(q) >= 25}
+    assert not long_quotes, long_quotes
+    assert not re.search("[\u2018\u2019\u201c\u201d]", html), "curly quotes can hide a lifted sentence"
+    assert not re.search(r"<(?:blockquote|q)\b", html, re.I)
+
+
+KEPT_CLAIMS = re.compile(
+    r"(?:kept|keeps|held|holds|saved|lost no|didn't lose|did not lose) (?:all |every |any )?"
+    r"(?:of )?(?:its |their |the |his |her )?(?:google )?(?:rankings?|traffic|visits|clicks|positions?)|"
+    r"(?:rankings?|traffic|positions?) (?:was |were |all )?(?:held|kept|stayed|unchanged|intact)", re.I)
+
+
+def test_migration_article_promises_nothing_and_cites_no_client_numbers():
+    """A how-to for store owners: no ranking or traffic promise, and no Mattress Central or
+    CannMenus figure (the readout's consent covers the case study, not this guide). It tells
+    the reader up front that nobody can promise a result."""
+    html = MIGRATION.read_text(encoding="utf-8")
+    text = _text(MIGRATION)
+    for where in (text, " ".join(_head_snippets(html).values())):
+        assert not _promises(where), _promises(where)
+    for where in (text, _head_text(html)):
+        assert not re.search(r"cann\s*menus", where, re.I)
+        assert not set(re.findall(FIGURE, where)) & READOUT_FIGURES
+        assert not KEPT_CLAIMS.search(where), KEPT_CLAIMS.search(where)[0]
+    assert not re.search(r"mattress\s*central", _head_text(html), re.I)
+    assert "Nobody can promise" in text
+    assert "Google Analytics 4 (GA4) is the current version" in text
+
+
+# On this page a traffic promise is naturally a denial ("you won't lose any traffic"), which the
+# shared _promises() check lets through as a "no". So the guide gets its own list with no exemption
+# for negatives. It stays on this page: the case study and the Shopping guide use some of these
+# words honestly ("It won't guarantee sales"). A word list cannot be complete, so a person still
+# reads new copy for promises it does not name.
+TRAFFIC_PROMISES = re.compile(
+    r"guarantee|"
+    r"(?:won't|will not|don't|do not|never|no) (?:lose|drop|dip|loss)\w*\b[^.]{0,40}(?:traffic|rankings?|visits|clicks|sales)|"
+    r"(?:traffic|rankings?|visits|clicks|sales) (?:will not|won't|did not|didn't|do not|don't) (?:drop|fall|dip|change)|"
+    r"(?:will|you'll) keep (?:all |every )?(?:of )?your (?:google )?(?:traffic|rankings?|visits|clicks)|"
+    r"(?:lose|loses|losing|lost) (?:no|zero) (?:google )?(?:traffic|rankings?|visits|clicks|sales)", re.I)
+
+
+def test_migration_article_makes_no_traffic_promise_even_as_a_denial():
+    html = MIGRATION.read_text(encoding="utf-8")
+    for where in (_text(MIGRATION), _head_text(html)):
+        match = TRAFFIC_PROMISES.search(where)
+        assert not match, match[0]
+    for promise in ("I guarantee you won't lose any Google traffic.", "Follow this and you won't lose any traffic.",
+                    "Do this and your traffic will not drop.", "Follow this and you will keep all of your traffic.",
+                    "At the last store I moved, search visits did not fall.", "Lose no traffic."):
+        assert TRAFFIC_PROMISES.search(promise), promise
+    assert re.search(WITHOUT_LOSING, "move without losing your Google traffic", re.I)
+    assert re.search(WITHOUT_LOSING, "move without losing Google visibility", re.I)
+    assert not re.search(WITHOUT_LOSING, MIGRATION_PATH, re.I)
+
+
+# Every number the guide prints, so a new one (a client result, a made-up statistic) has to be
+# added here on purpose: the byline date (22, 2026), the first 30 days, 301 and 404, the 500 free
+# crawler addresses, the 1,000-row export, Search Console's 16 months, the 48 hours for a domain
+# and its certificate, the ?p=123 example and the 4 of Google Analytics 4.
+MIGRATION_NUMBERS = {"1,000", "123", "16", "2026", "22", "30", "301", "4", "404", "48", "500"}
+
+
+def test_migration_article_prints_only_its_known_numbers():
+    numbers = set(re.findall(r"(?<![A-Za-z])\d+(?:,\d{3})*(?:\.\d+)?%?", _text(MIGRATION)))
+    assert numbers <= MIGRATION_NUMBERS, numbers - MIGRATION_NUMBERS
+
+
+def test_migration_article_names_the_store_once_with_no_number_or_result():
+    """The guide may say Vib did this move for Mattress Central and link the case study. It gives
+    no number, date window or result for the store, and says nothing about what its rankings or
+    traffic did: those live in the case study with their windows and caveats."""
+    html = MIGRATION.read_text(encoding="utf-8")
+    body = html[html.index("<main>"):html.index("</main>")]
+    mentions = [p for p in re.findall(r"<(?:p|li|summary|td|h[1-6])\b[^>]*>(.*?)</(?:p|li|summary|td|h[1-6])>",
+                                      body, re.S) if re.search(r"mattress\s*central", p, re.I)]
+    assert len(mentions) == 1, mentions
+    assert len(re.findall(r"mattress\s*central", _text(MIGRATION), re.I)) == 1
+    para = mentions[0]
+    assert _store_link(para) and f'href="{CASE_PATH}"' in para
+    shown = unescape(re.sub(r"<[^>]+>", "", para))
+    assert "an independent Los Angeles mattress and furniture store" in shown
+    assert "from WordPress to Shopify" in shown
+    assert not re.search(r"\d", shown), shown
+    assert not re.search(r"rank|traffic|clicks|position|visits|percent|more often|grew|rose|lift", shown, re.I), shown
+    # No date window either, spelled out or not ("in late October"). "May" only as the month.
+    assert not re.search(r"\b(?:January|February|March|April|June|July|August|September|October|November|"
+                         r"December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)\b|\bMay \d|\bin May\b", shown), shown
+    assert not re.search(r"\b(?:late|early|mid)\b|\bweeks?\b|\bmonths?\b", shown, re.I), shown
+
+
+def test_migration_article_explains_its_jargon_in_plain_words():
+    """Store owners read this, so each term is explained where it first appears."""
+    text = _text(MIGRATION)
+    first = text.index("Search Console")
+    assert text[first - len("Google "):].startswith(
+        "Google Search Console (Google's free report on which searches show your site)")
+    for term, explained in (("redirect", "A redirect is a forwarding address for a web page"),
+                            ("301", "the kind called a 301"),
+                            ("404", "page-not-found error, also called a 404"),
+                            ("sitemap", "A sitemap is a file that lists a site's pages for search engines"),
+                            ("crawler", "A crawler is a program that follows every link on a site"),
+                            ("DNS", "DNS is the setting at your domain company")):
+        start = text.index(explained)
+        # the term's first use is inside its explanation, or in the sentence leading into it
+        assert start - 60 <= text.index(term) <= start + len(explained), term
+    assert text.index("A redirect is a forwarding address") < text.index("the kind called a 301")
+
+
+def test_migration_article_leaves_out_what_could_not_be_confirmed():
+    """Figures the research flagged as wrong for this case or unconfirmed stay out: the 180 days
+    of the Change of Address page (a domain change, not a platform switch), a hop count for
+    redirect chains (sources disagree), Shopify's redirect limits, a printed IP address (the
+    admin shows the current one) and directory "NAP" advice Google never gave."""
+    html = MIGRATION.read_text(encoding="utf-8")
+    text = _text(MIGRATION)
+    assert not re.search(r"\b180\b|\bhops?\b|100,000|20,000,000|\bNAP\b|\d+\.\d+\.\d+\.\d+", text)
+    assert "generally for at least a year" in text
+    assert "My own rule of thumb, not Google's" in text
+    # Reported by store owners, not confirmed by Shopify: said as a report, with its source.
+    for claim, source in (("question mark", "https://community.shopify.com/t/how-can-i-successfully-redirect-my-old-php-urls-to-new-shopify-urls/203489"),
+                          ("drops the final slash", "https://community.shopify.com/t/url-mit-slash-endung-zu-shopify-url-weiterleiten/219757")):
+        item = next(li for li in re.findall(r"<li>.*?</li>", html, re.S) if claim in li)
+        assert "Store owners" in item and "report" in item and f'href="{source}"' in item, claim
+    # /shop is not on the English help page: it is credited to the forum reply, never to the help page.
+    item = next(li for li in re.findall(r"<li>.*?</li>", html, re.S) if "<code>/shop</code>" in li)
+    listed, reported = item.split("<code>/shop</code>")[0], item.split("<code>/services</code>", 1)[1]
+    assert all(f"<code>{prefix}</code>" in listed for prefix in UNREDIRECTABLE)
+    assert "forum" in reported and f'href="{SHOP_THREAD}"' in reported
+    assert "I haven't seen Shopify say" in item
+    # Passwords: new Shopify stores sign customers in with an emailed code, so nobody sets one.
+    assert "one-time code" in text and not re.search(r"set a new (?:one|password)", text)
+
+
+def test_migration_article_is_linked_from_the_homepage_and_sitemap():
+    home = HOME.read_text(encoding="utf-8")
+    start = home.index('<div class="k">Recent work</div>')
+    card = home[start:home.index("</section>", start)]
+    assert f'href="{MIGRATION_PATH}"' in card
+    sitemap = (LANDING / "sitemap.xml").read_text(encoding="utf-8")
+    assert (f"<loc>https://vibcreates.com{MIGRATION_PATH}</loc><lastmod>2026-12-22</lastmod>") in sitemap
+
+
+def test_migration_article_is_linked_from_the_case_study():
+    """The case study's launch bullet points readers to the how-to, in a line with no figure,
+    and the guide links back."""
+    case = CASE.read_text(encoding="utf-8")
+    line = next(li for li in re.findall(r"<li>.*?</li>", case, re.S) if MIGRATION_PATH in li)
+    assert "A safe launch" in line
+    assert not re.findall(FIGURE, line) and not re.search(r"\d", re.sub(r"<[^>]+>", "", line)), line
+    assert f'href="{CASE_PATH}"' in MIGRATION.read_text(encoding="utf-8")
+
+
+def test_migration_article_is_linked_from_the_related_pages():
+    """The GA4 article and /tracking/ both mention the store's move to Shopify, so each points
+    readers to the how-to. The link sits in its own paragraph with no figure and no store name:
+    the guide is never paired with a Mattress Central result."""
+    for path in (ARTICLE, TRACKING):
+        html = path.read_text(encoding="utf-8")
+        para = next(p for p in re.findall(r"<p\b[^>]*>.*?</p>", html, re.S) if MIGRATION_PATH in p)
+        shown = unescape(re.sub(r"<[^>]+>", "", para))
+        assert not re.search(r"\d", shown), shown
+        assert not re.search(r"mattress\s*central", shown, re.I), shown
+
+
+class _Tables(HTMLParser):
+    """For each <table>: whether it sits inside a div.scroll, and the scope of each of its <th>."""
+
+    def __init__(self):
+        super().__init__()
+        self.divs: list[bool] = []
+        self.tables: list[tuple[bool, list[str]]] = []
+        self._open = False
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == "div":
+            self.divs.append("scroll" in (attrs.get("class") or "").split())
+        elif tag == "table":
+            self.tables.append((any(self.divs), []))
+            self._open = True
+        elif tag == "th" and self._open:
+            self.tables[-1][1].append(attrs.get("scope") or "")
+
+    def handle_endtag(self, tag):
+        if tag == "div" and self.divs:
+            self.divs.pop()
+        elif tag == "table":
+            self._open = False
+
+
+def test_tables_sit_in_a_scroll_box_and_scope_their_headers(page):
+    """html and body clip sideways overflow, so a table outside a .scroll box would be cut off at
+    the screen edge on a phone with no way to reach the rest; and every header cell says whether
+    it heads a column or a row, for screen readers."""
+    html, _ = page
+    parser = _Tables()
+    parser.feed(html)
+    for in_scroll_box, scopes in parser.tables:
+        assert in_scroll_box
+        assert scopes and all(scope in ("col", "row") for scope in scopes), scopes
+
+
+def test_migration_example_table_stacks_on_a_phone():
+    """Under 640px each row becomes a block, and each address cell prints its column label from
+    data-label, since the header row is hidden there. The table also has a caption."""
+    html = MIGRATION.read_text(encoding="utf-8")
+    assert '<div class="scroll stack">' in html
+    table = html[html.index("<table>"):html.index("</table>")]
+    assert "<caption>" in table
+    cells = re.findall(r"<td\b([^>]*)>", table)
+    assert cells and all(re.search(r'data-label="Redirect (?:from|to)"', cell) for cell in cells)
+    css = (LANDING / "css/site.css").read_text(encoding="utf-8")
+    assert ".article .stack td::before{content:attr(data-label)" in css
+    assert "white-space:nowrap" not in css[css.index(".article .scroll"):css.index(".stats{")]
+
+
+def test_every_page_carries_the_homepage_ga4_id(page):
+    """Each page has its own copy of the tracking snippet. When the GA4 id is filled in on the
+    homepage it has to be filled in everywhere, or those pages send no lead events."""
+    html, _ = page
+    home_id = re.search(r'\bga4:\s*"([^"]*)"', HOME.read_text(encoding="utf-8"))[1]
+    assert re.findall(r'\bga4:\s*"([^"]*)"', html) == [home_id]
+
+
+def test_redirect_template_is_a_starter_sheet_the_article_offers_for_download():
+    """Two columns under the labels of Shopify's redirect form, five rows of made-up addresses
+    that Shopify could redirect, and the same rows shown in the article's example table. The
+    article tells the reader to check the headings against Shopify's own sample file."""
+    with REDIRECT_TEMPLATE.open(encoding="utf-8", newline="") as handle:
+        rows = list(csv.reader(handle))
+    assert rows[0] == ["Redirect from", "Redirect to"]
+    examples = rows[1:]
+    assert len(examples) == 5
+    assert len({old for old, _ in examples}) == 5
+    html = MIGRATION.read_text(encoding="utf-8")
+    table = html[html.index("<table>"):html.index("</table>")]
+    for old, new in examples:
+        assert old.startswith("/") and new.startswith("/") and old != new
+        assert "example" in old and "example" in new, (old, new)
+        assert not old.startswith(UNREDIRECTABLE + REPORTED_UNREDIRECTABLE), old
+        assert re.match(r"/(products|collections|pages|blogs)/", new), new
+        assert f"<code>{old}</code>" in table and f"<code>{new}</code>" in table
+    raw = REDIRECT_TEMPLATE.read_text(encoding="utf-8")
+    assert not re.search(DASHES, raw) and "mattresscentral" not in raw.lower()
+    assert html.count(f'<a href="{REDIRECT_TEMPLATE_PATH}" download>') == 2
+    text = _text(MIGRATION)
+    assert "Check the headings against Shopify's sample file." in text
+    assert "rename my headings to match" in text
 
 
 # ---- the offer pages: /checkup/, /tracking/ and the free /chatgpt/ snapshot --------------------
@@ -1049,7 +1423,7 @@ def test_offer_pages_are_linked_from_the_site():
     for name, slug in (("Website & Google Checkup", "checkup"), ("Know What's Bringing Customers In", "tracking")):
         assert catalog[name]["url"] == f"https://vibcreates.com/{slug}/"
         assert catalog[name]["itemOffered"] == {"@id": f"https://vibcreates.com/{slug}/#offer"}
-    for path in (CASE, ARTICLE, SHOPPING):
+    for path in (CASE, ARTICLE, SHOPPING, MIGRATION):
         html = path.read_text(encoding="utf-8")
         for href in ("/checkup/", "/tracking/", "/chatgpt/"):
             assert f'href="{href}"' in html, (path.name, href)
