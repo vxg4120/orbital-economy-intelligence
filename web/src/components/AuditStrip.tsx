@@ -20,7 +20,7 @@ const KUIPER_ORDER = {
 const LINGERING_FLEETS_NOTE =
   "Only the eight fleets whose Space-Track element history has been loaded since mid-2025 are counted: SpaceX, Eutelsat with OneWeb, Planet Labs, Spire, Iridium, ICEYE, Capella Space and Amazon.";
 
-/** The AUDIT row: three live reads that carry the auditor thesis — Kuiper's deployment gap, the
+/** The AUDIT row: three live reads that carry the auditor thesis — Amazon Leo's deployment gap, the
     inactive payloads left loitering high, and the objects the catalog still calls active while the
     physics says they are falling. */
 export function AuditStrip({ summary }: { summary: AuditSummary }) {
@@ -64,7 +64,7 @@ function KuiperMilestone({ summary }: { summary: AuditSummary }) {
       }d = ~${fmtInt(projected)} by ${k.deadline} (need ${fmtInt(k.required)}).`;
 
   return (
-    <Panel title="Kuiper milestone" meta={`FCC 50% · ${fmtInt(k.required)} by ${monthYear(k.deadline)}`}>
+    <Panel title="Amazon Leo milestone" meta={`FCC 50% · ${fmtInt(k.required)} by ${monthYear(k.deadline)}`}>
       <div className="kuiper">
         <div className="kuiper__head">
           <span className="kuiper__count num">{fmtInt(k.deployed_total)}</span>
@@ -86,7 +86,7 @@ function KuiperMilestone({ summary }: { summary: AuditSummary }) {
           aria-valuenow={Math.round(pct)}
           aria-valuemin={0}
           aria-valuemax={100}
-          aria-label={`Kuiper deployment toward ${fmtInt(k.required)}`}
+          aria-label={`Amazon Leo deployment toward ${fmtInt(k.required)}`}
         >
           <div
             className={`meter__fill${short || missed ? " is-warn" : ""}`}
@@ -145,7 +145,8 @@ function KuiperMilestone({ summary }: { summary: AuditSummary }) {
         </p>
         {missed && k.deadline === KUIPER_ORDER.deadline ? (
           <p className="hint">
-            The FCC did not extend this deadline, but its June 2026 order (
+            Amazon Leo was called Project Kuiper until November 2025, and the FCC&apos;s orders still
+            use that name. The FCC did not extend this deadline, but its June 2026 order (
             <a href={KUIPER_ORDER.url} target="_blank" rel="noreferrer">
               {KUIPER_ORDER.id}
             </a>
@@ -211,13 +212,13 @@ function DecayTile({ count }: { count: number }) {
   return (
     <div
       className="decay-tile"
-      title="Objects the catalog calls ACTIVE whose mean altitude, from the GP element history, is at least 15 km below their first 90 days on record and fell by more than 0.25 km between the last two 14-day means"
+      title="Satellites the catalog calls ACTIVE whose mean altitude, from the GP element history, is at least 15 km below their first 90 days on record and fell by more than 0.25 km between the last two 14-day means"
     >
-      <span className="decay-tile__label">catalog says active, physics says decaying</span>
+      <span className="decay-tile__label">cataloged as active, and losing altitude</span>
       <span className="decay-tile__value num">{fmtInt(count)}</span>
       <span className="decay-tile__sub">
-        objects at least 15 km below their early orbit and still falling by more than 0.25 km every
-        two weeks
+        satellites at least 15 km below their early orbit and still falling by more than 0.25 km
+        every two weeks, pulled down by the air or lowered by their operator
       </span>
     </div>
   );

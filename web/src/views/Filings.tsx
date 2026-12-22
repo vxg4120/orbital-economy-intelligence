@@ -69,8 +69,8 @@ export function Filings() {
             with the FCC and have not yet been granted, denied, dismissed or surrendered. An
             application can come years before the satellites it describes, because Starlink Gen1
             was filed about 15 months before its first test satellites flew and about 30 months
-            before its first operational batch, and Kuiper was filed about 51 months before its
-            first launch. A pending new application can describe satellites that are in no
+            before its first operational batch, and Amazon filed for Kuiper, now called Amazon Leo,
+            about 51 months before its first launch. A pending new application can describe satellites that are in no
             tracking catalog yet, while a pending modification or special temporary authority can
             concern satellites that are already flying. Builder-cohort chips link to the
             scoreboard page whose corporate group filed.

@@ -54,7 +54,7 @@ operators:
   - name: Amazon
     country: United States
     class: commercial
-    aliases: [Kuiper, Project Kuiper, Amazon Kuiper, Kuiper Systems]
+    aliases: [Amazon Leo, Kuiper, Project Kuiper, Amazon Kuiper, Kuiper Systems]
     satcat_codes: []
     gcat_codes: [KUIP, AMAZ]
 

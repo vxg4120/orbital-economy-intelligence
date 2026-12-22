@@ -882,7 +882,8 @@ export function ConstellationRace({ s }: { s: StoriesResponse }) {
       </div>
       <p className="hint story__hint">
         Counted by current owner, so Starlink is every SpaceX payload and OneWeb includes
-        Eutelsat&apos;s other satellites. Each chart has its own vertical scale, starting at zero.
+        Eutelsat&apos;s other satellites. Amazon Leo is the network that was called Project Kuiper
+        until November 2025. Each chart has its own vertical scale, starting at zero.
         {through && a.since && a.pending_payloads > 0
           ? ` ${plural(a.pending_payloads, "payload")} launched since ${longDate(
               a.since,

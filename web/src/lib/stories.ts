@@ -26,7 +26,7 @@ export function operatorName(op: string | null): string {
 export const CONSTELLATION_NAMES: Record<string, { name: string; owner: string }> = {
   starlink: { name: "Starlink", owner: "SpaceX" },
   oneweb: { name: "OneWeb", owner: "Eutelsat" },
-  kuiper: { name: "Kuiper", owner: "Amazon" },
+  kuiper: { name: "Amazon Leo", owner: "Amazon" }, // Project Kuiper until 2025-11-13
   qianfan: { name: "Qianfan", owner: "Shanghai Spacecom" },
   guowang: { name: "Guowang", owner: "China SatNet" },
 };
