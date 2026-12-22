@@ -22,7 +22,7 @@ Labs satellite shared its shell with about 963 objects from other operators.
   recomputing the bins in api/routers/operators.py from mv_latest_gp_element. Because: the view
   is the documented metric, and one definition cannot drift from another. The cost is that a
   view change reaches production only through scripts/apply_metrics.py, which the nightly does
-  not run (see Constraints).
+  not run (until 2026-12-22; see Interfaces & dependencies).
 - 2026-11-13: compute every operator's block in one query and keep it in the warm cache
   (api/cache.py), served from the detail endpoint. Rejected: a per-request query filtered to one
   operator. Because: the view aggregates the whole field on every read either way, and the
