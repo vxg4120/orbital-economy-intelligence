@@ -94,7 +94,7 @@ export function Buses() {
   );
   const heading = useRevealDetail({
     id: slug ? `${kind}/${slug}` : null,
-    ready: !board.loading && !detail.loading && detail.data !== null,
+    ready: !board.loading && !detail.loading,
   });
   const cohortName = detail.data?.benchmark.name;
   useDocumentTitle(cohortName ? `${cohortName} · Bus benchmarks · ${SITE_NAME}` : undefined);
@@ -356,7 +356,9 @@ export function Buses() {
       </Panel>
 
       {slug === undefined ? null : detail.error ? (
-        <ErrorState message={detail.error} onRetry={detail.reload} />
+        <div ref={heading}>
+          <ErrorState message={detail.error} onRetry={detail.reload} />
+        </div>
       ) : detail.loading && detail.data === null ? (
         <Loading label="Loading benchmark detail" />
       ) : detail.data ? (

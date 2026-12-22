@@ -38,8 +38,10 @@ vi.mock("../api/client", async (original) => {
     applicant_slug: n === 1 ? "ffly" : null,
   }));
   const cases = list(400, (n) => ({ case_id: n, case_type: "status_conflict", subject_ref: `norad:${n}` }));
+  const real = await original<typeof import("../api/client")>();
+  const { ApiError } = real;
   return {
-    ...(await original<object>()),
+    ...real,
     getStats: never,
     getConflictsStatus: list(34, conflict),
     getConflictsDecay: list(3554, conflict),
@@ -56,6 +58,7 @@ vi.mock("../api/client", async (original) => {
     },
     getBus: async (slug: string, kind?: string) => {
       asked.details.push([slug, kind]);
+      if (slug === "none-such") throw new ApiError("404 no such cohort for /buses/none-such", 404);
       return Object.values(busDetail as Record<string, object>)[0];
     },
     getBusMethodology: never,
@@ -237,6 +240,13 @@ describe("the bus leaderboard", () => {
     expect(asked.details).toContainEqual(["cohort-51", "manufacturer"]);
     expect(range()).toBe("51–100 of 382");
     expect(document.activeElement).toBe(host.querySelector(".idhead__name"));
+  });
+
+  it("shows the word that a cohort was not found, which stands under the whole board", async () => {
+    await open("/buses/none-such");
+    const word = host.querySelector("[role=alert]")!;
+    expect(word.textContent).toContain("Not found");
+    expect(document.activeElement).toBe(word.parentElement);
   });
 
   it("closes the open cohort with its board: the slug may name nothing on the other one", async () => {
