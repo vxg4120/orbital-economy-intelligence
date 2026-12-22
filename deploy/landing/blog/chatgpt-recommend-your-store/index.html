@@ -67,7 +67,7 @@
 
     <p class="lede">Ask ChatGPT where to buy what you sell in your area, and it names a few stores. Maybe yours is one of them. Maybe it isn't, or it has your hours wrong. This guide explains where those answers come from, how to check what ChatGPT says about your store today, and the short list of things you can do about it.</p>
 
-    <p>One honest note first. Nobody can promise that ChatGPT will recommend your store, and you can't pay for it either. OpenAI, the company that makes ChatGPT, says that claiming your store's listing with it does not guarantee a better place in its answers or more sales. What you can do is make the right facts about you easy to find.</p>
+    <p>One honest note first. Nobody can promise that ChatGPT will recommend your store, and you can't pay for it either. OpenAI, the company that makes ChatGPT, has started letting owners claim a listing for their store (<a href="#listings">more below</a>). It says that claiming one does not guarantee a better place in its answers or more sales. What you can do is make the right facts about you easy to find.</p>
 
     <p>Everything here is as of December 2026, and ChatGPT changes fast. I link the help page behind each fact. Open it before you act on a detail.</p>
 
@@ -85,16 +85,16 @@
     </div>
 
     <h2 id="where">Where ChatGPT's answers about stores come from</h2>
-    <p>When a question needs fresh information, ChatGPT can search the web. OpenAI's help page says it turns the question into one or more searches, sends them to outside search companies, and writes its answer from what comes back, with links to its sources (<a href="https://help.openai.com/en/articles/9237897-searching-the-web-with-chatgpt" rel="noopener">OpenAI Help Center: Searching the web with ChatGPT</a>). The page doesn't name those companies.</p>
-    <p>For stores, OpenAI's pages describe two more things that feed in:</p>
+    <p>When a question needs fresh information, ChatGPT can search the web. OpenAI's help page says it turns the question into one or more searches, sends them to outside search companies, and writes its answer from what comes back, with links to its sources (<a href="https://help.openai.com/en/articles/9237897-searching-the-web-with-chatgpt" rel="noopener">OpenAI Help Center: Searching the web with ChatGPT</a>). The page links the privacy policies of two companies: Microsoft, which runs the Bing search engine, and Shopify. It doesn't say which one handles which kind of question.</p>
+    <p>For stores, OpenAI's pages describe two more things that feed in. The first is on that same help page:</p>
     <ul>
-      <li><strong>Where the person is.</strong> ChatGPT may estimate the city or region from the person's internet connection, and may share that location with outside companies that supply local information. OpenAI doesn't name those either.</li>
+      <li><strong>Where the person is.</strong> ChatGPT may estimate the city or region from the person's internet connection, and may share that location with outside companies that supply local information. OpenAI doesn't name those.</li>
       <li><strong>Business listings.</strong> OpenAI now keeps listings of businesses, which owners can claim (<a href="#listings">more below</a>).</li>
     </ul>
-    <p>How does it decide the order? OpenAI says only that automated systems weigh things like relevance and how recent a source is, and that an outside search company's own ranking shapes the order of sources (<a href="https://openai.com/transparency-and-content-moderation/" rel="noopener">OpenAI: Transparency and content moderation</a>). There's no published recipe.</p>
+    <p>How does it decide the order? OpenAI says automated systems weigh things like what the person means, relevance and how recent a source is. It adds that an outside search company's own ranking can affect the order of the sources listed beside an answer (<a href="https://openai.com/transparency-and-content-moderation/" rel="noopener">OpenAI: Transparency and content moderation</a>). There's no published recipe.</p>
 
     <h3>Why two people get different answers</h3>
-    <p>OpenAI's help pages give some of the reasons:</p>
+    <p>OpenAI's help page gives the first two of these reasons (<a href="https://help.openai.com/en/articles/9237897-searching-the-web-with-chatgpt" rel="noopener">OpenAI Help Center: Searching the web with ChatGPT</a>). The third is one to plan for, even without an official explanation:</p>
     <ul>
       <li><strong>Place.</strong> The answer depends on where ChatGPT thinks the person is.</li>
       <li><strong>Person.</strong> If someone has ChatGPT's memory switched on, it may use what it remembers about them to reword the search. OpenAI's example is a vegan in San Francisco who asks for restaurants nearby: ChatGPT may search for vegan restaurants in San Francisco.</li>
@@ -113,62 +113,64 @@
       </li>
       <li><strong>Open a fresh chat</strong> at <code>chatgpt.com</code>. If you can, use a private browser window without signing in, so nothing ChatGPT remembers about you steers the answer. That's my suggestion, not OpenAI's.</li>
       <li><strong>Ask each question.</strong> If an answer shows no links, tell it to search the web.</li>
-      <li><strong>Write down what you see.</strong> Note the date, the question, whether your store appears, how it's described, which other stores are named and which sources are linked. Check your address, your hours and what you sell.</li>
-      <li><strong>Ask again on another day.</strong> If the results are for the wrong area, OpenAI's tip is to put the city or neighborhood in the question.</li>
+      <li><strong>Write down what you see.</strong> Note the date, the question, whether your store appears, how it's described, which other stores are named and which sources are linked. Sources are the websites ChatGPT links in its answer. OpenAI's help page says there may also be a Sources button that lists them. Open each one. Check your address, your hours and what you sell.</li>
+      <li><strong>Ask again on another day.</strong> If the results are for the wrong area, OpenAI's help page suggests asking it to search again with a specific location (<a href="https://help.openai.com/en/articles/9237897-searching-the-web-with-chatgpt" rel="noopener">OpenAI Help Center: Searching the web with ChatGPT</a>). Your city or neighborhood works.</li>
     </ol>
     <p>The sources are the useful part. Those are the pages ChatGPT leaned on for your kind of question, in your area. Your effort goes there first.</p>
     <p>Short on time? My <a href="/chatgpt/">free ChatGPT snapshot</a> is this check, done for you. I ask the questions, save the exact answers with the date, and email you one page. No logins and no payment.</p>
 
     <h2 id="crawler">Let OpenAI's search crawler read your site</h2>
     <p>A crawler is a program that visits web pages and reads them so they can turn up in search. The one that matters here is called OAI-SearchBot. OpenAI's crawler page says it's the one used to show websites in ChatGPT's search answers. The same page says a site that blocks it won't be shown in those answers, though a plain link to the site may still appear (<a href="https://developers.openai.com/api/docs/bots" rel="noopener">OpenAI: Overview of OpenAI crawlers</a>).</p>
+    <p>OpenAI has said any website can choose to appear in ChatGPT search (<a href="https://openai.com/index/introducing-chatgpt-search/" rel="noopener">OpenAI: Introducing ChatGPT search</a>). In practice, that means letting this crawler in. Being let in is not the same as being shown.</p>
     <p>Websites tell crawlers what they may read in a small text file called robots.txt. To check yours:</p>
     <ol>
       <li>In your browser, type your website's address followed by <code>/robots.txt</code>.</li>
       <li>Look for a line that says <code>User-agent: OAI-SearchBot</code> or <code>User-agent: *</code>. The star means every crawler.</li>
-      <li>If the line under either one says <code>Disallow: /</code>, the crawler is shut out of your whole site. The star line doesn't count if OAI-SearchBot has lines of its own.</li>
-      <li>If neither is there, or they only name a few folders, you're open.</li>
+      <li>Read the lines below that name, down to the next User-agent line. A line that is just <code>Disallow: /</code>, with nothing after the slash, shuts the crawler out of your whole site. A line with something after the slash, like <code>Disallow: /cart</code>, only closes that one part. If OAI-SearchBot has lines of its own, skip the star's.</li>
+      <li>If neither name is there, you're open. If the lines only close some parts, the rest is open. Closing things like the cart and checkout is normal. Just check that none of the closed parts holds your product or information pages.</li>
     </ol>
-    <p>On Shopify, the file is written for you, and Shopify's help page explains how to edit it (<a href="https://help.shopify.com/en/manual/promoting-marketing/seo/editing-robots-txt" rel="noopener">Shopify Help Center: Editing robots.txt</a>). If a security service guards your site, ask whoever set it up to check that OAI-SearchBot gets through. OpenAI says a robots.txt change takes about 24 hours to reach its search.</p>
+    <p>On Shopify, the file is written for you, and Shopify's help page explains how to edit it (<a href="https://help.shopify.com/en/manual/promoting-marketing/seo/editing-robots-txt" rel="noopener">Shopify Help Center: Editing robots.txt</a>). Some websites also sit behind a separate service that turns away unwanted robots. If someone looks after your site for you, ask them whether anything blocks OAI-SearchBot. OpenAI says a robots.txt change takes about 24 hours to reach its search.</p>
     <p>You may also see GPTBot in the file. That's OpenAI's crawler for training its AI models. OpenAI says the two settings are separate, so blocking GPTBot doesn't by itself take you out of ChatGPT's search answers.</p>
 
     <h2 id="basics">Make the basics the same everywhere</h2>
     <p>ChatGPT builds its answer from the pages its search brings back. If your website gives one set of hours and an old listing gives another, ChatGPT has no way to know which is right. That's my reasoning, not a rule OpenAI has published.</p>
-    <p>So pick one correct version of your name, address, phone number, hours and what you sell, and use it word for word everywhere. Start with your own website: put those facts on a page as plain text, not only inside a photo. OpenAI has said any website can choose to appear in ChatGPT search (<a href="https://openai.com/index/introducing-chatgpt-search/" rel="noopener">OpenAI: Introducing ChatGPT search</a>). Then correct each source from your ten-minute check that you're able to edit.</p>
+    <p>So pick one correct version of your name, address, phone number, hours and what you sell, and use it word for word everywhere. Start with your own website: put those facts on a page as plain text, not only inside a photo. Then correct each source from your ten-minute check that you're able to edit.</p>
 
     <h2 id="listings">Claim the listings that matter</h2>
 
     <h3>OpenAI's own listing</h3>
-    <p>In November 2026 OpenAI announced Businesses in ChatGPT. It calls it a beta, meaning it's still being tested (<a href="https://openai.com/index/introducing-businesses-chatgpt/" rel="noopener">OpenAI: Introducing Businesses in ChatGPT</a>). On a page called Business Hub, an owner can claim the business, correct its details, and see how often ChatGPT mentioned it.</p>
-    <p>OpenAI's setup guide says a local store should search Business Hub for its existing listing, then prove ownership by phone, business email, website domain or a Shopify account (<a href="https://help.openai.com/en/articles/20001635-setting-up-your-business-on-chatgpt" rel="noopener">OpenAI Help Center: Setting up your business on ChatGPT</a>). OpenAI reviews each change, so it can take a while to show.</p>
-    <p>Two limits, both from OpenAI's own pages. Claiming does not guarantee a better place in ChatGPT's answers or more sales. And ChatGPT may still use other sources when it answers questions about your business (<a href="https://openai.com/business/businesses-in-chatgpt/" rel="noopener">OpenAI: Businesses in ChatGPT</a>).</p>
-    <p>I haven't been able to confirm whether a local shop outside the US can claim its listing yet, or whether claiming will stay free. Check the setup guide for today's rules.</p>
+    <p>In November 2026 OpenAI announced Businesses in ChatGPT. It calls it a beta, meaning it's still being tested (<a href="https://openai.com/index/introducing-businesses-chatgpt/" rel="noopener">OpenAI: Introducing Businesses in ChatGPT</a>). On a page called Business Hub, an owner can claim the business, correct its details, and see how often ChatGPT mentioned it. OpenAI's setup guide says to sign in to ChatGPT on the web and choose Business Hub in the menu at the side (<a href="https://help.openai.com/en/articles/20001635-setting-up-your-business-on-chatgpt" rel="noopener">OpenAI Help Center: Setting up your business on ChatGPT</a>).</p>
+    <p>The guide says a local store should search there for its existing listing, then prove ownership with one of the methods it's offered, such as phone, business email, website domain or a Shopify account. You may also be asked to prove who you are, for example with a government ID. OpenAI reviews each change, so it can take a while to show.</p>
+    <p>Two limits, both from OpenAI's own pages. Claiming does not guarantee a better place in ChatGPT's answers or more sales (<a href="https://openai.com/business/businesses-in-chatgpt/" rel="noopener">OpenAI: Businesses in ChatGPT</a>). And the setup guide says ChatGPT may still use other sources when it answers questions about your business.</p>
+    <p>Outside the US, OpenAI says some listings can be claimed, using the business phone number or website domain. I haven't found a price for claiming on OpenAI's pages. Check the setup guide for today's rules.</p>
 
     <h3>The listings ChatGPT already cites</h3>
     <p>Go back to your list of sources. If a directory or a review site shows up there, claim your page on it and correct it. ChatGPT showed it to you, so it matters for you.</p>
-    <p>Beyond that, the only listing companies I've seen OpenAI name are OpenTable, Resy and Yelp, and only for booking restaurant tables (<a href="https://help.openai.com/en/articles/6825453-chatgpt-release-notes" rel="noopener">OpenAI Help Center: ChatGPT release notes</a>). Axios reported in July 2026 that Yelp licenses its reviews and business details to OpenAI for ChatGPT's answers (<a href="https://finance.yahoo.com/media-advertising/articles/exclusive-yelp-deal-pushes-local-130005436.html" rel="noopener">Axios, via Yahoo Finance</a>). That's press reporting, not an OpenAI statement.</p>
+    <p>Beyond that, OpenAI's release notes name OpenTable, Resy and Yelp, but only for booking restaurant tables (<a href="https://help.openai.com/en/articles/6825453-chatgpt-release-notes" rel="noopener">OpenAI Help Center: ChatGPT release notes</a>). Axios reported in July 2026 that Yelp licenses its reviews and business details to OpenAI for ChatGPT's answers (<a href="https://finance.yahoo.com/media-advertising/articles/exclusive-yelp-deal-pushes-local-130005436.html" rel="noopener">Axios, via Yahoo Finance</a>). That's press reporting, not an OpenAI statement. For a store, the takeaway is small: if Yelp has a page for you, check that it's right. I wouldn't pay for a bundle of directory listings on the strength of ChatGPT.</p>
     <p>Keep your Google Business Profile (your store's listing on Google Search and Maps) right for the people who find you on Google. I haven't seen OpenAI say that ChatGPT reads it, and the blog posts that claim to know contradict each other.</p>
-    <p>On reviews: ask happy customers for honest ones, and reply to them. Don't buy them.</p>
+    <p>On reviews: ask your customers for honest ones, whatever they thought, and reply to them. Don't buy them.</p>
 
     <h2 id="products">If you sell online: your product details</h2>
     <p>OpenAI's shopping help page says the products ChatGPT shows are not ads, and that not every product is shown. It picks them using details such as price and description, which come from the stores themselves or from outside companies. The stores selling a product are ordered on things like availability, price and quality (<a href="https://help.openai.com/en/articles/11128490-shopping-with-chatgpt-search" rel="noopener">OpenAI Help Center: Shopping with ChatGPT Search</a>).</p>
 
     <h3>On Shopify</h3>
-    <p>Shopify's help pages say ChatGPT is active by default for eligible stores. It's part of what Shopify calls agentic storefronts, its name for selling through AI assistants (<a href="https://help.shopify.com/en/manual/online-sales-channels/agentic-storefronts/chatgpt" rel="noopener">Shopify Help Center: ChatGPT</a>). Check yours in the Shopify admin under Sales channels, then Agentic. The help pages list what a store needs:</p>
+    <p>Shopify's help pages say ChatGPT is active by default for eligible stores. It's part of what Shopify calls agentic storefronts, its name for selling through AI assistants (<a href="https://help.shopify.com/en/manual/online-sales-channels/agentic-storefronts/chatgpt" rel="noopener">Shopify Help Center: ChatGPT</a>). Check yours in the Shopify admin under Sales channels, then Agentic. The help pages list several things a store needs, including:</p>
     <ul>
       <li>It sells to customers in the United States, wherever the store itself is based.</li>
-      <li>The store isn't behind a password. Each product has a title, an image and a price, and is published to the online store (<a href="https://help.shopify.com/en/manual/shopify-catalog/requirements" rel="noopener">Shopify Help Center: Shopify Catalog requirements</a>).</li>
+      <li>The store isn't behind a password. Each product has a title, an image and a price above zero, and is published to the online store (<a href="https://help.shopify.com/en/manual/shopify-catalog/requirements" rel="noopener">Shopify Help Center: Shopify Catalog requirements</a>).</li>
       <li>Your Terms of service, Privacy policy and Return and refund policy are filled in under Settings &gt; Policies.</li>
+      <li>You've agreed to Shopify's extra terms for agentic storefronts.</li>
     </ul>
-    <p>Shopify says there are no fees for selling in ChatGPT beyond your standard payment processing fees. OpenAI says Shopify stores need no extra setup on its side (<a href="https://help.openai.com/en/articles/20001241-shopping-from-shopify-merchants-in-chatgpt" rel="noopener">OpenAI Help Center: Shopping from Shopify merchants in ChatGPT</a>). Being eligible isn't the same as being shown, and Shopify's help pages say so (<a href="https://help.shopify.com/en/manual/online-sales-channels/agentic-storefronts/products" rel="noopener">Shopify Help Center: Products in agentic storefronts</a>).</p>
+    <p>Shopify says there are no fees for selling in ChatGPT beyond your standard payment processing fees. OpenAI's shopping help page says Shopify stores need no extra work on their side, and it has a short page for them too (<a href="https://help.openai.com/en/articles/20001241-shopping-from-shopify-merchants-in-chatgpt" rel="noopener">OpenAI Help Center: Shopping from Shopify merchants in ChatGPT</a>). Being eligible isn't the same as being shown, and Shopify's help pages say so (<a href="https://help.shopify.com/en/manual/online-sales-channels/agentic-storefronts/products" rel="noopener">Shopify Help Center: Products in agentic storefronts</a>).</p>
 
     <h3>Not on Shopify</h3>
-    <p>OpenAI's merchant page lets stores apply to send it a product feed, a file that lists your products with their prices and stock. As of December 2026 there's a waiting list (<a href="https://chatgpt.com/merchants/" rel="noopener">OpenAI: Power product discovery in ChatGPT</a>). Its setup guide describes a second route: a verified business can upload a product file in Business Hub. OpenAI says connecting a feed does not guarantee that ChatGPT recommends your products.</p>
+    <p>OpenAI's merchant page lets stores apply to send it a product feed, a file that lists your products with their prices and stock. As of December 2026 there's a waiting list (<a href="https://chatgpt.com/merchants/" rel="noopener">OpenAI: Power product discovery in ChatGPT</a>). OpenAI's setup guide describes a second route: a verified business can upload a product file in Business Hub (<a href="https://help.openai.com/en/articles/20001635-setting-up-your-business-on-chatgpt" rel="noopener">OpenAI Help Center: Setting up your business on ChatGPT</a>). The same guide says connecting a feed does not guarantee that ChatGPT recommends your products.</p>
     <p>You'll read that special code on product pages, called schema or structured data, puts products into ChatGPT. I found no OpenAI page that says so. It's still worth having for Google: see <a href="/blog/google-shopping-free-listings/">how to get your products on Google Shopping for free</a>.</p>
 
     <h2 id="bing">Set up Bing's two free tools</h2>
-    <p>This step is a sensible guess. OpenAI says ChatGPT's search uses outside search companies. The only one I've seen it name is Bing, Microsoft's search engine, in its help page for company and school accounts (<a href="https://help.openai.com/en/articles/10093903-chatgpt-search-for-enterprise-and-edu" rel="noopener">OpenAI Help Center: ChatGPT search for Enterprise and Edu</a>). Nothing from OpenAI or Microsoft says a Bing listing puts a store into ChatGPT's answers. Both tools are free, and they help with Bing itself.</p>
+    <p>This step is a sensible guess. OpenAI says ChatGPT's search uses outside search companies. Its search help page links Microsoft's privacy policy, and Microsoft runs Bing. Its help page for company and school accounts names Bing outright (<a href="https://help.openai.com/en/articles/10093903-chatgpt-search-for-enterprise-and-edu" rel="noopener">OpenAI Help Center: ChatGPT search for Enterprise and Edu</a>). Nothing from OpenAI or Microsoft says a Bing listing puts a store into ChatGPT's answers. Both tools are free, and they help with Bing itself.</p>
     <ul>
-      <li><strong>Bing Webmaster Tools.</strong> This is Bing's free report on your site. You can import your site from Google Search Console (Google's free report on which searches show your site). Then send Bing your sitemap, the file that lists your site's pages (<a href="https://www.bing.com/webmasters/help/add-and-verify-site-12184f8b" rel="noopener">Bing Webmaster Tools: Add and verify your site</a>).</li>
+      <li><strong>Bing Webmaster Tools.</strong> This is Bing's free report on your site. You can import your site from Google Search Console (Google's free report on which searches show your site). Then check that Bing has your sitemap, the file that lists your site's pages, and add it if it doesn't. On Shopify it's your website's address followed by <code>/sitemap.xml</code> (<a href="https://help.shopify.com/en/manual/promoting-marketing/seo/find-site-map" rel="noopener">Shopify Help Center: Finding and submitting your sitemap</a>; <a href="https://www.bing.com/webmasters/help/add-and-verify-site-12184f8b" rel="noopener">Bing Webmaster Tools: Add and verify your site</a>).</li>
       <li><strong>Bing Places for Business.</strong> This is a free listing for Bing search and Bing Maps. You can import it from your Google Business Profile (<a href="https://www.bing.com/forbusiness/help/syncGoogleBusinessProfile" rel="noopener">Bing Places for Business: Sync with Google Business Profile</a>).</li>
     </ul>
 
@@ -179,14 +181,14 @@
       <li>Change the first column of the table to Session source / medium.</li>
       <li>Type <code>chatgpt</code> in the search box above the table.</li>
     </ol>
-    <p>OpenAI's FAQ for website owners, as other guides quote it, says ChatGPT adds a short label to the links people click: <code>utm_source=chatgpt.com</code> (<a href="https://help.openai.com/en/articles/12627856" rel="noopener">OpenAI Help Center: Publishers and Developers FAQ</a>; <a href="https://precisian.io/blog/en/posts/utm-source-chatgpt-com/" rel="noopener">Precisian's write-up</a>). I couldn't confirm that the FAQ still reads this way in December 2026, so go by what shows up in your own report.</p>
-    <p>Google's help page also lists a GA4 channel called AI Assistant, with ChatGPT as one example (<a href="https://support.google.com/analytics/answer/9756891" rel="noopener">Google Analytics Help: Default channel group</a>). That one is new, so expect it to change.</p>
+    <p>OpenAI's FAQ for website owners, as other guides quote it, said ChatGPT adds a short label to the links people click: <code>utm_source=chatgpt.com</code> (<a href="https://precisian.io/blog/en/posts/utm-source-chatgpt-com/" rel="noopener">Precisian's write-up</a>). I couldn't confirm that on OpenAI's own site in December 2026, so go by what shows up in your report.</p>
+    <p>GA4 also sorts visits into broad groups it calls channels, like Organic Search and Direct. Google's help page lists one called AI Assistant, with ChatGPT as an example (<a href="https://support.google.com/analytics/answer/9756891" rel="noopener">Google Analytics Help: Default channel group</a>). That one is new, so expect it to change.</p>
     <p>One caution. A person who hears about you from ChatGPT may phone or walk in without clicking anything. Read these numbers as a floor, not a full count.</p>
     <p>To have call taps, forms and online sales tied to where they came from, see <a href="/tracking/">Know What's Bringing Customers In</a>. If your Shopify sales and GA4 disagree, start with <a href="/blog/shopify-ga4-discrepancy/">why your Shopify sales and Google Analytics don't match</a>.</p>
 
     <h2 id="limits">What doesn't work, and what nobody knows</h2>
     <ul>
-      <li><strong>Paying for a recommendation.</strong> ChatGPT does have ads. OpenAI's help page says it began testing them in the US in February 2026 (<a href="https://help.openai.com/en/articles/20001047" rel="noopener">OpenAI Help Center: Ads in ChatGPT</a>). It says ads are labeled and shown apart from the answer. It also says ads do not influence ChatGPT's answers, and that advertisers have no ability to shape, rank or alter them. So you can buy a labeled ad. You can't buy the answer.</li>
+      <li><strong>Paying for a recommendation.</strong> ChatGPT does have ads. OpenAI began testing them in the US in February 2026 (<a href="https://openai.com/index/testing-ads-in-chatgpt/" rel="noopener">OpenAI: Testing ads in ChatGPT</a>). OpenAI's help page says ads are labeled and shown apart from the answer. It also says ads do not influence ChatGPT's answers, and that advertisers have no ability to shape, rank or alter them (<a href="https://help.openai.com/en/articles/20001047" rel="noopener">OpenAI Help Center: Ads and privacy controls in ChatGPT</a>). So you can buy a labeled ad. You can't buy the answer.</li>
       <li><strong>Buying a sure thing.</strong> Be wary of anyone who guarantees you a place in ChatGPT's answers. OpenAI's terms for business listings say it does not guarantee any particular placement, ranking or visibility (<a href="https://openai.com/policies/businesses-in-chatgpt-terms/" rel="noopener">OpenAI: Businesses in ChatGPT Terms</a>).</li>
       <li><strong>Knowing the recipe.</strong> OpenAI doesn't publish how ChatGPT orders the stores in an answer, or which companies supply its local information. Anyone who says they know is guessing.</li>
     </ul>
@@ -202,7 +204,7 @@
     <p>You can do all of this yourself. Get help if:</p>
     <ul>
       <li>You don't have time to run the questions and keep the record</li>
-      <li>Your robots.txt file or your site's security settings are a mystery to you</li>
+      <li>You want the listings and pages ChatGPT cites corrected for you</li>
       <li>You can see visits from ChatGPT but can't tell whether they become customers</li>
     </ul>
     <p>The <a href="/chatgpt/"><strong>free ChatGPT snapshot</strong></a> is the place to start. You get one page: the exact answers with the date, whether your store appears, which competitors it names, which sources it cites, and three practical things to fix. No logins, no access to your accounts, no payment. It can't promise you a place in the answers, and neither can I.</p>
@@ -219,13 +221,13 @@
       <li><a href="https://openai.com/index/introducing-chatgpt-search/" rel="noopener">OpenAI: Introducing ChatGPT search</a></li>
       <li><a href="https://openai.com/transparency-and-content-moderation/" rel="noopener">OpenAI: Transparency and content moderation</a></li>
       <li><a href="https://developers.openai.com/api/docs/bots" rel="noopener">OpenAI: Overview of OpenAI crawlers</a></li>
-      <li><a href="https://help.openai.com/en/articles/12627856" rel="noopener">OpenAI Help Center: Publishers and Developers FAQ</a></li>
       <li><a href="https://openai.com/index/introducing-businesses-chatgpt/" rel="noopener">OpenAI: Introducing Businesses in ChatGPT</a></li>
       <li><a href="https://openai.com/business/businesses-in-chatgpt/" rel="noopener">OpenAI: Businesses in ChatGPT</a></li>
       <li><a href="https://help.openai.com/en/articles/20001635-setting-up-your-business-on-chatgpt" rel="noopener">OpenAI Help Center: Setting up your business on ChatGPT</a></li>
       <li><a href="https://openai.com/policies/businesses-in-chatgpt-terms/" rel="noopener">OpenAI: Businesses in ChatGPT Terms</a></li>
       <li><a href="https://help.openai.com/en/articles/6825453-chatgpt-release-notes" rel="noopener">OpenAI Help Center: ChatGPT release notes</a></li>
-      <li><a href="https://help.openai.com/en/articles/20001047" rel="noopener">OpenAI Help Center: Ads in ChatGPT</a></li>
+      <li><a href="https://openai.com/index/testing-ads-in-chatgpt/" rel="noopener">OpenAI: Testing ads in ChatGPT</a></li>
+      <li><a href="https://help.openai.com/en/articles/20001047" rel="noopener">OpenAI Help Center: Ads and privacy controls in ChatGPT</a></li>
       <li><a href="https://help.openai.com/en/articles/11128490-shopping-with-chatgpt-search" rel="noopener">OpenAI Help Center: Shopping with ChatGPT Search</a></li>
       <li><a href="https://chatgpt.com/merchants/" rel="noopener">OpenAI: Power product discovery in ChatGPT</a></li>
       <li><a href="https://help.openai.com/en/articles/20001241-shopping-from-shopify-merchants-in-chatgpt" rel="noopener">OpenAI Help Center: Shopping from Shopify merchants in ChatGPT</a></li>
@@ -234,6 +236,7 @@
       <li><a href="https://help.shopify.com/en/manual/shopify-catalog/requirements" rel="noopener">Shopify Help Center: Shopify Catalog requirements</a></li>
       <li><a href="https://help.shopify.com/en/manual/online-sales-channels/agentic-storefronts/products" rel="noopener">Shopify Help Center: Products in agentic storefronts</a></li>
       <li><a href="https://help.shopify.com/en/manual/promoting-marketing/seo/editing-robots-txt" rel="noopener">Shopify Help Center: Editing robots.txt</a></li>
+      <li><a href="https://help.shopify.com/en/manual/promoting-marketing/seo/find-site-map" rel="noopener">Shopify Help Center: Finding and submitting your sitemap</a></li>
       <li><a href="https://www.bing.com/webmasters/help/add-and-verify-site-12184f8b" rel="noopener">Bing Webmaster Tools: Add and verify your site</a></li>
       <li><a href="https://www.bing.com/forbusiness/help/syncGoogleBusinessProfile" rel="noopener">Bing Places for Business: Sync with Google Business Profile</a></li>
       <li><a href="https://support.google.com/analytics/answer/9756891" rel="noopener">Google Analytics Help: Default channel group</a></li>

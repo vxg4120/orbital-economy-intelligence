@@ -1052,12 +1052,12 @@ CHATGPT_GUIDE_SOURCES = (
     "https://openai.com/index/introducing-chatgpt-search/",
     "https://openai.com/transparency-and-content-moderation/",
     "https://developers.openai.com/api/docs/bots",
-    "https://help.openai.com/en/articles/12627856",
     "https://openai.com/index/introducing-businesses-chatgpt/",
     "https://openai.com/business/businesses-in-chatgpt/",
     "https://help.openai.com/en/articles/20001635-setting-up-your-business-on-chatgpt",
     "https://openai.com/policies/businesses-in-chatgpt-terms/",
     "https://help.openai.com/en/articles/6825453-chatgpt-release-notes",
+    "https://openai.com/index/testing-ads-in-chatgpt/",
     "https://help.openai.com/en/articles/20001047",
     "https://help.openai.com/en/articles/11128490-shopping-with-chatgpt-search",
     "https://chatgpt.com/merchants/",
@@ -1067,6 +1067,7 @@ CHATGPT_GUIDE_SOURCES = (
     "https://help.shopify.com/en/manual/shopify-catalog/requirements",
     "https://help.shopify.com/en/manual/online-sales-channels/agentic-storefronts/products",
     "https://help.shopify.com/en/manual/promoting-marketing/seo/editing-robots-txt",
+    "https://help.shopify.com/en/manual/promoting-marketing/seo/find-site-map",
     "https://www.bing.com/webmasters/help/add-and-verify-site-12184f8b",
     "https://www.bing.com/forbusiness/help/syncGoogleBusinessProfile",
     "https://support.google.com/analytics/answer/9756891",
@@ -1269,18 +1270,23 @@ def test_chatgpt_guide_words_what_could_not_be_confirmed_as_a_report():
     # The link label: quoted second-hand, and said to be unconfirmed.
     (para,) = _guide_blocks("utm_source=chatgpt.com</code>")
     assert "as other guides quote it" in para and "I couldn't confirm" in para
-    assert f'href="{UTM_WRITE_UP}"' in para and 'href="https://help.openai.com/en/articles/12627856"' in para
+    assert f'href="{UTM_WRITE_UP}"' in para
+    # The FAQ's address reportedly opens a different page since late 2026, so it is not linked.
+    assert "articles/12627856" not in CHATGPT_GUIDE.read_text(encoding="utf-8")
     # Yelp's data deal is press reporting, credited to the outlet.
     (para,) = _guide_blocks("Axios reported")
     assert f'href="{YELP_REPORT}"' in para and "press reporting, not an OpenAI statement" in para
     # Bing is a guess, and said to be one.
-    (para,) = _guide_blocks("The only one I've seen it name is Bing")
+    (para,) = _guide_blocks("names Bing outright")
     assert "sensible guess" in para
     assert "Nothing from OpenAI or Microsoft says a Bing listing puts a store into ChatGPT's answers" in para
+    # Google's review policy forbids asking only happy customers.
+    (para,) = _guide_blocks("On reviews:")
+    assert "whatever they thought" in para and "happy" not in para
     for hedge in ("I haven't found an OpenAI page that explains why",
                   "That's my suggestion, not OpenAI's",
                   "That's my reasoning, not a rule OpenAI has published",
-                  "I haven't been able to confirm whether a local shop outside the US can claim its listing",
+                  "I haven't found a price for claiming on OpenAI's pages",
                   "I haven't seen OpenAI say that ChatGPT reads it",
                   "I found no OpenAI page that says so",
                   "As of December 2026 there's a waiting list",
