@@ -156,6 +156,7 @@ export function Resolver() {
         <input
           ref={box.ref}
           type="search"
+          enterKeyHint="search"
           value={box.draft}
           onChange={(e) => box.setDraft(e.target.value)}
           placeholder="Search by name, NORAD id, or COSPAR (e.g. Starlink, 25544, 1998-067A)"

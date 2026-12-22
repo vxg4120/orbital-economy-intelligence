@@ -923,7 +923,9 @@ catalogs contradict, lists that forgot where the reader was, and failures at nig
 - [ ] scripts/build_gold_queue.py has its own owner map and joins on the raw GCAT status ("R?").
 - [ ] Only three operators have a curated English name (web/public/operator-names.json).
 - [ ] A decay date known only to the month reads as an exact day on /reachability.
-- [ ] Checked in Chromium only: no Safari, Firefox or real phone.
+- [x] Checked in Chromium only until 2026-12-22. Since then also in Firefox 162 and WebKitGTK 2.52, which is Safari's
+      engine: every page shows the same text at 1,280 and 390 px, without a script error or a sideways scroll, and
+      searching, sorting, filters, Back, the tour and a sweep work. A real phone is still to be tried.
 
 # The last review of the merged version, 2026-12-22
 

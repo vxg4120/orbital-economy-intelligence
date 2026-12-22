@@ -274,6 +274,7 @@ export function Buses() {
             </span>
             <input
               type="search"
+              enterKeyHint="search"
               ref={box.ref}
               value={box.draft}
               onChange={(e) => box.setDraft(e.target.value)}

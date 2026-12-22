@@ -583,6 +583,7 @@ function NextPasses({
           <input
             ref={box.ref}
             type="search"
+            enterKeyHint="search"
             value={box.draft}
             onChange={(e) => box.setDraft(e.target.value)}
             placeholder="Name, NORAD number or COSPAR id"

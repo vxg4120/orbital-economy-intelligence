@@ -186,6 +186,7 @@ export function Operators() {
         <input
           ref={box.ref}
           type="search"
+          enterKeyHint="search"
           placeholder="Search by name or code"
           value={box.draft}
           onChange={(e) => box.setDraft(e.target.value)}
