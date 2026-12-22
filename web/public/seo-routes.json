@@ -51,7 +51,7 @@
       "end": true,
       "changefreq": "weekly",
       "title": "Review · Orbital Economy Terminal",
-      "description": "Hard identity cases the graph resolved under conflicting sources, in an arbitration workbench where a recorded verdict turns coverage into per-failure-mode accuracy."
+      "description": "The hard cases, in which the identity graph had to decide about an object whose sources disagree. A person checks each decision and records a verdict, and the verdicts add up to an accuracy for each kind of mistake."
     },
     {
       "pattern": "/buses/:slug?",
