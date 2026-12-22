@@ -168,7 +168,10 @@ export function Pager({
         className="btn"
         aria-disabled={!canPrev || undefined}
         onClick={() => {
-          if (canPrev) onOffset(Math.max(0, offset - limit));
+          // a page number out of an old link can lie far past the end: back is then the last page
+          // that has rows, not another empty one
+          const last = Math.floor((total - 1) / limit) * limit;
+          if (canPrev) onOffset(Math.max(0, Math.min(offset - limit, last)));
         }}
       >
         ‹ Prev

@@ -1,5 +1,4 @@
-import { useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
   getConflictsDecay,
   getConflictsStale,
@@ -13,14 +12,15 @@ import type {
   StatusConflictRow,
 } from "../api/types";
 import { useApi } from "../hooks/useApi";
+import { useListParams } from "../hooks/useListParams";
 import { fmtDate, fmtInt } from "../lib/format";
-import { CONFLICT_TABS, toConflictTab, type ConflictTab } from "../lib/conflicts";
+import { CONFLICT_TABS, type ConflictTab } from "../lib/conflicts";
 import { Panel } from "../components/Panel";
 import { Cell, DataTable, Pager, pastTheEnd, type Column } from "../components/DataTable";
 import { StatusBadge } from "../components/StatusBadge";
 import { Async, EmptyState } from "../components/States";
 
-const LIMIT = 50;
+const LIST = { limit: 50, filters: { tab: CONFLICT_TABS.map((t) => t.key) } };
 
 /** One page of a tab's list, tagged with the tab it answers for (see the useApi below). */
 type ConflictPage = Paginated<StatusConflictRow | DecayConflictRow | StaleOwnerRow> & {
@@ -28,13 +28,16 @@ type ConflictPage = Paginated<StatusConflictRow | DecayConflictRow | StaleOwnerR
 };
 
 export function Conflicts() {
-  const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
-  const tab = toConflictTab(params.get("tab"));
-  // One page offset per tab, so a tab change never first asks for the old page.
-  const [offsets, setOffsets] = useState<Record<string, number>>({});
-  const offset = offsets[tab] ?? 0;
-  const setOffset = (next: number) => setOffsets((o) => ({ ...o, [tab]: next }));
+  const list = useListParams(LIST);
+  const tab = list.filters.tab;
+  // The page every tab was left on, so a tab change returns to it. The address has room for the
+  // open tab's page alone; the others are kept in the history entry, which Back and a reload
+  // bring back with the address.
+  const pages: Partial<Record<ConflictTab, number>> = {
+    ...useLocation().state?.pages,
+    [tab]: list.page,
+  };
 
   const stats = useApi(() => getStats(), []);
   // keep: a page change dims the table in place instead of unmounting it with the pager;
@@ -46,13 +49,13 @@ export function Conflicts() {
     () => {
       const rows: Promise<Paginated<StatusConflictRow | DecayConflictRow | StaleOwnerRow>> =
         tab === "status"
-          ? getConflictsStatus(LIMIT, offset)
+          ? getConflictsStatus(LIST.limit, list.offset)
           : tab === "decay"
-            ? getConflictsDecay(LIMIT, offset)
-            : getConflictsStale(LIMIT, offset);
+            ? getConflictsDecay(LIST.limit, list.offset)
+            : getConflictsStale(LIST.limit, list.offset);
       return rows.then((d) => ({ ...d, tab }));
     },
-    [tab, offset],
+    [tab, list.offset],
     { keep: true, keepKey: tab },
   );
 
@@ -81,7 +84,9 @@ export function Conflicts() {
                 type="button"
                 className={`tab${tab === t.key ? " is-active" : ""}`}
                 aria-pressed={tab === t.key}
-                onClick={() => setParams({ tab: t.key })}
+                onClick={() =>
+                  list.set({ filters: { tab: t.key }, page: pages[t.key] }, { state: { pages } })
+                }
               >
                 {t.tabLabel}
                 {count !== undefined ? <span className="tab__count num">{fmtInt(count)}</span> : null}
@@ -126,11 +131,11 @@ export function Conflicts() {
                 />
               )}
               <Pager
-                offset={offsets[data.tab] ?? 0}
-                limit={LIMIT}
+                offset={((pages[data.tab] ?? 1) - 1) * LIST.limit}
+                limit={LIST.limit}
                 total={data.total}
                 shown={page.loading ? undefined : data.rows.length}
-                onOffset={setOffset}
+                onOffset={list.setOffset}
               />
             </>
           )}

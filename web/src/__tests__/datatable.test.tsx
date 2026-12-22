@@ -51,6 +51,19 @@ describe("Pager", () => {
     expect(presses(0)).toEqual([50]);
     expect(presses(50)).toEqual([0]);
   });
+  // a page number out of an old link can lie far past the end of a list that has shrunk
+  it("goes back from past the end to the last page that has rows", () => {
+    const back = (offset: number, total: number) => {
+      let went = -1;
+      const tree = Pager({ offset, limit: 50, total, shown: 0, onOffset: (n) => (went = n) });
+      tree.props.children[2].props.onClick();
+      return went;
+    };
+    expect(back(4450, 34)).toBe(0);
+    expect(back(4450, 170)).toBe(150);
+    expect(back(200, 200)).toBe(150);
+    expect(back(200, 0)).toBe(0);
+  });
   it("names a page past the end only when the list still has rows", () => {
     expect(pastTheEnd(0, 1435)).toBe(true);
     expect(pastTheEnd(0, 0)).toBe(false);
