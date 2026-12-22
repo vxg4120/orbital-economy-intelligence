@@ -192,7 +192,7 @@ def test_a_runner_that_is_killed_leaves_nothing_of_its_file_behind(scratch, run,
     runner = subprocess.Popen(
         [sys.executable, "-c",
          "import pathlib, sys; from scripts import migrate;"
-         "migrate.MIGRATIONS_DIR = pathlib.Path(sys.argv[1]); migrate.migrate()", str(scratch)],
+         "migrate.MIGRATIONS_DIR = pathlib.Path(sys.argv.pop()); migrate.main()", str(scratch)],
         cwd=ROOT, env=os.environ | {"PYTHONPATH": str(ROOT)},
     )
     in_the_file = "SELECT count(*) FROM pg_stat_activity WHERE query LIKE 'CREATE TABLE slow%'"
@@ -201,6 +201,8 @@ def test_a_runner_that_is_killed_leaves_nothing_of_its_file_behind(scratch, run,
             break
         session.commit()  # pg_stat_activity shows one transaction the same picture throughout
         time.sleep(0.05)
+    else:
+        pytest.fail("the runner never started the file")
     runner.kill()
     runner.wait()
 
