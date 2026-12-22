@@ -88,7 +88,9 @@ def test_stability_is_a_measurement_with_denominators(db_conn):
 @pytest.mark.db
 def test_expiry_never_touches_anchored_satellites(db_conn):
     """The three-way conjunction in expire_contested: whatever it retired, none of it may point
-    at an anchored satellite."""
+    at an anchored satellite. The query names its rule, because two others retire keys of anchored
+    satellites on purpose: a GCAT key that moved to another satellite, and a COSPAR id that SATCAT
+    has replaced."""
     with db_conn.cursor() as cur:
         cur.execute(
             """
@@ -100,6 +102,7 @@ def test_expiry_never_touches_anchored_satellites(db_conn):
               AND s.anchor_state = 'anchored'
               AND EXISTS (SELECT 1 FROM identity_event e
                           WHERE e.event = 'identifier_expired'
+                            AND e.rule_fired = 'expire_contested_on_provisional'
                             AND e.details->>'id_value' = si.id_value
                             AND e.details->>'id_type' = si.id_type)
             """
