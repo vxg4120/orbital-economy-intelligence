@@ -2,7 +2,11 @@
   "site": {
     "name": "Orbital Economy Terminal",
     "origin": "https://orbital.vibcreates.com",
-    "description": "The Orbital Economy Intelligence terminal: one resolved record per physical satellite, stitched from SATCAT, GCAT and Space-Track decay messages, in a read-only public catalog with identifier crosswalks, operator attribution, cross-source conflicts, bus benchmarks, reachability and pending FCC filings."
+    "description": "The Orbital Economy Intelligence terminal: one resolved record per physical satellite, stitched from SATCAT, GCAT and Space-Track decay messages, in a read-only public catalog with identifier crosswalks, operator attribution, cross-source conflicts, bus benchmarks, reachability and pending FCC filings.",
+    "image": {
+      "path": "/og.png?v=20261222",
+      "alt": "What is happening in orbit: launches, reentries, who owns what, and where the catalogs disagree. Earth with the Starlink, GPS and geostationary orbits around it, to scale."
+    }
   },
   "routes": [
     {

@@ -21,6 +21,8 @@ import re
 from dataclasses import dataclass, field
 from urllib.parse import parse_qs, quote, urlencode
 
+from api import share_card
+
 _ROOT = pathlib.Path(__file__).resolve().parent.parent / "web"
 _ROUTE_FILES = (_ROOT / "dist" / "seo-routes.json", _ROOT / "public" / "seo-routes.json")
 
@@ -180,6 +182,9 @@ class EntityHead:
     # still follows it. A page with live numbers (/starlink, api/starlink_head.py) sets it so
     # what a crawler reads in the body is what the head and the JSON-LD say.
     body: str | None = None
+    # Its own share card (api/share_card.py), served at CARD_PREFIX + canonical_path + ".png" by
+    # api/routers/share.py; without one the page previews the site's og.png.
+    card: share_card.Card | None = None
 
 
 @dataclass(frozen=True)
@@ -223,7 +228,19 @@ _META = {
     "og:title": _meta_re("property", "og:title"),
     "og:description": _meta_re("property", "og:description"),
     "og:url": _meta_re("property", "og:url"),
+    "og:image": _meta_re("property", "og:image"),
+    "og:image:alt": _meta_re("property", "og:image:alt"),
+    "twitter:image": _meta_re("name", "twitter:image"),
+    "twitter:image:alt": _meta_re("name", "twitter:image:alt"),
 }
+CARD_PREFIX = "/og"
+
+
+def card_path(entity: EntityHead) -> str:
+    """Where the entity's share card is, with its version, so that a changed card is fetched."""
+    return f"{CARD_PREFIX}{entity.canonical_path}.png?v={share_card.version(entity.card)}"
+
+
 _OG_URL_TAG = re.compile(r'<meta\s+property="og:url"[^>]*>\s*', re.S)
 
 
@@ -242,7 +259,7 @@ def render_head(
 
     ``entity`` is what api/entity_head.py found for an entity route's id, if anything: an
     EntityHead replaces the route's title and description with the entity's own, pins the
-    canonical to the entity's path and adds its JSON-LD; NOT_FOUND serves the not-found head
+    canonical to the entity's path, adds its JSON-LD and names its share card; NOT_FOUND serves the not-found head
     with a 404, as for an unmatched path. Either way the canonical link (or the robots tag)
     carries ``data-entity`` set to the requested path, which tells the client (web/src/seo.ts)
     that this head was written for that location, so it leaves the head alone until the user
@@ -289,6 +306,10 @@ def render_head(
     out = _set(out, "og:url", canonical)
     if entity is not None:
         out = out.replace("</head>", f"{jsonld_script(entity.jsonld)}\n  </head>", 1)
+        if entity.card is not None:
+            image, alt = routes.origin + card_path(entity), share_card.alt(entity.card)
+            for tag in ("og:image", "twitter:image"):
+                out = _set(_set(out, tag, image), f"{tag}:alt", alt)
     return out, 200
 
 

@@ -24,6 +24,7 @@ from api.routers import (
     reentries,
     review,
     satellites,
+    share,
     sitemap,
     starlink,
     stats,
@@ -78,8 +79,9 @@ app.include_router(stories.router, prefix="/api")
 app.include_router(starlink.router, prefix="/api")
 app.include_router(reentries.router, prefix="/api")
 # /sitemap.xml at the root, before the SPA's catch-all below (the XML is built from the route
-# table's origin, so a domain move cannot leave stale <loc>s behind)
+# table's origin, so a domain move cannot leave stale <loc>s behind), and the pages' share cards
 app.include_router(sitemap.router)
+app.include_router(share.router)
 
 
 @app.get("/api/health", tags=["health"])

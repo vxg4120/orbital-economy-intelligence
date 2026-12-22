@@ -20,7 +20,13 @@ export type RouteMeta = {
 };
 
 type SeoConfig = {
-  site: { name: string; origin: string; description: string };
+  site: {
+    name: string;
+    origin: string;
+    description: string;
+    /** The picture a link to a page without its own share card previews with. */
+    image: { path: string; alt: string };
+  };
   routes: RouteMeta[];
 };
 
@@ -28,6 +34,7 @@ const CONFIG = seoRoutes as SeoConfig;
 
 export const SITE_NAME = CONFIG.site.name;
 export const SITE_ORIGIN = CONFIG.site.origin;
+export const SITE_IMAGE = CONFIG.site.image;
 export const ROUTE_META = CONFIG.routes;
 
 const NOT_FOUND = ROUTE_META.find((m) => m.pattern === "*") ?? ROUTE_META[ROUTE_META.length - 1];
@@ -96,7 +103,7 @@ function samePath(a: string, b: string): boolean {
  *  names nothing), marked with data-entity set to the path it was written for. While the location
  *  is still that path the head is left as it is, so a crawler that runs script reads the same
  *  head as one that does not; on the first navigation elsewhere the entity's JSON-LD and marker
- *  go and the route table takes over. */
+ *  go and the route table takes over, and the site's share card replaces the entity's. */
 export function applyRouteMeta(pathname: string, search = ""): void {
   const marked = document.head.querySelector("[data-entity]");
   if (marked && samePath(marked.getAttribute("data-entity") ?? "", pathname)) return;
@@ -126,6 +133,12 @@ export function applyRouteMeta(pathname: string, search = ""): void {
     meta.description,
     namedMeta("twitter:description"),
   );
+  // the page left behind may have had a share card of its own
+  const image = `${SITE_ORIGIN}${SITE_IMAGE.path}`;
+  setMeta('meta[property="og:image"]', "content", image, propertyMeta("og:image"));
+  setMeta('meta[property="og:image:alt"]', "content", SITE_IMAGE.alt, propertyMeta("og:image:alt"));
+  setMeta('meta[name="twitter:image"]', "content", image, namedMeta("twitter:image"));
+  setMeta('meta[name="twitter:image:alt"]', "content", SITE_IMAGE.alt, namedMeta("twitter:image:alt"));
 
   // A dead link gets no canonical and a noindex; everything else the reverse.
   const link = document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]');

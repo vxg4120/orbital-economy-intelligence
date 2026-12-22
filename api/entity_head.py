@@ -5,7 +5,8 @@ api/seo.py gives every path its route's generic head: /resolver/25544 and /resol
 that carry most of the catalog, a satellite's Resolver card and an operator's page, this module
 reads the entity and writes a head of its own: a title with the name (and NORAD id), a
 description assembled from real fields (identifiers, type, launch date, owner, status, and the
-attributes the catalogs disagree on), a canonical URL and a small JSON-LD block.
+attributes the catalogs disagree on), a canonical URL, a small JSON-LD block and the share card
+drawn from the same row (api/share_card.py).
 
 Cost: one statement per lookup, by primary key, on its own short read-only connection (connect
 and statement both time-limited; a timeout is a database error, below), and
@@ -43,7 +44,7 @@ from typing import Any
 import psycopg
 from psycopg.rows import dict_row
 
-from api import cache, starlink_head
+from api import cache, share_card, starlink_head
 from api.routers.satellites import _comparable_claims, _conflict_attributes
 from api.seo import NOT_FOUND, EntityHead, Moved, _NotFound, jsonld_script
 from common.db import get_conn
@@ -68,6 +69,7 @@ _SATELLITE_SQL = f"""
 SELECT s.satellite_id, s.norad_id, s.cospar_id, s.canonical_name, s.object_type,
        s.launch_date, s.decay_date,
        op.operator_id, op.operator_name,
+       el.perigee_km, el.apogee_km, el.epoch AS elements_epoch,
        (SELECT ssh.canonical_status
           FROM satellite_status_history ssh
           WHERE ssh.satellite_id = s.satellite_id
@@ -88,6 +90,7 @@ LEFT JOIN LATERAL (
     WHERE so.satellite_id = s.satellite_id AND so.role = 'owner' AND so.valid_to IS NULL
     ORDER BY so.valid_from DESC LIMIT 1
 ) op ON true
+LEFT JOIN mv_latest_gp_element el ON el.norad_id = s.norad_id
 WHERE s.satellite_id = %s
 """
 
@@ -204,7 +207,8 @@ def satellite_head(row: dict, origin: str, site_name: str) -> EntityHead:
     if row.get("operator_id") is not None and row.get("operator_name"):
         ld["mentions"] = {"@type": "Organization", "name": row["operator_name"],
                           "url": f"{origin}/operators/{row['operator_id']}"}
-    return EntityHead(title, description, path, ld)
+    return EntityHead(title, description, path, ld,
+                      card=share_card.satellite_card(row, conflicts))
 
 
 # ---- operator -------------------------------------------------------------------------------
@@ -282,7 +286,7 @@ def operator_head(row: dict, origin: str, site_name: str) -> EntityHead:
         "isPartOf": {"@id": f"{origin}/#website"},
         "about": org,
     }
-    return EntityHead(title, description, path, ld)
+    return EntityHead(title, description, path, ld, card=share_card.operator_card(row))
 
 
 # ---- lookup ---------------------------------------------------------------------------------
