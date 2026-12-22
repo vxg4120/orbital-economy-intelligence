@@ -924,3 +924,20 @@ catalogs contradict, lists that forgot where the reader was, and failures at nig
 - [ ] Only three operators have a curated English name (web/public/operator-names.json).
 - [ ] A decay date known only to the month reads as an exact day on /reachability.
 - [ ] Checked in Chromium only: no Safari, Firefox or real phone.
+
+# The last review of the merged version, 2026-12-22
+
+Two fresh reviewers (a first-time visitor in the browser, and the first night after the deploy) and an outside
+fact check of what the pages say. Their repairs are in the commits of this day; what they left open is here.
+
+- [x] The five-year disposal rule judges satellites in low Earth orbit only, and lifetimes leave out what the ISS
+      released, because the catalogs give those the station's launch date.
+- [x] "No longer in orbit" where a catalog's decay date can also be a landing on the Moon, a rover on Mars or a
+      breakup. The word "reentered" stays where a reentry is what was recorded.
+- [x] An uncertain owner is said to be uncertain, a joint one is given "as GCAT lists them", and a long owner no
+      longer falls off a share picture.
+- [x] Forecast reentries say how far they reach (60 days from the day of issue) and how sure they are.
+- [x] The demo copies of both methodologies are held to what the API serves by a test.
+- [ ] SATCAT's `orbit_center` and `orbit_type` are ingested and never read. A craft around the Sun or the Moon counts
+      as "On orbit" with "No element set"; reading them would let the pages say where it is.
+- [ ] Amazon's licence also has shells at 590 and 610 km. The filings audit knows only the one at 630 km.

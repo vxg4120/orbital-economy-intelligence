@@ -1,5 +1,7 @@
 """Contract + known-data tests for /api/buses (Bus Benchmarks)."""
 
+import json
+import pathlib
 import warnings
 
 import pytest
@@ -9,6 +11,9 @@ with warnings.catch_warnings():
     from fastapi.testclient import TestClient
 
 from api.main import app
+from api.routers import buses, filings
+
+FIXTURES = pathlib.Path(__file__).parents[1] / "web" / "src" / "api" / "fixtures"
 
 _LEADERBOARD_ROW_KEYS = {
     "slug", "name", "fleet_total", "fleet_on_orbit", "fleet_active",
@@ -122,6 +127,16 @@ def test_methodology_is_versioned_and_complete(client):
     assert m["limitations"], "known limitations must be stated"
     # Site-wide copy rule: no em dashes anywhere in the methodology payload.
     assert "\u2014" not in r.text
+
+
+@pytest.mark.parametrize(("name", "served"), [
+    ("bus_methodology", buses.METHODOLOGY),
+    ("filings_methodology", filings._METHODOLOGY),
+])
+def test_the_demo_shows_the_methodology_that_the_site_serves(name, served):
+    """The web app's demo mode and its tests read a copy. It kept two old definitions of the bus
+    figures after the metrics had changed."""
+    assert json.loads((FIXTURES / f"{name}.json").read_text()) == served
 
 
 @pytest.mark.db
