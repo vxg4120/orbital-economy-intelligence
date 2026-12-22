@@ -203,13 +203,13 @@ export function CongestionHeatmap({ bins, fullest = [], maxAltKm = 2000, cellW: 
           {fmtInt(rows * cols)} hold objects.
         </span>
         <div className="hm-legend">
-          <span className="hm-legend__label">1 object</span>
+          <span className="hm-legend__label">1</span>
           <div className="hm-legend__ramp">
             {RAMP.map((c) => (
               <span key={c} className="hm-legend__swatch" style={{ background: c }} />
             ))}
           </div>
-          <span className="hm-legend__label">{fmtInt(maxCount)} (log scale)</span>
+          <span className="hm-legend__label">{fmtInt(maxCount)} objects (log)</span>
         </div>
       </div>
 

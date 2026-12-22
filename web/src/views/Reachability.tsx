@@ -1023,7 +1023,7 @@ export function Transmitter({ t }: { t: SatnogsTransmitter }) {
         {t.type}
         {t.mode ? ` · ${t.mode}` : ""}
         {t.baud ? ` · ${fmtInt(Math.round(t.baud))} Bd` : ""}
-        {t.service ? ` · ${t.service}` : ""}
+        {t.service && t.service !== "Unknown" ? ` · ${t.service}` : ""}
         {" · "}
         <CitationLink citation={t.citation} />
       </div>
