@@ -80,7 +80,7 @@
       "end": true,
       "changefreq": "daily",
       "title": "Predicted reentries · Orbital Economy Terminal",
-      "description": "This page lists every satellite, rocket body and piece of debris that Space-Track predicts will reenter in the next 60 days, week by week, with its owner and the date the prediction was issued. New predictions are issued once a week."
+      "description": "This page lists every satellite, rocket body and piece of debris in Space-Track's 60-day reentry predictions, week by week, with its owner and the date the prediction was issued. New predictions are issued once a week."
     },
     {
       "pattern": "*",

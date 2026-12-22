@@ -25,7 +25,7 @@ const empty: UpcomingReentries = {
 describe("ReenteringSoon", () => {
   it("leads with the counts by type and the Starlink share", () => {
     expect(soonLead(base)).toBe(
-      "Space-Track predicts that 8 objects will reenter in the next 60 days: 4 payloads, " +
+      "Space-Track predicts that 8 objects will reenter by December 13: 4 payloads, " +
         "1 rocket body, 2 pieces of debris and 1 object of unknown type. 2 of the payloads " +
         "are Starlink satellites.",
     );
@@ -74,7 +74,7 @@ describe("ReenteringSoon", () => {
 
   it("says the dates are predictions and when the set was issued", () => {
     const out = html(base);
-    expect(out).toContain("These are predictions, not reentries");
+    expect(out).toContain("These are predictions, not reentries. A date can be off by about a fifth of the time");
     expect(out).toContain("the newest prediction in this set was issued on October 14");
     expect(out).toContain("A prediction never changes a decay date on this site.");
   });
@@ -97,7 +97,7 @@ describe("ReenteringSoon", () => {
       rows: [base.rows[0]],
     };
     expect(soonLead(one)).toBe(
-      "Space-Track predicts that 1 object will reenter in the next 60 days: 1 payload. " +
+      "Space-Track predicts that 1 object will reenter by December 13: 1 payload. " +
         "The payload is a Starlink satellite.",
     );
   });

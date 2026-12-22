@@ -7,6 +7,8 @@ from pathlib import Path
 
 import uvicorn.server
 
+from scripts import build_bus
+
 DEPLOY = Path(__file__).resolve().parents[1] / "deploy"
 README = (DEPLOY / "README.md").read_text(encoding="utf-8")
 
@@ -39,6 +41,26 @@ def test_the_log_check_after_an_update_shows_when_the_container_is_done():
     for line in ("apply 0030_new.sql", "wait  another migration is running", unmigrated, served):
         assert re.search(check, line), line
     assert not re.search(check, "skip  0029_old.sql (already applied)")
+
+
+def test_the_check_before_an_update_tells_a_running_nightly_from_a_finished_one():
+    # An update replaces the containers the nightly runs in, and a nightly outlasts its window.
+    check = re.search(r"`grep (\S+) refresh\.log \| tail -1`, run in `deploy/`, says `(\w+)`",
+                      " ".join(README.split()))
+    logged = re.findall(rf'^ *echo "({check[1]} .*)"$',
+                        (DEPLOY / "nightly-refresh.sh").read_text(encoding="utf-8"), re.M)
+    assert [check[2] in line.split() for line in logged] == [False, True]
+
+
+def test_the_update_steps_rebuild_the_bus_figures_when_their_rules_change():
+    # The pages explain the new rules as soon as the new code serves, while the figures wait for
+    # the next bus build. Bus benchmarks v1.11 would have shown "100% disposal" beside the
+    # sentence that no such figure exists before July 2031.
+    update = README.split("**Update after a git push**")[1].split("\n### ")[0]
+    metrics = next(b for b in re.split(r"\n- ", update) if b.startswith("**The views in `metrics/`**"))
+
+    assert all(f"`{name}`" in metrics for name in build_bus.DEFINITIONS)
+    assert "`docker compose exec -T oei-api python scripts/build_bus.py`" in metrics
 
 
 def test_the_update_steps_send_a_changed_caddyfile_to_the_reload_sequence():

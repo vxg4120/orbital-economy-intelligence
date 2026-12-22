@@ -23,10 +23,12 @@ NORAD = 971800001
 
 @pytest.fixture
 def card(db_conn):
-    """card(names, dates, decay_date, status, predicted) -> the endpoint's answer for a satellite
-    named "Voyager 77-2" with these claims ({source: value}) and these resolved values."""
+    """card(names, dates, decay_date, status, predicted, owners, holders) -> the endpoint's answer
+    for a satellite named "Voyager 77-2" with these claims ({source: value}), these resolved values
+    and these holders [(role, the operator's class, the day it ended)]."""
 
-    def build(names=(), dates=(), decay_date=None, status=None, predicted=None):
+    def build(names=(), dates=(), decay_date=None, status=None, predicted=None, owners=(),
+              holders=()):
         with db_conn.cursor() as cur:
             cur.execute("INSERT INTO ingest_run (source, endpoint, started_at, finished_at, "
                         "status) VALUES ('spacetrack', 'decay_60day', now(), now(), 'ok') "
@@ -36,7 +38,14 @@ def card(db_conn):
                         " VALUES (%s, 'Voyager 77-2', 'PAYLOAD', %s) RETURNING satellite_id",
                         (NORAD, decay_date))
             sat = cur.fetchone()[0]
-            for attribute, claims in (("name", names), ("decay_date", dates)):
+            for i, (role, kind, ended) in enumerate(holders):
+                cur.execute("WITH o AS (INSERT INTO operator (canonical_name, operator_class) "
+                            "VALUES (%s, %s) RETURNING operator_id) "
+                            "INSERT INTO satellite_operator (satellite_id, operator_id, role, "
+                            "valid_from, valid_to, source) "
+                            "SELECT %s, operator_id, %s, '1977-09-05', %s, 'resolve' FROM o",
+                            (f"ZZ Test Holder {i}", kind, sat, role, ended))
+            for attribute, claims in (("name", names), ("decay_date", dates), ("owner", owners)):
                 for source, value in dict(claims).items():
                     seed_claim(cur, sat, source, attribute, value, run,
                                key=f"S{NORAD}" if source == "gcat" else str(NORAD))
@@ -72,6 +81,25 @@ def card(db_conn):
 ])
 def test_the_card_has_the_names_the_catalogs_file_it_under(card, names, others):
     assert card(names=names)["other_names"] == others
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("gcat, holders, note", [
+    ("NROC", [("owner", "government", None)], None),
+    ("NROC?", [("owner", "government", None)], "uncertain in GCAT"),
+    ("GSFC/ESA", [("owner", "civil", None), ("partner", "civil", None)], "as GCAT lists them"),
+    ("GSFC/ESA?", [("owner", "civil", None), ("partner", "civil", None)],
+     "one of them uncertain in GCAT"),
+    # the partner has become the owner since
+    ("SES/INTEL", [("owner", "commercial", None), ("partner", "commercial", "2025-07-17")], None),
+    # GCAT's code is nobody's here, so the owner shown is SATCAT's country
+    ("NIXX?", [("owner", None, None)], None),
+    ("NROC?", [], None),
+])
+def test_the_card_says_what_gcat_leaves_open_about_the_owner(card, gcat, holders, note):
+    body = card(owners={"gcat": gcat, "satcat": "US"}, holders=holders)
+    assert body["satellite"]["owner_note"] == note
+    assert all("operator_class" not in o for o in body["ownership"])
 
 
 @pytest.mark.db

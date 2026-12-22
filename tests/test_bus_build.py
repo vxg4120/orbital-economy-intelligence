@@ -10,6 +10,7 @@ from collections import defaultdict
 
 import pytest
 
+from common.db import get_conn
 from identity import bus
 from scripts import build_bus
 
@@ -192,6 +193,20 @@ def test_the_build_applies_its_definitions_before_it_freezes_a_month(monkeypatch
         "attribution on build", "refresh on build", "snapshot on build",
         "commit build", "close build",
     ]
+
+
+@pytest.mark.db
+def test_the_bus_pages_answer_while_their_figures_are_refreshed(db_conn):
+    """The refresh and the commit after it take longer than a page waits for an answer, so nobody
+    who reads the bus views may have to wait for them."""
+    try:
+        if not bus.refresh_behavior_matview(db_conn):
+            pytest.skip("benchmark views not applied in this database")
+        with get_conn() as reader:
+            reader.execute("SET lock_timeout = '2s'")
+            reader.execute("SELECT 1 FROM v_bus_sat LIMIT 1")
+    finally:
+        db_conn.rollback()
 
 
 @pytest.mark.db

@@ -10,7 +10,7 @@ The refresh reads each catalog about once a day and rebuilds the graph, but noth
 showed it, so a returning visitor saw much the same page. The claim table (assertion-model.md)
 already records which values a catalog started and stopped giving. The Overview now tells the newest
 reads as news, under "Latest launches": objects no catalog listed before, new names, changes of
-status and reentries, each linked to its page.
+status and objects no longer in orbit, each linked to its page.
 
 ## The rule
 **A row is there for something the site itself shows differently.** A catalog gave a new value that
@@ -21,7 +21,7 @@ night, the page follows it, and the page showed something else before.
 | Newly cataloged | no catalog gave a name, status or decay date before | the second catalog to list an object |
 | Renamed | the name shown opened that night and differs in letters or digits | STARLINK-38435 becoming Starlink 38435; a name from `display_names.yml`; a SATCAT name GCAT's stands before |
 | Status changed | a catalog gave a new code, and the status shown is not the one shown before that night's reads | a second code for the same status (SATCAT's + and X); GCAT's phases in orbit, which say nothing about whether the object works; an object that came down |
-| Reentered | the site shows a decay date, and the first word of it came that night | a second catalog confirming it; a date set aside because the object is still tracked (decay-tracked-after.md) |
+| No longer in orbit | the site shows a decay date, and the first word of it came that night. Mostly reentries, but a landing on the Moon and a breakup in orbit have one too, so the panel does not say "reentered" | a second catalog confirming it; a date set aside because the object is still tracked (decay-tracked-after.md) |
 
 - **The night** is the newest read of SATCAT or GCAT, with every feed read within 18 hours of it.
   The two slots are twelve hours apart, two reads of one feed about a day. A feed last read on

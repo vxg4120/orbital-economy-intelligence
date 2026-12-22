@@ -54,7 +54,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS mv_bus_behavior_sat_satellite_id
 -- ---------------------------------------------------------------------------------------------
 -- The per-satellite grain both leaderboards aggregate: attribution x latest canonical status x
 -- behavior summary. lifetime_days is only defined for DECAYED objects with both dates (the
--- decayed-cohort median lifetime; survivors are censored, not zero).
+-- decayed-cohort median lifetime; survivors are censored, not zero). A satellite released from the
+-- ISS has none: SATCAT gives it the station's own launch date of 1998-11-20, so a cubesat that
+-- flew for months would count as having lived for decades.
 CREATE OR REPLACE VIEW v_bus_sat AS
 WITH latest_status AS (
     -- Materialized by migration 0025 and refreshed after build_graph in the nightly; the live
@@ -76,6 +78,7 @@ SELECT
         WHEN COALESCE(ls.canonical_status, 'UNKNOWN') = 'DECAYED'
              AND s.decay_date IS NOT NULL AND s.launch_date IS NOT NULL
              AND s.decay_date >= s.launch_date
+             AND (s.cospar_id NOT LIKE '1998-067%' OR s.cospar_id = '1998-067A') IS NOT FALSE
         THEN (s.decay_date - s.launch_date)
     END AS lifetime_days,
     -- Appended last: CREATE OR REPLACE VIEW only permits adding columns at the end.

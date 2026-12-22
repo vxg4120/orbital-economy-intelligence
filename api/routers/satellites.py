@@ -32,6 +32,20 @@ def gcat_phase(value: str) -> str:
     return value.rstrip("?").strip()
 
 
+JOINT_NOTE = "as GCAT lists them"
+
+
+def owner_note(claims: list[dict], partners: bool) -> str | None:
+    """What to say beside an owner that GCAT names. It marks one it is unsure of with a "?"
+    ("NROC?"), which is no part of the code (identity/normalize.py, gcat_owner_codes), and it is
+    the only catalog that lists the partners of a joint satellite."""
+    said = next((c["value"] for c in claims
+                 if c["source"] == "gcat" and c["attribute"] == "owner"), None) or ""
+    if partners:
+        return "one of them uncertain in GCAT" if "?" in said else JOINT_NOTE
+    return "uncertain in GCAT" if "?" in said else None
+
+
 def _conflict_key(attr: str, source: str, value, status_map: dict):
     """The comparable form of one source claim, or None when the claim cannot disagree.
 
@@ -357,13 +371,18 @@ def detail(satellite_id: int, db=Depends(get_db)):
 
         cur.execute(
             "SELECT so.operator_id, o.canonical_name AS operator_name, so.role, "
-            "       so.valid_from, so.valid_to, so.source, so.confidence "
+            "       so.valid_from, so.valid_to, so.source, so.confidence, o.operator_class "
             "FROM satellite_operator so JOIN operator o ON o.operator_id = so.operator_id "
             "WHERE so.satellite_id = %s "
             "ORDER BY so.role, so.valid_from, so.valid_to NULLS LAST",
             (satellite_id,),
         )
         ownership = cur.fetchall()
+        holders = set()  # who holds it now: (role, whether that is an organisation)
+        for o in ownership:
+            named = o.pop("operator_class") is not None
+            if o["valid_to"] is None:
+                holders.add((o["role"], named))
 
         cur.execute(
             "SELECT canonical_status, observed_at, source FROM satellite_status_history "
@@ -413,6 +432,9 @@ def detail(satellite_id: int, db=Depends(get_db)):
                       for r in cur.fetchall()}
     conflicts = _conflict_attributes(_comparable_claims(assertions, gcat_decay_keys), status_map)
     satellite["decay_precision"] = decay_precision(satellite["decay_date"], assertions)
+    # an owner that is no organisation is SATCAT's code for a country, so GCAT did not name it
+    satellite["owner_note"] = (owner_note(assertions, ("partner", True) in holders)
+                               if ("owner", True) in holders else None)
     latest_epoch = latest_elements["epoch"] if latest_elements else None
     for a in assertions:
         # The row sits under "decay_date" on the card, so the response says when it is not one,

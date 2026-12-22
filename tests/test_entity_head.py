@@ -275,13 +275,46 @@ def test_an_owner_is_called_what_its_own_page_calls_it():
 
 
 def test_a_joint_satellite_names_its_partners():
+    """Only GCAT names partners, and not always all: it has no Canadian agency for the Webb."""
     joint = {**ISS, "partners": ["European Space Agency"]}
-    assert "owned by NASA with European Space Agency. " in _description(joint)
-    assert "owned by NASA with European Space Agency and Alpha. " in _description(
-        {**joint, "partners": ["European Space Agency", "Alpha"]})
+    assert "owned by NASA with European Space Agency (as GCAT lists them). " in _description(joint)
+    assert "owned by NASA with European Space Agency and Alpha (as GCAT lists them). " in (
+        _description({**joint, "partners": ["European Space Agency", "Alpha"]}))
     head = entity_head.satellite_head(joint, ORIGIN, SITE)
-    assert head.card.line == "payload · NASA with European Space Agency"
+    assert head.card.line == "payload · NASA with European Space Agency"  # no room for the note
     assert head.jsonld["mentions"]["name"] == "NASA"
+
+
+def test_an_owner_that_gcat_is_unsure_of_is_not_stated_as_a_fact():
+    """GCAT writes "NROC?" for an owner it is not sure of. The code matched without the mark, and
+    the page said "owned by National Reconnaissance Office" with nothing beside it."""
+    def owned(value, **over):
+        claims = [{"source": "gcat", "source_key": "S25544", "attribute": "owner", "value": value},
+                  {"source": "satcat", "source_key": "25544", "attribute": "owner", "value": "US?"}]
+        return entity_head.satellite_head({**ISS, "claims": claims, **over}, ORIGIN, SITE)
+    doubtful = owned("NASA?")
+    assert "owned by NASA (uncertain in GCAT). " in doubtful.description
+    assert doubtful.card.line == "payload · NASA (uncertain in GCAT)"
+    assert "owned by NASA. " in owned("NASA").description
+    assert "with European Space Agency (one of them uncertain in GCAT). " in owned(
+        "NASA/ESA?", partners=["European Space Agency"]).description
+    # GCAT's code matched no organisation, and the owner shown is SATCAT's country
+    fallen = owned("NIXX?", operator_name="United States", operator_class=None)
+    assert "cataloged under United States. " in fallen.description
+
+
+def test_a_satellite_that_left_the_station_was_not_launched_in_1998():
+    """The catalogs give every satellite released from the ISS the station's own launch date."""
+    cubesat = {**ISS, "canonical_name": "LEOPARD", "cospar_id": "1998-067YD", "norad_id": 67687,
+               "canonical_status": "DECAYED", "decay_date": dt.date(2026, 11, 3)}
+    head = entity_head.satellite_head(cubesat, ORIGIN, SITE)
+    assert ("is a payload released from the International Space Station and owned by NASA. "
+            in head.description)
+    assert "1998-11-20" not in head.description
+    facts = {f.label: (f.value, f.unit) for f in head.card.facts}
+    assert facts["Released"] == ("ISS", "from the station")
+    assert not {"Launched", "In orbit for"} & set(facts)
+    assert "launched on 1998-11-20" in _description(ISS)  # the station itself
 
 
 def test_a_country_or_a_placeholder_does_not_own_a_satellite():
@@ -717,8 +750,8 @@ def test_heads_from_the_lookup_statements_against_a_seeded_graph(conn):
     assert head.title == "TEST HEADSAT (NORAD 990000501) · Orbital Economy Terminal"
     assert head.description.startswith(
         "TEST HEADSAT (NORAD 990000501, COSPAR 2026-999A) is a payload launched on 2026-01-02 "
-        "and owned by Test Head Operator with Test Head Partner. Status: active. The catalogs "
-        "disagree on its status.")
+        "and owned by Test Head Operator with Test Head Partner (as GCAT lists them). "
+        "Status: active. The catalogs disagree on its status.")
 
     head = entity_head.lookup("/operators/:operatorId?", {"operatorId": str(op)}, ORIGIN, SITE,
                               connect=lambda: _Borrowed(conn))

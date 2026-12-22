@@ -48,17 +48,19 @@ from psycopg.rows import dict_row
 from api import cache, share_card, starlink_head
 from api.operator_names import display_name
 from api.routers.satellites import (
+    JOINT_NOTE,
     PREDICTION_JOIN,
     _comparable_claims,
     _conflict_attributes,
     decay_precision,
     gcat_phase,
     other_names,
+    owner_note,
 )
 from api.seo import NOT_FOUND, EntityHead, Moved, _NotFound, jsonld_script
 from common.db import get_conn
 from identity.decay_claims import GCAT_DECAY_KEYS_SQL
-from identity.normalize import dates_disagree
+from identity.normalize import dates_disagree, released_from_iss
 
 log = logging.getLogger(__name__)
 
@@ -155,7 +157,7 @@ def _join(words: list[str]) -> str:
 _NO_OWNER = ("To Be Determined", "Unknown")
 
 
-def _owner(row: dict, owned_by: str = "owned by ") -> str | None:
+def _owner(row: dict, owned_by: str = "owned by ", short: bool = False) -> str | None:
     """An owner without a class is one of SATCAT's owner codes, for a country or for nobody: the
     United States does not own the James Webb Space Telescope, SATCAT files it under them."""
     if not row.get("operator_name"):
@@ -163,7 +165,11 @@ def _owner(row: dict, owned_by: str = "owned by ") -> str | None:
     name = display_name(row["operator_name"])
     if row.get("operator_class"):
         partners = [display_name(p) for p in row.get("partners") or []]
-        return f"{owned_by}{name}" + (f" with {_join(partners)}" if partners else "")
+        note = owner_note(row.get("claims") or [], bool(partners))
+        if short and note == JOINT_NOTE:  # a share card's line holds the names or this
+            note = None
+        return (f"{owned_by}{name}" + (f" with {_join(partners)}" if partners else "")
+                + (f" ({note})" if note else ""))
     return None if name in _NO_OWNER else f"cataloged under {name}"
 
 
@@ -228,8 +234,11 @@ def satellite_description(row: dict, conflicts: list[str], names: list[str]) -> 
     ids = [i for i in ids if i]
     subject = row["canonical_name"] + (f" ({', '.join(ids)})" if ids else "")
     kind = _TYPE_WORDS.get(row.get("object_type") or "", "object")
-    clauses = [f"launched on {row['launch_date']:%Y-%m-%d}" if row.get("launch_date") else None,
-               _owner(row)]
+    if released_from_iss(row.get("cospar_id")):  # its launch date is the station's
+        since = "released from the International Space Station"
+    else:
+        since = f"launched on {row['launch_date']:%Y-%m-%d}" if row.get("launch_date") else None
+    clauses = [since, _owner(row)]
     clauses = [c for c in clauses if c]
     article = "an" if kind[0] in "aeiou" else "a"
     first = f"{subject} is {article} {kind}" + (f" {_join(clauses)}" if clauses else "") + "."
@@ -287,7 +296,7 @@ def satellite_head(row: dict, origin: str, site_name: str) -> EntityHead:
         ld["mentions"] = {"@type": "Organization", "name": display_name(row["operator_name"]),
                           "url": f"{origin}/operators/{row['operator_id']}"}
     card = share_card.satellite_card(
-        row, conflicts, owner=_owner(row, owned_by=""), how=_how_it_ended(row),
+        row, conflicts, owner=_owner(row, owned_by="", short=True), how=_how_it_ended(row),
         known=decay_precision(row.get("decay_date"), claims))
     return EntityHead(title, description, path, ld, card=card)
 

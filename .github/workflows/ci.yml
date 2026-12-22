@@ -1,8 +1,8 @@
 name: CI
 
-# Orbital Economy Intelligence CI.
+# Orbital Economy Intelligence CI, on every push and pull request.
 #
-# Three jobs:
+# Four jobs:
 #   lint-and-unit  — ruff + the network-free unit tests (no database needed). Fast gate.
 #   db             — spins up a real TimescaleDB pg17 service container, migrates, applies the
 #                    metrics layer, runs the FULL suite (including @pytest.mark.db tests), then
@@ -10,8 +10,9 @@ name: CI
 #                    uploads it as a build artifact.
 #   web            — the SPA: pnpm install, the vitest unit tests, tsc + vite build, then the
 #                    Python tests that serve the built shell.
+#   image          — what the server runs: builds the Dockerfile, starts it with its own command on
+#                    an empty database of the server's version, and runs the nightly's steps in it.
 #
-# The repo is local-only today; this file runs whenever the project is eventually pushed to GitHub.
 # No live network pulls ever happen in CI — HTTP is mocked with the small fixtures in tests/.
 
 on:
@@ -179,3 +180,77 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements-dev.txt
           pytest -W error -rs tests/test_seo_head.py tests/test_api_main.py
+
+  # The jobs above run on Python 3.14 with the development packages, from the whole checkout. The
+  # server has none of that, so a file the Dockerfile does not copy, a package missing from
+  # requirements.txt or a start command that fails would first show on the evening of a deploy.
+  image:
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: postgresql://oei:oei@localhost:5433/oei
+    services:
+      timescaledb:
+        image: timescale/timescaledb:2.28.2-pg17   # the server's, in deploy/docker-compose.yml
+        env:
+          POSTGRES_DB: oei
+          POSTGRES_USER: oei
+          POSTGRES_PASSWORD: oei
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U oei -d oei"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the image
+        run: docker build --tag oei-api .
+
+      - name: Start it with its own command, on an empty database
+        run: |
+          docker run --detach --name oei-api --network host --env DATABASE_URL oei-api
+          timeout 120 sh -c 'until curl -fsS localhost:8600/api/health; do sleep 1; done' ||
+            { docker logs oei-api; exit 1; }
+          docker logs oei-api
+          # "!!" is how the start command says that the database was not migrated
+          if docker logs oei-api 2>&1 | grep '^!!'; then exit 1; fi
+
+      - name: Run the nightly's steps in it
+        run: |
+          docker exec oei-api python scripts/apply_metrics.py   # once per database (deploy/README.md)
+          # The commands as deploy/nightly-refresh.sh has them, without the two that pull from the
+          # network and build_rf, which refuses a catalog without satellites on purpose.
+          grep -o 'oei-api python [^|\\]*' deploy/nightly-refresh.sh | cut -d' ' -f3- |
+            grep -v 'ingest_all\|fetch_filing_documents\|build_rf' > steps
+          grep -q build_graph steps   # the lines above still find them
+          while read -r step; do
+            echo "== $step"
+            docker exec oei-api python $step
+          done < steps
+
+      - name: Look for a package or module that the image lacks
+        # In every file, because some are imported only when a function runs (openpyxl, when the
+        # FCC's list arrives) and three of the nightly's scripts did not run above.
+        run: |
+          docker exec --interactive oei-api python - <<'PY'
+          import ast, pathlib, sys
+          from importlib.util import find_spec
+
+          sys.path.insert(0, "scripts")
+          missing = set()
+          for file in pathlib.Path(".").glob("*/**/*.py"):
+              for node in ast.walk(ast.parse(file.read_text())):
+                  names = [a.name for a in node.names] if isinstance(node, ast.Import) else (
+                      [node.module] if isinstance(node, ast.ImportFrom) and not node.level else [])
+                  missing |= {f"{file}: {n}" for n in names if not find_spec(n.split(".")[0])}
+          sys.exit("\n".join(sorted(missing)) or 0)
+          PY
+
+      - name: Ask it for pages, the sitemap and data
+        run: |
+          for path in / /resolver /operators /buses /reentries /sitemap.xml /og.png \
+                      /api/stats /api/stories /api/operators /api/buses; do
+            curl -fsS -o /dev/null -w "%{http_code} %{content_type} $path\n" "localhost:8600$path"
+          done

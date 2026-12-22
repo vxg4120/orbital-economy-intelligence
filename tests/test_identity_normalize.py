@@ -11,6 +11,7 @@ from identity.normalize import (
     norm_name,
     orbital_regime,
     parse_date_loose,
+    released_from_iss,
     tex_accents,
 )
 
@@ -183,3 +184,10 @@ def test_parse_date_loose_gcat_vague_forms(raw, expected):
 )
 def test_canonical_object_type(raw, expected):
     assert canonical_object_type(raw) == expected
+
+
+@pytest.mark.parametrize("cospar, released", [
+    ("1998-067YD", True), ("1998-067AB", True), ("1998-067A", False),  # A is the station
+    ("1998-068B", False), ("2024-001A", False), ("", False), (None, False)])
+def test_the_pieces_of_the_stations_launch_are_what_it_released(cospar, released):
+    assert released_from_iss(cospar) is released

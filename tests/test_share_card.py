@@ -144,6 +144,20 @@ def test_a_satellite_without_a_norad_id_says_so():
     assert [f.label for f in _sat(norad_id=None, cospar_id=None).facts][0] == "Launched"
 
 
+def test_an_owner_too_long_to_stand_beside_the_status_gets_a_line_of_its_own(layout):
+    """It was left out: the card of the James Webb Space Telescope named no owner at all."""
+    def texts(owner, **over):
+        return [t for *_, t in layout(_sat(owner=owner, **over))]
+    webb = "NASA Goddard Space Flight Center with European Space Agency"
+    assert {"payload", webb} <= set(texts(webb, perigee_km=None))
+    assert "payload · NASA" in texts("NASA")
+    # beside a drawn orbit there is room for less
+    for owner in ("NASA Goddard Space Flight Center",
+                  "Agenzia Spaziale Italiana with Ministero della Difesa"):  # COSMO-SkyMed 1
+        assert {"payload", owner} <= set(texts(owner, canonical_status="INACTIVE"))
+    assert any(t.startswith("Ministry of Defence") and t.endswith("…") for t in texts(_LONG))
+
+
 def test_a_note_names_as_much_as_fits_on_its_line():
     assert _sat(["decay_date"]).note == "The catalogs disagree on its decay date"
     assert _sat(["decay_date", "status"]).note == (
@@ -295,18 +309,6 @@ _AWKWARD = {
 @pytest.mark.parametrize("card", _AWKWARD.values(), ids=_AWKWARD.keys())
 def test_no_text_leaves_the_card_or_covers_another(layout, card):
     assert _collisions(layout(card())) == []
-
-
-@pytest.mark.parametrize(("owner", "shown"), [
-    ("NASA", "payload · NASA"),
-    ("NASA with Canadian Space Agency", "payload · NASA with Canadian Space Agency"),
-    ("Agenzia Spaziale Italiana with Ministero della Difesa",
-     "payload · Agenzia Spaziale Italiana with…"),
-])
-def test_an_owner_too_long_for_its_line_is_cut_and_not_left_out(layout, owner, shown):
-    """The card of COSMO-SkyMed 1 named neither its owner nor the partner, for both together were
-    longer than the line."""
-    assert shown in [text for *_, text in layout(_sat(owner=owner, canonical_status="INACTIVE"))]
 
 
 def test_a_name_cut_after_an_abbreviation_does_not_end_in_four_dots(layout):

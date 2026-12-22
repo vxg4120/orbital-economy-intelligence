@@ -760,6 +760,25 @@ def test_writing_page_lists_every_article_newest_first():
     assert dates == sorted(dates, reverse=True)
 
 
+def test_writing_page_data_for_search_engines_matches_its_list():
+    """The page says the same thing twice: in the list a visitor reads and in the JSON-LD a search
+    engine reads. A new article added to one and not the other would pass the test above."""
+    html = WRITING.read_text(encoding="utf-8")
+    ld = _ld(html)
+    posts = [(post["url"], post["headline"], post["datePublished"]) for post in ld["blogPost"]]
+    articles = []
+    for path in (LANDING / "blog").glob("*/index.html"):
+        article = _ld(path.read_text(encoding="utf-8"))
+        articles.append((f"https://vibcreates.com/blog/{path.parent.name}/", article["headline"],
+                         article["datePublished"]))
+    assert sorted(posts) == sorted(articles)
+    dates = [published for *_, published in posts]
+    assert dates == sorted(dates, reverse=True)
+    # one description, in the three places that carry it
+    description = _meta(html, "name", "description")
+    assert ld["description"] == description == _meta(html, "property", "og:description")
+
+
 def test_every_page_with_a_footer_leads_to_the_writing_page(page):
     html, _ = page
     if '<link rel="canonical" href="https://vibcreates.com/blog/"' not in html:

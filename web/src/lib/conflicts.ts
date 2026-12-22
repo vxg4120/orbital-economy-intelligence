@@ -25,7 +25,7 @@ export const CONFLICT_TABS: ConflictTabMeta[] = [
     cardLabel: "Status disagreements",
     cardSub: "SATCAT has it in orbit, GCAT does not",
     headline:
-      "SATCAT still lists each of these objects as in orbit, whether active, inactive, partly operational or spare, while GCAT records that it has reentered or been destroyed. The resolver ranks GCAT first for status, so every object listed here resolves to decayed.",
+      "SATCAT still lists each of these objects as in orbit, whether active, inactive, partly operational or spare, while GCAT records that it has reentered or been destroyed. The resolver ranks GCAT first for status, so nearly every object listed here resolves to decayed. The exceptions are still tracked in orbit long after GCAT's date.",
   },
   {
     key: "decay",

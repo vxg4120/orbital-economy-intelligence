@@ -268,11 +268,17 @@ payloads with both dates present. This is a survivor-censored statistic: satelli
 flying contribute nothing, so young fleets show short medians (early failures only) and the
 number must be read together with `decayed_share_pct`.
 
+Since v1.11 satellites released from the International Space Station are left out of the median.
+The catalogs file them under the station's own launch of 20 November 1998, so a cubesat that flew
+for a few months counted as having lived for decades.
+
 ### 5.6 Post-mission disposal, 5-year rule (`disposal_compliance_pct`, n = `disposal_n`)
 
 From `v_deorbit_compliance`: for payloads whose latest status is `DECAYED` or `INACTIVE`,
 compliant means the decay date falls within 5 years of the last observed ACTIVE status (the
-FCC-style post-mission disposal rule).
+FCC-style post-mission disposal rule). The rule is for low Earth orbit: a satellite that is still
+up has failed it only when its last element set dips below 2,000 km. One that was retired to a
+graveyard above GEO, or whose orbit is not on record, has no verdict.
 
 Since v1.11 a satellite is judged only once those 5 years are over: compliant when it had
 reentered by then, not compliant when no reentry by then is on record. Before, a satellite still
@@ -441,7 +447,7 @@ yet, and this section will describe it when it exists.
 
 ## Changelog
 
-* **v1.11 (2026-12-22).** Two metric definitions changed, and the monthly record gained a note.
+* **v1.11 (2026-12-22).** Three metric definitions changed, and the monthly record gained a note.
   Time to operational (section 5.2) now counts only satellites whose climb is on record: first
   seen at most 14 days after launch, tracked for at least 90 days, seen in the week before they
   arrived, and measured to the highest orbit they have held for 30 days. The v1.10 rule compared
@@ -453,8 +459,11 @@ yet, and this section will describe it when it exists.
   XSD-50 showed 16 days, but was in its orbit when first seen, the day after launch. Many
   manufacturers lose their figure.
   Post-mission disposal (section 5.6) now judges a satellite only once five years have passed
-  since it was last seen ACTIVE. Every published rate was 100%, and none can exist before July
-  2031. The months frozen up to December 2026 keep the figures of the versions that froze them.
+  since it was last seen ACTIVE, and one that is still up only in low Earth orbit, which the rule
+  is about. Every published rate was 100%, and none can exist before July 2031.
+  Median lifetime (section 5.5) leaves out satellites released from the International Space
+  Station, whose launch date in the catalogs is the station's.
+  The months frozen up to December 2026 keep the figures of the versions that froze them.
   The note is on July to November 2026, which leave out satellites cataloged from number 100000 on
   (section 7). No frozen row was changed.
 

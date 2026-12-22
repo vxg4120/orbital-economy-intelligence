@@ -101,7 +101,7 @@ describe("the numbers of a fleet", () => {
 
   it("are printed in full: all of it, what is in orbit and what is active", () => {
     for (const n of ["13,675", "11,219", "10,851"]) expect(text).toContain(n);
-    expect(text).toContain("2,456 have reentered");
+    expect(text).toContain("2,456 no longer in orbit");
   });
 
   it("are read out with each chart", () => {

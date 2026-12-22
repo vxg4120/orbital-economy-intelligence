@@ -94,7 +94,7 @@ WHERE ((NOT %(rf_only)s) OR tx.n > 0 OR fcc.n > 0)
 # comes first, so the answer can tell an object that has come down from one that nobody publishes
 # elements for. The decay rule is the sweep's own.
 _ONE_SATELLITE_SQL = """
-SELECT s.canonical_name, s.decay_date, s.decay_date <= current_date AS reentered,
+SELECT s.canonical_name, s.decay_date, s.decay_date <= current_date AS down,
        g.norad_id, g.epoch, g.mean_motion, g.eccentricity, g.inclination,
        g.ra_of_asc_node, g.arg_of_pericenter, g.mean_anomaly, g.bstar
 FROM satellite s
@@ -425,9 +425,12 @@ def passes(
         row = cur.fetchone()
     if row is None:
         raise HTTPException(status_code=404, detail="no satellite with that norad id")
-    if row["reentered"]:
+    if row["down"]:
+        # Not "reentered": a decay date also stands for a landing on the Moon or a breakup in orbit
         raise HTTPException(
-            status_code=404, detail=f"{row['canonical_name']} reentered on {row['decay_date']}"
+            status_code=404,
+            detail=f"{row['canonical_name']} is no longer in orbit "
+                   f"({row['decay_date']} in the catalogs)",
         )
     if row["epoch"] is None:
         raise HTTPException(status_code=404, detail="no fresh elements for that norad id")

@@ -702,14 +702,19 @@ def test_v_deorbit_compliance_flags_late_deorbit(db_conn):
 def test_v_deorbit_compliance_waits_until_the_five_years_are_over(db_conn):
     """Only a satellite that came down could have a verdict, and the status history is younger
     than five years, so every rate on the site read 100%. A verdict now needs the five years since
-    the satellite was last seen ACTIVE to be over, and then one still in orbit has failed."""
-    cases = [  # last seen ACTIVE, status now, reentry, verdict
-        ("6 years", "DECAYED", "3 years", True),
-        ("6 years", "INACTIVE", None, False),
-        ("7 years", "DECAYED", "1 year", False),
-        ("2 months", "DECAYED", "1 month", None),
-        ("2 months", "INACTIVE", None, None),
-        (None, "DECAYED", "1 month", None),  # never seen ACTIVE here
+    the satellite was last seen ACTIVE to be over, and then one still in low Earth orbit has
+    failed. The rule says nothing about one retired above it."""
+    cases = [  # last seen ACTIVE, status now, reentry, last perigee, verdict
+        ("6 years", "DECAYED", "3 years", 200, True),
+        ("6 years", "DECAYED", "3 years", None, True),
+        ("6 years", "INACTIVE", None, 780, False),
+        ("6 years", "INACTIVE", None, 1999, False),
+        ("7 years", "DECAYED", "1 year", 200, False),
+        ("6 years", "INACTIVE", None, 36100, None),  # a graveyard above GEO
+        ("6 years", "INACTIVE", None, None, None),  # no orbit on record
+        ("2 months", "DECAYED", "1 month", 200, None),
+        ("2 months", "INACTIVE", None, 780, None),
+        (None, "DECAYED", "1 month", 200, None),  # never seen ACTIVE here
     ]
     try:
         with db_conn.cursor() as cur:
@@ -720,13 +725,16 @@ def test_v_deorbit_compliance_waits_until_the_five_years_are_over(db_conn):
                     satellite_id int, canonical_status text, observed_at timestamptz);
                 CREATE TEMP TABLE mv_latest_satellite_status (
                     satellite_id int, canonical_status text);
+                CREATE TEMP TABLE mv_latest_gp_element (norad_id int, perigee_km float);
             """)
-            for i, (active, status, reentry, _) in enumerate(cases):
+            for i, (active, status, reentry, perigee, _) in enumerate(cases):
                 cur.execute(
                     "INSERT INTO satellite VALUES (%s, %s, 'ZZ', (now() - %s::interval)::date)",
                     (i, i, reentry),
                 )
                 cur.execute("INSERT INTO mv_latest_satellite_status VALUES (%s, %s)", (i, status))
+                if perigee is not None:
+                    cur.execute("INSERT INTO mv_latest_gp_element VALUES (%s, %s)", (i, perigee))
                 cur.execute(
                     "INSERT INTO satellite_status_history SELECT %s, 'ACTIVE', now() - %s::interval"
                     " WHERE %s::interval IS NOT NULL", (i, active, active),
@@ -736,7 +744,49 @@ def test_v_deorbit_compliance_waits_until_the_five_years_are_over(db_conn):
             verdicts = [row[0] for row in cur.fetchall()]
     finally:
         db_conn.rollback()
-    assert verdicts == [case[3] for case in cases]
+    assert verdicts == [case[-1] for case in cases]
+
+
+@pytest.mark.db
+def test_the_median_lifetime_leaves_out_what_the_iss_released(db_conn):
+    """The catalogs give a satellite released from the station the station's launch date, so a
+    cubesat that flew for months had lived for 28 years in its maker's median."""
+    satellites = [  # COSPAR id, launch, decay
+        ("2024-001A", "2024-01-01", "2026-01-01"),
+        (None, "2024-01-01", "2025-01-01"),
+        ("1998-067ZZ", "1998-11-20", "2026-11-03"),
+        ("1998-067A", "1998-11-20", "2026-11-20"),  # the station itself
+    ]
+    try:
+        build_bus.apply_definitions(db_conn)
+        with db_conn.cursor() as cur:
+            run = cur.execute(
+                "INSERT INTO ingest_run (source, endpoint, started_at) "
+                "VALUES ('gcat', 'test', now()) RETURNING ingest_run_id").fetchone()[0]
+            for i, (cospar, launch, decay) in enumerate(satellites):
+                sat_id = cur.execute(
+                    "INSERT INTO satellite (norad_id, cospar_id, canonical_name, object_type, "
+                    "launch_date, decay_date) VALUES (%s, %s, 'ZZ TEST CUBESAT', 'PAYLOAD', %s, %s)"
+                    " RETURNING satellite_id", (SAT_A + 10 + i, cospar, launch, decay)).fetchone()[0]
+                cur.execute(
+                    "INSERT INTO satellite_status_history (satellite_id, canonical_status, "
+                    "observed_at, source) VALUES (%s, 'DECAYED', now(), 'test')", (sat_id,))
+                cur.execute(
+                    "INSERT INTO satellite_bus (satellite_id, manufacturer_code, manufacturer_name,"
+                    " manufacturer_slug, source_key, ingest_run_id) "
+                    "VALUES (%s, 'ZZISS', 'ZZ Cubesat Maker', 'zz-cubesat-maker', %s, %s)",
+                    (sat_id, f"S{SAT_A + 10 + i}", run))
+            cur.execute("REFRESH MATERIALIZED VIEW mv_latest_satellite_status")
+            days = cur.execute(
+                "SELECT cospar_id, lifetime_days FROM v_bus_sat "
+                "WHERE manufacturer_slug = 'zz-cubesat-maker'").fetchall()
+            row = cur.execute(
+                "SELECT decayed_count, lifetime_n FROM v_bus_benchmarks_manufacturer "
+                "WHERE manufacturer_slug = 'zz-cubesat-maker'").fetchone()
+    finally:
+        db_conn.rollback()
+    assert dict(days) == {"2024-001A": 731, None: 366, "1998-067ZZ": None, "1998-067A": 10227}
+    assert row == (4, 3)
 
 
 @pytest.mark.db

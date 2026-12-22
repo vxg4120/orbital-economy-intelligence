@@ -280,7 +280,7 @@ export function OperatorDetailPanel({
 }) {
   const o = detail.operator;
   const name = operatorName(o.canonical_name);
-  const reentered = o.fleet_total - o.fleet_on_orbit;
+  const gone = o.fleet_total - o.fleet_on_orbit;
   // Nothing to count: the panels that would only say so are left out, and the fleet's own says it.
   const empty = o.fleet_total === 0;
   const statusData = Object.entries(detail.fleet_by_status).map(([key, value]) => ({
@@ -339,7 +339,7 @@ export function OperatorDetailPanel({
           label="On orbit"
           value={fmtInt(o.fleet_on_orbit)}
           sub={
-            reentered > 0 ? `${fmtInt(reentered)} ${reentered === 1 ? "has" : "have"} reentered` : undefined
+            gone > 0 ? `${fmtInt(gone)} no longer in orbit` : undefined
           }
         />
         <StatTile label="Active" value={fmtInt(o.fleet_active)} sub="by their latest status" />
@@ -573,7 +573,9 @@ function FleetList({ operatorId, byStatus }: { operatorId: number; byStatus: Rec
   );
 }
 
-/** The line under an object's name. Most of a fleet is payloads, so only the rest says what it is. */
+/** The line under an object's name. Most of a fleet is payloads, so only the rest says what it is.
+    One that is down is dated in the badge's word, not as a reentry: a lander on the Moon has a decay
+    date as well. */
 function fleetFacts(s: FleetSatellite): string {
   return [
     s.norad_id === null ? "no NORAD id" : `NORAD ${s.norad_id}`,
@@ -581,7 +583,7 @@ function fleetFacts(s: FleetSatellite): string {
       ? null
       : s.object_type.toLowerCase().replace("_", " "),
     s.launch_date ? `launched ${fmtDate(s.launch_date)}` : null,
-    s.canonical_status === "DECAYED" && s.decay_date ? `reentered ${fmtDate(s.decay_date)}` : null,
+    s.canonical_status === "DECAYED" && s.decay_date ? `in orbit until ${fmtDate(s.decay_date)}` : null,
   ]
     .filter(Boolean)
     .join(" · ");

@@ -39,7 +39,11 @@ _PROMOTION_REVIEW_CSV = REPO_ROOT / "data" / "review" / "promotion_review.csv"
 
 
 def seed_operators(conn, path=_OPERATOR_SEED) -> None:
-    """Upsert operators, aliases (canonical/aliases/satcat_codes/gcat_codes) and relationships."""
+    """Upsert operators, aliases (canonical/aliases/satcat_codes/gcat_codes) and relationships.
+
+    A code stands under one operator in the seed, so it is taken from any other that an earlier
+    seed gave it to. Left there it would win over the corrected one (the lookup takes the lower
+    operator id), and a rollback puts it there again after the migration that removed it."""
     with open(path) as fh:
         doc = yaml.safe_load(fh)
     ids: dict[str, int] = {}
@@ -59,9 +63,13 @@ def seed_operators(conn, path=_OPERATOR_SEED) -> None:
             oid = cur.fetchone()[0]
             ids[op["name"]] = oid
             aliases = [(a, "seed") for a in [op["name"], *op.get("aliases", [])]]
-            aliases += [(c, "satcat") for c in op.get("satcat_codes", [])]
-            aliases += [(c, "gcat") for c in op.get("gcat_codes", [])]
-            for alias, src in aliases:
+            codes = [(c, "satcat") for c in op.get("satcat_codes", [])]
+            codes += [(c, "gcat") for c in op.get("gcat_codes", [])]
+            for code, src in codes:
+                cur.execute(
+                    "DELETE FROM operator_alias "
+                    "WHERE alias = %s AND source = %s AND operator_id <> %s", (code, src, oid))
+            for alias, src in aliases + codes:
                 cur.execute(
                     "INSERT INTO operator_alias (operator_id, alias, source) VALUES (%s, %s, %s) "
                     "ON CONFLICT DO NOTHING",

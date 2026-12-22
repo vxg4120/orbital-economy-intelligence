@@ -4,7 +4,7 @@
    ============================================================================= */
 import type { UpcomingReentries, UpcomingReentry } from "../api/types";
 import { fmtInt } from "./format";
-import { daysBetween, longDate, shortDate } from "./stories";
+import { daysBetween, longDate, plural, shortDate } from "./stories";
 
 export type ReentryKind = "payload" | "rocket_body" | "debris" | "unknown";
 
@@ -37,6 +37,18 @@ export function countedFrom(r: UpcomingReentries): string {
   return dayOf(msOf(r.predicted_through) - r.window_days * DAY_MS);
 }
 
+/** The last day the predictions speak about. Each set reaches a fixed number of days from the day
+    it was issued, so nothing is known here of the last few days of the API's own window. */
+export function coveredThrough(r: UpcomingReentries): string {
+  if (r.as_of === null) return r.predicted_through;
+  const reach = dayOf(msOf(r.as_of) + r.window_days * DAY_MS);
+  return reach < r.predicted_through ? reach : r.predicted_through;
+}
+
+/** How far to trust a date. The usual rule for reentry forecasts: a fifth of the time left. */
+export const HOW_SURE =
+  "A date can be off by about a fifth of the time that is left: by a day or so for an object due in a week, by more than a week for one due in two months.";
+
 /** The Monday of the week a day is in. */
 export function weekOf(day: string): string {
   const ms = msOf(day);
@@ -65,7 +77,7 @@ const STALE_DAYS = 9;
 
 /** Where the dates come from and how old they are. */
 export function issuedLine(r: UpcomingReentries): string {
-  const what = "These are predictions issued by Space-Track, not reentries, and a date can move by days as an object comes down.";
+  const what = `These are predictions issued by Space-Track, not reentries. ${HOW_SURE}`;
   if (r.as_of === null) return `${what} When they were issued is not on record.`;
   const today = countedFrom(r);
   const age = daysBetween(r.as_of, today);
@@ -75,7 +87,11 @@ export function issuedLine(r: UpcomingReentries): string {
       : age === 1
         ? `yesterday, on ${longDate(r.as_of)}`
         : `${fmtInt(age)} days ago, on ${longDate(r.as_of)}`;
-  return `${what} The newest one here was issued ${when}.`;
+  const newest = r.as_of;
+  const older = r.rows.filter((x) => x.msg_epoch !== null && x.msg_epoch.slice(0, 10) < newest).length;
+  const only =
+    older > 0 ? ` ${plural(older, "object is", "objects are")} only in an older set, as the last column shows.` : "";
+  return `${what} The newest one here was issued ${when}.${only}`;
 }
 
 /** What to say when the weekly sets have stopped arriving, or null while they have not. */

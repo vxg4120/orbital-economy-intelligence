@@ -27,6 +27,7 @@ from PIL import Image, ImageDraw, ImageFont
 from PIL.PngImagePlugin import PngInfo
 
 from api.operator_names import display_name
+from identity.normalize import released_from_iss
 
 SIZE = (1200, 630)
 DESIGN = 1  # part of every version: raise it when the drawing changes
@@ -193,13 +194,18 @@ def satellite_card(row: dict, conflicts: list[str], *, owner: str | None = None,
     elif cospar:
         facts.append(Fact("COSPAR id", cospar, "no NORAD id yet",
                           f"COSPAR id {cospar} and no NORAD id yet"))
-    if launched:
+    from_iss = released_from_iss(cospar)
+    if from_iss:  # its launch date is the station's
+        facts.append(Fact("Released", "ISS", "from the station",
+                          "released from the International Space Station"))
+    elif launched:
         facts.append(Fact("Launched", str(launched.year), _day(launched),
                           f"launched {_date(launched)}"))
     if decayed and decay:
         facts.append(_end(decay, how, known))
         # not for a lander, which left its orbit on the way, nor for remains that stay up
-        if launched and decay >= launched and known == "day" and how in ("reentered", None):
+        if (launched and not from_iss and decay >= launched and known == "day"
+                and how in ("reentered", None)):
             days = (decay - launched).days
             n, unit = ((f"{days / 365.25:.1f}", "years") if days >= 730
                        else (f"{days:,}", "day" if days == 1 else "days"))
@@ -478,7 +484,7 @@ def _draw_fleet(pen: _Pen, fleet: Fleet) -> None:
         pen.rect(x + inset, y + inset, x + pitch - inset, y + pitch - inset,
                  _mix(VOID, color, 0.85))
     labels = [(c, t) for c, t, m in zip(
-        (_ACTIVE, _IDLE, _GONE), ("active", "not active", "reentered"), counts, strict=True) if m]
+        (_ACTIVE, _IDLE, _GONE), ("active", "not active", "gone"), counts, strict=True) if m]
     width = sum(18 + pen.width(t, _MONO, 16) for _, t in labels) + 20 * (len(labels) - 1)
     x = _FIG_LEFT + (_RIGHT - _FIG_LEFT - width) / 2
     for color, t in labels:
@@ -546,10 +552,16 @@ def draw(card: Card, host: str) -> bytes:
     pen.text(_LEFT + 26, y, card.status, _MONO_BOLD, 25, ink)
     after = _LEFT + 26 + pen.width(card.status, _MONO_BOLD, 25) + 18
     room = _LEFT + column - after
-    # smaller if it must be, and cut at the end: an owner and its partner can be a long line, and
-    # leaving both out said nothing of whose satellite it is
-    small = _fit(pen, card.line, _MONO, (25, 22, 20), room)
-    pen.text(after, y, _wrap(pen, card.line, _MONO, small, room, 1)[0], _MONO, small, DIM)
+    # beside the status as many parts as fit there, and the others on a line of their own
+    parts = card.line.split(" · ")
+    n = next((n for n in range(len(parts), 0, -1)
+              if pen.width(" · ".join(parts[:n]), _MONO, 25) <= room), 0)
+    pen.text(after, y, " · ".join(parts[:n]), _MONO, 25, DIM)
+    if parts[n:]:
+        below = " · ".join(parts[n:])
+        small = _fit(pen, below, _MONO, (23, 21, 19), column - 26)
+        pen.text(_LEFT + 26, y + 34, _wrap(pen, below, _MONO, small, column - 26, 1)[0],
+                 _MONO, small, DIM)
 
     # the facts of a row are read side by side, so the longest sets the size of all
     step, base = _COLUMN / 4, 416

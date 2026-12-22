@@ -3,7 +3,8 @@
 The graph is rebuilt after every catalog read, and nothing on the site said so. The claim table
 (docs/specs/assertion-model.md) records which values a catalog started and stopped giving, so the
 newest read can be told as news: objects no catalog listed before, names and statuses that
-changed, and objects now recorded as reentered.
+changed, and objects no longer in orbit (the key ``reentered``, which also takes a landing on the
+Moon and a breakup in orbit).
 
 A row is there for something the site itself shows differently: the name, the status or the decay
 date it shows now came with a claim that opened that night, and it showed something else before.

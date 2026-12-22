@@ -189,6 +189,9 @@ GROUP BY
 -- it had reentered by then, FALSE if it was still up or came down later. Judged earlier, only the
 -- satellites that came down could have a verdict, and every rate would read 100%. The status
 -- history starts in July 2026, so `compliant` is NULL on every row until July 2031.
+-- The rule is for low Earth orbit. A satellite still up has failed it only when its last element
+-- set dips below 2,000 km: one retired to a graveyard above GEO, or whose orbit is not on record,
+-- has no verdict.
 CREATE OR REPLACE VIEW v_deorbit_compliance AS
 WITH latest_status AS (
     -- Materialized by migration 0025 and refreshed after build_graph in the nightly.
@@ -210,11 +213,14 @@ SELECT
     (s.decay_date - la.last_active_at::date) AS elapsed_days,
     CASE
         WHEN la.last_active_at IS NULL OR la.last_active_at > now() - INTERVAL '5 years' THEN NULL
-        ELSE COALESCE(s.decay_date <= la.last_active_at::date + INTERVAL '5 years', FALSE)
+        WHEN s.decay_date IS NOT NULL
+            THEN s.decay_date <= la.last_active_at::date + INTERVAL '5 years'
+        WHEN el.perigee_km < 2000 THEN FALSE
     END AS compliant
 FROM satellite s
 JOIN latest_status ls ON ls.satellite_id = s.satellite_id
 LEFT JOIN last_active la ON la.satellite_id = s.satellite_id
+LEFT JOIN mv_latest_gp_element el ON el.norad_id = s.norad_id
 WHERE ls.canonical_status IN ('DECAYED', 'INACTIVE');
 
 -- ============================ v_time_to_operational (SPEC §7.2) ============================

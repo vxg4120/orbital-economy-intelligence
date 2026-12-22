@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigate, type NavigateFun
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getUpcomingReentries } from "../api/client";
 import type { UpcomingReentries, UpcomingReentry } from "../api/types";
-import { countedFrom, issuedLine, staleLine, weekDates, weekOf, weekWord } from "../lib/reentries";
+import { countedFrom, coveredThrough, issuedLine, staleLine, weekDates, weekOf, weekWord } from "../lib/reentries";
 import { Reentries } from "../views/Reentries";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -116,9 +116,11 @@ describe("the page of predicted reentries", () => {
 
   it("says that these are predictions, whose they are and how old", async () => {
     await open("/reentries");
-    expect(host.textContent).toContain("Space-Track predicts that 7 objects will reenter in the next 60 days");
+    expect(host.textContent).toContain("Space-Track predicts that 7 objects will reenter by February 14, 2027");
     expect(host.textContent).toContain("These are predictions issued by Space-Track, not reentries");
-    expect(host.textContent).toContain("The newest one here was issued 6 days ago, on December 16.");
+    expect(host.textContent).toContain(
+      "The newest one here was issued 6 days ago, on December 16. 1 object is only in an older set, as the last column shows.",
+    );
   });
 
   it("reads an API from before it, which sends no owner ids", async () => {
@@ -224,5 +226,12 @@ describe("weeks and ages", () => {
     expect(issued("2026-12-21")).toContain("The newest one here was issued yesterday, on December 21.");
     expect(issued(null)).toContain("When they were issued is not on record.");
     expect(staleLine({ ...SET, as_of: null })).toBeNull();
+  });
+
+  it("end where the newest set does, not at the end of the API's window", () => {
+    expect(SET.predicted_through).toBe("2027-02-20");
+    expect(coveredThrough(SET)).toBe("2027-02-14");
+    expect(coveredThrough({ ...SET, as_of: "2026-12-22" })).toBe("2027-02-20");
+    expect(coveredThrough({ ...SET, as_of: null })).toBe("2027-02-20");
   });
 });

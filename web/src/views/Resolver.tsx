@@ -44,6 +44,12 @@ export function hitsLabel(found: SearchResponse | null): string {
   return found.truncated ? `${n}+ hits, showing the first ${n}` : plural(n, "hit");
 }
 
+/** The catalogs number a satellite that left the station as a piece of the station's own launch and
+    give it that date (released_from_iss in identity/normalize.py). */
+export function releasedFromIss(cospar: string | null): boolean {
+  return (cospar ?? "").startsWith("1998-067") && cospar !== "1998-067A";
+}
+
 /** A decay date as exactly as a catalog gives it: "June 1966", "2023". */
 export function decayDate(s: Pick<SatelliteSummary, "decay_date" | "decay_precision">): string {
   if (s.decay_date && s.decay_precision === "month") return monthYear(s.decay_date);
@@ -298,7 +304,16 @@ export function AssertionLine({ a }: { a: Assertion }) {
 
 /** Who holds the satellite today: the owner, and the partners of a joint one, each with a link to
     its fleet. */
-export function Holders({ segments, name }: { segments: OwnershipSegment[]; name: string | null }) {
+export function Holders({
+  segments,
+  name,
+  note,
+}: {
+  segments: OwnershipSegment[];
+  name: string | null;
+  /** what GCAT leaves open about them (owner_note in api/routers/satellites.py) */
+  note?: string | null;
+}) {
   if (!name) return <span className="dash">—</span>;
   const now = segments.filter((s) => s.valid_to === null);
   const owner = now.find((s) => s.role === "owner" && s.operator_name === name);
@@ -320,6 +335,7 @@ export function Holders({ segments, name }: { segments: OwnershipSegment[]; name
           ))}
         </span>
       ) : null}
+      {note ? <span className="kv__more">{note}</span> : null}
     </>
   );
 }
@@ -380,12 +396,17 @@ function IdentityCard({
           <div className="kv__item">
             <span className="kv__k">Operator</span>
             <span className="kv__v">
-              <Holders segments={detail.ownership} name={s.operator_name} />
+              <Holders segments={detail.ownership} name={s.operator_name} note={s.owner_note} />
             </span>
           </div>
           <div className="kv__item">
             <span className="kv__k">Launch</span>
-            <span className="kv__v">{fmtDate(s.launch_date)}</span>
+            <span className="kv__v">
+              {fmtDate(s.launch_date)}
+              {releasedFromIss(s.cospar_id) ? (
+                <span className="kv__more">of the ISS, which released it later</span>
+              ) : null}
+            </span>
           </div>
           <div className="kv__item">
             <span className="kv__k">Decay</span>
@@ -504,7 +525,7 @@ function IdentityCard({
         ) : (
           <EmptyState
             title="No element set"
-            message="No GP elements on record. Element sets come from CelesTrak's list of active satellites and from Space-Track history since mid-2025 for eight operator fleets, so debris, rocket bodies, most inactive or reentered satellites and classified objects whose elements are not published have none."
+            message="No GP elements on record. Element sets come from CelesTrak's list of active satellites and from Space-Track history since mid-2025 for eight operator fleets, so debris, rocket bodies, most inactive or reentered satellites, spacecraft that have left Earth orbit and classified objects whose elements are not published have none."
           />
         )}
       </Panel>
