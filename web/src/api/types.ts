@@ -32,6 +32,9 @@ export interface IngestRun {
 }
 
 export interface Stats {
+  // day of the newest successful catalog pull, null when there is none; optional while an older
+  // API is deployed
+  as_of?: string | null;
   satellites: number; // every cataloged object, reentered ones included
   // objects whose latest status is not DECAYED; optional while an older API is deployed
   in_orbit_objects?: number;
@@ -291,6 +294,7 @@ export interface KuiperMilestone {
   at_shell: number;
   raising: number;
   deorbited: number;
+  other?: number; // above the shell or without an orbit yet, so the parts add up; absent from an older API
   deployed_total: number;
   deployed_last_30d: number; // trailing-30-day deployment rate (feeds the FE deadline projection)
   deployed_by_deadline?: number; // launched on or before the deadline: settles the obligation
@@ -307,7 +311,7 @@ export interface LingeringRow {
 export interface AuditSummary {
   kuiper_milestone: KuiperMilestone;
   lingering_leaderboard: LingeringRow[];
-  active_but_decaying: number; // catalog says ACTIVE, physics says decaying
+  active_but_decaying: number; // ACTIVE, 15 km below its early orbit, falling over 0.25 km a fortnight
 }
 
 /* ---- GET /api/congestion ---- */
@@ -1080,6 +1084,43 @@ export interface StoriesResponse {
     other: number;
   };
   storms: { day: string; level: string; kp_max: number }[]; // newest first
+}
+
+/* ---- GET /api/changes (docs/specs/nightly-changes.md) ----
+   What the newest catalog reads changed on this site, against the reads before them. */
+export interface ChangesFeed {
+  source: "satcat" | "gcat" | "spacetrack_decay";
+  as_of: string; // the UTC day of its newest read
+  since: string | null; // the day of the read before it; null when no value was replaced
+  opened: number; // values it had not given before
+  left_out: "bulk" | "other_night" | null; // why the groups hold nothing from it; null: they do
+}
+
+export interface ChangedObject {
+  satellite_id: number;
+  name: string;
+  cospar_id: string | null;
+  object_type: string; // PAYLOAD, ROCKET_BODY, DEBRIS, UNKNOWN
+}
+
+export interface ChangesGroup<T extends ChangedObject> {
+  total: number;
+  payloads: number;
+  rows: T[]; // at most ten, payloads first
+}
+
+export type CatalogedObject = ChangedObject & { launched: string | null };
+export type RenamedObject = ChangedObject & { was: string };
+export type StatusChange = ChangedObject & { status: string; was: string | null };
+export type ReenteredObject = ChangedObject & { date: string };
+
+export interface ChangesResponse {
+  as_of: string | null; // null before the first catalog read
+  feeds: ChangesFeed[];
+  cataloged: ChangesGroup<CatalogedObject>; // no catalog listed them before
+  renamed: ChangesGroup<RenamedObject>;
+  status: ChangesGroup<StatusChange>;
+  reentered: ChangesGroup<ReenteredObject>;
 }
 
 /* ---- GET /api/starlink (api/routers/starlink.py) ----

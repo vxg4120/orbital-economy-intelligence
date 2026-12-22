@@ -2,18 +2,20 @@
 
 Headline counts, coverage percentages (mirroring quality/report.py section 6), the three conflict
 counts, and the ingestion ledger (last run per source/endpoint/status, matching report.py's
-section header). All read-only aggregates.
+section header). ``as_of`` is the day of the newest successful catalog pull, the same date
+/api/stories gives; the footer of every view shows it. All read-only aggregates.
 """
 
 from fastapi import APIRouter, Depends
 
 from api import cache
-from api.deps import get_db
+from api.deps import optional_db
 from api.routers.conflicts import (
     count_decay_conflicts,
     count_stale_owners,
     count_status_conflicts,
 )
+from api.routers.stories import _AS_OF_SQL
 
 router = APIRouter(tags=["stats"])
 
@@ -144,8 +146,14 @@ def _build_stats(db) -> dict:
         cur.execute(_INGEST_SQL)
         ingest_runs = cur.fetchall()
 
+        # Not derived from ingest_runs: that list is capped, so after a run of bad nights the
+        # last good catalog pull can drop out of it.
+        cur.execute(_AS_OF_SQL)
+        as_of = cur.fetchone()["as_of"]
+
     total = cov["total_on_orbit"]
     return {
+        "as_of": as_of.isoformat() if as_of else None,
         # every cataloged object, reentered ones included (in_orbit_objects is the live subset)
         "satellites": totals["satellites"],
         "in_orbit_objects": cov["total_in_orbit"],
@@ -174,5 +182,5 @@ _cache = cache.register("stats", _build_stats)
 
 
 @router.get("/stats")
-def get_stats(db=Depends(get_db)):
+def get_stats(db=Depends(optional_db)):
     return _cache.get(db)
