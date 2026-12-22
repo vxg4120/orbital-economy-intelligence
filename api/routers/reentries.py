@@ -5,8 +5,9 @@ migration 0029). They are predictions, not decays: nothing here feeds the resolv
 dates or the Conflicts page. The payload is the current set (the newest OK weekly pull), cut to
 the predicted dates from today to WINDOW_DAYS ahead, without the objects whose satellite already
 carries a decay date, payloads first and then by predicted date. ``as_of`` is the issue date of
-the newest prediction in the set; older ones can sit beside it, and each row carries its own. The SPA phrases it on the
-Overview as "Reentering soon" (docs/specs/spacetrack-reentry-predictions.md).
+the newest prediction in the set; older ones can sit beside it, and each row carries its own.
+The SPA phrases it on the Overview as "Reentering soon" and lists all of it on /reentries
+(docs/specs/spacetrack-reentry-predictions.md).
 
 The set moves once a week, so it is served from the warm cache like /api/stories.
 """
@@ -20,7 +21,6 @@ from fastapi import APIRouter, Depends
 
 from api import cache
 from api.deps import get_db
-from api.routers.stories import _OWNER_CTE
 
 router = APIRouter(tags=["reentries"])
 
@@ -30,10 +30,10 @@ WINDOW_DAYS = 60
 # pull committing between two queries would otherwise pair one week's issue date with another
 # week's objects. The view's own newest run is the same `newest` run inside one statement. The
 # meta columns repeat on every row, and the LEFT JOIN keeps one row of them when the window
-# holds no object.
-_UPCOMING_SQL = f"""
-WITH {_OWNER_CTE},
-newest AS (
+# holds no object. The owner is picked as in api/routers/stories.py (_OWNER_CTE), for these few
+# rows only, and with its id, which the page links.
+_UPCOMING_SQL = """
+WITH newest AS (
     SELECT started_at AS pulled_at
     FROM ingest_run
     WHERE source = 'spacetrack' AND endpoint = 'decay_60day' AND status = 'ok'
@@ -43,11 +43,18 @@ newest AS (
 issued AS (SELECT max(msg_epoch) AS issued FROM v_reentry_prediction_latest),
 upcoming AS (
     SELECT p.norad_cat_id AS norad_id, p.satellite_id,
-           COALESCE(s.canonical_name, p.object_name) AS name, s.object_type, ow.owner,
-           p.predicted_date, p.msg_epoch
+           COALESCE(s.canonical_name, p.object_name) AS name, s.object_type,
+           ow.owner_id, ow.owner, p.predicted_date, p.msg_epoch
     FROM v_reentry_prediction_latest p
     LEFT JOIN satellite s ON s.satellite_id = p.satellite_id
-    LEFT JOIN owner ow ON ow.satellite_id = p.satellite_id
+    LEFT JOIN LATERAL (
+        SELECT o.operator_id AS owner_id, o.canonical_name AS owner
+        FROM satellite_operator so
+        JOIN operator o ON o.operator_id = so.operator_id
+        WHERE so.satellite_id = p.satellite_id AND so.role = 'owner' AND so.valid_to IS NULL
+        ORDER BY (o.operator_class IS NULL), so.confidence DESC NULLS LAST, so.operator_id
+        LIMIT 1
+    ) ow ON true
     WHERE p.predicted_date >= %(today)s
       AND p.predicted_date <= %(today)s::date + %(days)s
       AND s.decay_date IS NULL
@@ -70,6 +77,7 @@ def upcoming_row(r: dict) -> dict:
         "name": r["name"],
         "object_type": r["object_type"],
         "owner": r["owner"],
+        "owner_id": r["owner_id"],
         "predicted_date": r["predicted_date"].isoformat(),
         "msg_epoch": r["msg_epoch"].isoformat() if r["msg_epoch"] else None,
     }

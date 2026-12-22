@@ -145,7 +145,8 @@ def test_param_values_are_percent_encoded_and_attributes_escaped():
 def test_every_app_route_is_in_the_table():
     """The patterns the SPA router declares (App.tsx) all resolve to a titled entry."""
     for path in ("/", "/resolver", "/resolver/1", "/conflicts", "/operators", "/operators/7",
-                 "/review", "/review/42", "/buses", "/buses/x", "/reachability", "/filings"):
+                 "/review", "/review/42", "/buses", "/buses/x", "/reachability", "/filings",
+                 "/starlink", "/reentries"):
         assert seo.match(ROUTES, path) is not None, path
 
 

@@ -72,6 +72,13 @@
       "description": "This page lists pending FCC space-station applications from IBFS bulk data and harvested ICFS documents. A new application can describe satellites that are not in any tracking catalog yet, and a modification or temporary authority can concern a satellite that is already in orbit."
     },
     {
+      "pattern": "/reentries",
+      "end": true,
+      "changefreq": "daily",
+      "title": "Predicted reentries · Orbital Economy Terminal",
+      "description": "This page lists every satellite, rocket body and piece of debris that Space-Track predicts will reenter in the next 60 days, week by week, with its owner and the date the prediction was issued. New predictions are issued once a week."
+    },
+    {
       "pattern": "*",
       "title": "Page not found · Orbital Economy Terminal",
       "description": "Nothing resolves at this address on Orbital Economy Terminal.",

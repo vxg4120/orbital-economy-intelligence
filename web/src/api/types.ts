@@ -1035,6 +1035,7 @@ export interface UpcomingReentry {
   name: string | null;
   object_type: string | null; // PAYLOAD, ROCKET_BODY, DEBRIS, UNKNOWN; null when unmatched
   owner: string | null;
+  owner_id?: number | null; // the owner's operator id; absent from an older API
   predicted_date: string;
   msg_epoch: string | null; // when Space-Track issued the prediction
 }
