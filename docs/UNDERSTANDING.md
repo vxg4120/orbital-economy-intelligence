@@ -139,8 +139,9 @@ logged, never silent.** Live numbers below are from the running DB.
   → DECAYED), populated **only from source documentation**, never a random blog. Crucially GCAT's
   in-orbit phases map to **UNKNOWN** (GCAT asserts physical presence, not operational health), so
   the resolver falls through to SATCAT's operational code. `satellite_status_history` holds the
-  resolved winner over time (**53,426 rows**). *Prevents:* comparing `+` to `O` to `operational`
-  as if they were the same alphabet.
+  resolved winner over time (**53,426 rows**), and an UNKNOWN row when the sources stop giving a
+  status, because every reader takes the newest row and an old ACTIVE would otherwise stand for
+  good. *Prevents:* comparing `+` to `O` to `operational` as if they were the same alphabet.
 - **`source_assertion`** — **per-attribute provenance.** *Every claim every source makes, before
   resolution.* One row per (satellite_id, source, attribute, value, observed_at, ingest_run_id) —
   "SATCAT says owner=US; GCAT says owner=ONEWEB; UCS says owner=OneWeb." **613,421 rows.** The

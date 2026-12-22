@@ -122,6 +122,26 @@ def test_unmapped_status_resolves_unknown_and_is_counted(db_conn):
     db_conn.rollback()
 
 
+def test_a_status_lost_with_its_link_is_unknown_before_the_feed_runs_again(db_conn):
+    """A retired link takes the satellite's claims away on a night its feed did not run, so the
+    withdrawal is observed at the very time the old row was. The old row is corrected in place:
+    a second row for that source and time cannot exist, and skipping it would leave the
+    satellite reentered until the feed's next run."""
+    build_graph.seed_status_map(db_conn)
+    with db_conn.cursor() as cur:
+        sat = _sat(cur, 910000371)
+        _assert_row(cur, sat, "status", "R", "gcat", _run(cur))
+        resolve.resolve(db_conn)
+        cur.execute("UPDATE satellite_identifier SET valid_to = current_date "
+                    "WHERE satellite_id = %s AND source = 'gcat'", (sat,))
+        stats = resolve.resolve(db_conn)
+        cur.execute("SELECT canonical_status, source, observed_at FROM satellite_status_history "
+                    "WHERE satellite_id = %s", (sat,))
+        assert cur.fetchall() == [("UNKNOWN", "gcat", OBS)]
+    assert stats["status_withdrawn"] >= 1
+    db_conn.rollback()
+
+
 def test_an_owner_code_is_matched_by_case_first_and_an_operator_name_last(db_conn):
     """Within its own catalog's codes a claim takes the code spelled exactly like it before one
     that differs in case, and any of them before an operator that is merely named like it. The

@@ -270,9 +270,38 @@ def _canonical(mapping: dict, src: str, value: str) -> str | None:
     return canonical
 
 
+# Readers take the newest row of satellite_status_history, so a status no source gives any more has
+# to be followed by a row that says so, or the old one stands: a satellite SATCAT had stopped
+# calling operational stayed in the active fleet, and an object GCAT had put back in orbit stayed
+# reentered. The row carries the source of the status it takes back and the time that feed was last
+# read. When the feed has not run since (a retired link took the claim away), that is the old
+# row's own time, and the old row is corrected. A satellite with no history gets no row.
+_WITHDRAWN_STATUS_SQL = """
+INSERT INTO satellite_status_history (satellite_id, canonical_status, observed_at, source)
+SELECT s.satellite_id, 'UNKNOWN', greatest(p.observed_at, newest.observed_at), newest.source
+FROM satellite s
+CROSS JOIN LATERAL (
+    SELECT h.canonical_status, h.observed_at, h.source
+    FROM satellite_status_history h
+    WHERE h.satellite_id = s.satellite_id
+    ORDER BY h.observed_at DESC, h.source
+    LIMIT 1
+) newest
+JOIN claim_progress p ON p.source = newest.source
+WHERE newest.canonical_status <> 'UNKNOWN'
+  AND NOT EXISTS (SELECT 1 FROM unnest(%s::bigint[]) AS resolved(satellite_id)
+                  WHERE resolved.satellite_id = s.satellite_id)
+ON CONFLICT (satellite_id, observed_at, source)
+DO UPDATE SET canonical_status = EXCLUDED.canonical_status
+RETURNING satellite_id
+"""
+
+
 def _resolve_status(conn, order, stats, decay_set_aside=None) -> None:
     """Resolve canonical status, falling through UNKNOWN so GCAT's physical phase yields to
-    SATCAT's operational code; unmapped source values resolve to UNKNOWN and are counted.
+    SATCAT's operational code; unmapped source values resolve to UNKNOWN and are counted. A
+    satellite whose sources all fell through gets an UNKNOWN row if an earlier night gave it a
+    status (_WITHDRAWN_STATUS_SQL).
 
     decay_set_aside is _resolve_decay_date's return: a source whose decay date was set aside
     because the object is still tracked does not vote DECAYED, and the status falls through to
@@ -288,7 +317,7 @@ def _resolve_status(conn, order, stats, decay_set_aside=None) -> None:
     mapping = _status_mapping(conn)
     data = _assertions(conn, "status")
     unmapped = set()
-    resolved = 0
+    resolved = []
     with conn.cursor() as cur:
         for sat_id, by_source in data.items():
             winner = None
@@ -307,22 +336,28 @@ def _resolve_status(conn, order, stats, decay_set_aside=None) -> None:
                 winner = (canonical, src, observed)
                 break
             if winner is None:
-                continue  # everything UNKNOWN/unmapped -> leave status unresolved
+                continue  # everything UNKNOWN/unmapped -> nothing to write but a withdrawal
             canonical, src, observed = winner
             cur.execute(
                 "INSERT INTO satellite_status_history (satellite_id, canonical_status, "
                 "observed_at, source) VALUES (%s, %s, %s, %s) ON CONFLICT DO NOTHING",
                 (sat_id, canonical, observed, src),
             )
-            resolved += 1
+            resolved.append(sat_id)
         for sat_id, sources in decay_set_aside.items():
             cur.execute(
                 "DELETE FROM satellite_status_history WHERE satellite_id = %s "
                 "AND source = ANY(%s) AND canonical_status = 'DECAYED'",
                 (sat_id, sorted(sources)),
             )
+    # Last, because it reads what the two loops leave, and on a cursor of its own: in the build's
+    # pipeline a cursor that still has writes queued returns the reply to one of those. The rows
+    # are counted as they come back, because rowcount reads -1 there.
+    with conn.cursor() as cur:
+        cur.execute(_WITHDRAWN_STATUS_SQL, (resolved,))
+        stats["status_withdrawn"] = len(cur.fetchall())
     stats["unmapped_status"] = sorted(unmapped)
-    stats["status_resolved"] = resolved
+    stats["status_resolved"] = len(resolved)
 
 
 # --- owner -> operator (SCD2) -------------------------------------------------

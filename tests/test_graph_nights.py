@@ -7,10 +7,12 @@ Nothing is committed (db_conn rolls back). NORAD ids are in the identity tests' 
 """
 
 import datetime as dt
+import select
 import sys
 from functools import partial
 from pathlib import Path
 
+import psycopg
 import pytest
 import yaml
 
@@ -214,4 +216,81 @@ def test_a_satellite_first_seen_without_a_launch_date_gets_its_owner_later(db_co
     with db_conn.cursor() as cur:
         cur.execute("SELECT cospar_id, launch_date FROM satellite WHERE norad_id = 910001041")
         assert cur.fetchone() == ("2026-280A", dt.date(2026, 12, 1))
+    db_conn.rollback()
+
+
+def _statuses(conn, norad) -> list[tuple[str, str]]:
+    """(status, source) rows of the satellite's history, in the order every reader picks from:
+    the first one is the status on its card."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT h.canonical_status, h.source FROM satellite_status_history h "
+            "JOIN satellite s USING (satellite_id) WHERE s.norad_id = %s "
+            "ORDER BY h.observed_at DESC, h.source", (norad,))
+        return cur.fetchall()
+
+
+def test_a_status_its_source_takes_back_becomes_unknown(db_conn, tmp_path):
+    """Readers take the newest row of the status history, so when no source gives a status any
+    more, writing nothing left the old one standing: a satellite SATCAT stopped calling
+    operational stayed in the active fleet, and an object GCAT put back in orbit stayed
+    reentered. The withdrawal is now a row of its own."""
+    question, reentered, blanked, satcat_only, control, never = range(910001051, 910001057)
+
+    def night(number, gcat, **satcat):
+        """SATCAT gives each satellite named its status and the others none. GCAT gives `gcat`
+        to reentered and control, has the others in orbit, and does not list satcat_only."""
+        rows = {"question": question, "reentered": reentered, "blanked": blanked,
+                "satcat_only": satcat_only, "control": control, "never": never}
+        _night(
+            db_conn, tmp_path, number,
+            satcat=[_satcat(n, ops_status_code=satcat.get(name)) for name, n in rows.items()],
+            gcat=[_gcat(n, status="O") for n in (question, blanked, never)]
+            + [_gcat(n, status=gcat, decay_date="2026 Nov 20" if gcat == "R" else None)
+               for n in (reentered, control)],
+        )
+
+    night(1, "R", question="+", blanked="+", satcat_only="+", control="+", never="?")
+    assert _statuses(db_conn, question) == [("ACTIVE", "satcat")]
+    assert _statuses(db_conn, reentered) == [("DECAYED", "gcat")]
+    assert _statuses(db_conn, control) == [("DECAYED", "gcat")]
+
+    for number in (2, 3):  # a second night with nothing new to say adds no row
+        night(number, "O", question="?", control="+", never="?")
+        assert _statuses(db_conn, question) == [("UNKNOWN", "satcat"), ("ACTIVE", "satcat")]
+        assert _statuses(db_conn, reentered) == [("UNKNOWN", "gcat"), ("DECAYED", "gcat")]
+        assert _statuses(db_conn, blanked) == [("UNKNOWN", "satcat"), ("ACTIVE", "satcat")]
+        assert _statuses(db_conn, satcat_only) == [("UNKNOWN", "satcat"), ("ACTIVE", "satcat")]
+        # SATCAT still says it is operational, so there is a status to fall back on.
+        assert _statuses(db_conn, control)[0] == ("ACTIVE", "satcat")
+        # An object that never had a status has nothing to take back.
+        assert _statuses(db_conn, never) == []
+
+    night(4, "O", question="+", control="+", never="?")
+    assert _statuses(db_conn, question)[0] == ("ACTIVE", "satcat")
+    db_conn.rollback()
+
+
+class _FullSizeCursor(psycopg.Cursor):
+    """In a pipeline, sends nothing until the replies to all it has sent are back. A build of
+    70,000 satellites always gets into that state and one of ten never does."""
+
+    def execute(self, query, params=None, **options):
+        pgconn = self.connection.pgconn
+        if pgconn.pipeline_status:
+            pgconn.send_flush_request()
+            pgconn.flush()
+            select.select([pgconn.socket], [], [], 0.05)
+        return super().execute(query, params, **options)
+
+
+def test_a_full_size_build_reads_the_right_reply(db_conn, tmp_path):
+    """resolve() queues its writes in a pipeline and reads a few results in between. A cursor used
+    for both is handed the reply to one of its writes as soon as that is back, so the count of
+    withdrawn statuses stopped the build on a catalog of 70,000 satellites and on no smaller one."""
+    first, second = _satcat(910001091), _satcat(910001092)
+    _night(db_conn, tmp_path, 1, satcat=[first, second])
+    db_conn.cursor_factory = _FullSizeCursor
+    summary = _night(db_conn, tmp_path, 2, satcat=[{**first, "ops_status_code": None}, second])
+    assert summary["status_withdrawn"] == 1
     db_conn.rollback()
