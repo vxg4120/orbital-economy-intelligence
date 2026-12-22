@@ -40,7 +40,7 @@ _SEED = f"""
     CREATE TEMP TABLE operator (
         operator_id bigint PRIMARY KEY, canonical_name text, country text, operator_class text);
     CREATE TEMP TABLE satellite_operator (
-        satellite_id bigint, operator_id bigint, role text, valid_to date);
+        satellite_id bigint, operator_id bigint, role text, valid_to date, valid_from date);
     INSERT INTO mv_latest_gp_element VALUES
         (1, '2026-11-12 10:00+00', 53.0, 540, 560),   -- A, ALPHA
         (2, '2026-11-12 10:00+00', 53.0, 540, 560),   -- A, ALPHA
@@ -147,6 +147,27 @@ def test_the_main_shell_is_the_one_holding_most_of_the_operators_objects(field):
     m = blocks[LAMBDA]["main_shell"]
     assert (m["operator_objects"], m["objects"], m["tied_shells"], m["tied_crowded_shells"]) == (
         1, 1, 2, 2)
+
+
+@pytest.mark.db
+def test_the_fullest_shells_name_the_operator_with_the_most_in_each(field):
+    """Shell A holds nine objects, three of them ALPHA's; B holds three, two of them BETA's; F two,
+    one of them KAPPA's and one with no satellite row. E, G and H tie at one, the lowest first, and
+    GEO is outside the map."""
+    fullest = congestion._build_congestion(field)["fullest"]
+    assert [(s["alt_bin_km"], s["inc_bin_deg"], s["object_count"], s["operator_name"],
+             s["operator_objects"]) for s in fullest] == [
+        (550, 50, 9, "ALPHA", 3), (550, 95, 3, "BETA", 2), (1200, 45, 2, "KAPPA", 1),
+        (1000, 45, 1, "KAPPA", 1), (1400, 45, 1, "LAMBDA", 1)]
+
+
+@pytest.mark.db
+def test_a_shell_of_unowned_objects_names_nobody(field):
+    with field.cursor() as cur:
+        cur.execute("DELETE FROM satellite_operator WHERE satellite_id IN (16, 17)")
+    third = congestion._build_congestion(field)["fullest"][2]
+    assert third == {"alt_bin_km": 1200, "inc_bin_deg": 45, "object_count": 2,
+                     "operator_id": None, "operator_name": None, "operator_objects": None}
 
 
 @pytest.mark.db

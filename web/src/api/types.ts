@@ -352,8 +352,18 @@ export interface CongestionBin {
   object_count: number;
 }
 
+/** One of the five shells that hold the most, with the operator that has the most objects in it:
+    null when none of them has an owner on record. */
+export interface FullShell extends CongestionBin {
+  operator_id: number | null;
+  operator_name: string | null;
+  operator_objects: number | null;
+}
+
 export interface CongestionResponse {
   bins: CongestionBin[];
+  /** Absent from an API that predates it. */
+  fullest?: FullShell[];
 }
 
 /* =============================================================================

@@ -254,7 +254,7 @@ export function Operators() {
 
       <Panel title="Orbital congestion" meta="full field · 0–2000 km">
         <Async state={congestion} loadingLabel="Loading congestion field">
-          {(c) => <CongestionHeatmap bins={c.bins} maxAltKm={2000} />}
+          {(c) => <CongestionHeatmap bins={c.bins} fullest={c.fullest} maxAltKm={2000} />}
         </Async>
         <p className="hint">
           Each shell counts the objects that have not reentered, by altitude and inclination, from
@@ -379,9 +379,9 @@ export function OperatorDetailPanel({
             <>
               <MiniBar name="Fleet by regime" data={regimeData} fills={REGIME_FILL} />
               <p className="hint">
-                LEO stays under 2,000 km, and MEO lies between that and GEO. HEO crosses 2,000 km or
-                is strongly elliptical. GEO includes the belt above it, where retired satellites are
-                left.
+                Four simplified classes: LEO stays under 2,000 km, and MEO lies between that and
+                GEO. HEO crosses 2,000 km or is strongly elliptical. GEO includes everything above
+                it, where retired satellites are left.
               </p>
             </>
           )}

@@ -1613,9 +1613,22 @@ button {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  container-type: inline-size;
+}
+/* the map takes no more than its largest cells need (CongestionHeatmap measures this column), and
+   the fullest shells stand beside it where the panel has room for both */
+.heatmap__body {
+  display: grid;
+  gap: 16px 32px;
+}
+@container (min-width: 860px) {
+  .heatmap__body {
+    grid-template-columns: 530px minmax(0, 1fr);
+  }
 }
 .heatmap__plot {
   position: relative;
+  min-width: 0;
   overflow-x: auto;
 }
 /* the plot sizes its cells to the panel (CongestionHeatmap); when even 6px cells overflow, the
@@ -1653,6 +1666,40 @@ button {
   font-family: var(--font-mono);
   letter-spacing: 0.1em;
   text-transform: uppercase;
+}
+.shells {
+  min-width: 0;
+  max-width: 460px;
+}
+.shells__title {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  font-weight: 400;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+.shells__list {
+  list-style: none;
+  margin: 6px 0 10px;
+  padding: 0;
+}
+.shells__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 16px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--rule);
+  font-size: var(--fs-sm);
+}
+.shells__n {
+  color: var(--ink);
+}
+.shells__who {
+  grid-column: 1 / -1;
+  font-size: var(--fs-xs);
+  color: var(--ink-dim);
 }
 .hm-foot {
   display: flex;
