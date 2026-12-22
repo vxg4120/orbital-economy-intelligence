@@ -63,3 +63,11 @@ it("says what a cell is and what the ends of its colours stand for", () => {
   expect(html).toContain("|1|3,811 objects (log)|");
   expect(html).not.toMatch(/bins|LEO focus|peak/);
 });
+
+it("counts one object as one in the text of a cell", () => {
+  const html = renderToStaticMarkup(
+    <CongestionHeatmap bins={[shell(1150, 45, 1), shell(450, 50, 3811)]} maxAltKm={2000} />,
+  );
+  expect(html).toContain("<title>1150–1200 km · 45–50° · 1 object</title>");
+  expect(html).toContain("<title>450–500 km · 50–55° · 3,811 objects</title>");
+});
