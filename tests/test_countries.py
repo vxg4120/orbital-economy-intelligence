@@ -1,5 +1,6 @@
 """The country names of identity/countries.py (no DB)."""
 
+import re
 from pathlib import Path
 
 import yaml
@@ -10,6 +11,7 @@ from ingest import gcat_loader
 
 ORGS_FIXTURE = Path(__file__).parent / "fixtures" / "gcat_orgs_sample.tsv"
 OPERATOR_SEED = Path(__file__).resolve().parent.parent / "identity" / "operator_seed.yml"
+WEB_SRC = Path(__file__).resolve().parent.parent / "web" / "src"
 
 
 def test_a_code_gets_its_name_and_an_unlisted_one_stays():
@@ -41,3 +43,20 @@ def test_the_curated_files_use_the_same_names():
     curated += bus.load_curated_aliases().display.values()
     names = set(COUNTRY_NAMES.values())
     assert [(name, country) for name, country in curated if country and country not in names] == []
+
+
+def test_the_bus_board_puts_the_country_under_the_name_on_a_phone():
+    """A phone pins the board's first column at 44% of its width: "SpaceX" and "US" fit there side
+    by side, "SpaceX" and "United States" do not, and the country was cut to "United S…" on 34 rows
+    of 50. No test here lays a page out, so this one keeps the two halves of the rule together: the
+    class around the country and what the phone's styles do with it."""
+    view = (WEB_SRC / "views" / "Buses.tsx").read_text()
+    note = r'<span className="name-note muted">\s*<span className="name-note__dot"> · </span>\s*'
+    assert re.search(note + re.escape("{r.manufacturer_country}"), view)
+
+    phone_blocks = re.findall(
+        r"^@media \(max-width: 560px\) \{\n(.*?)^\}", (WEB_SRC / "theme.css").read_text(), re.M | re.S
+    )
+    [pinned] = [block for block in phone_blocks if "position: sticky" in block]
+    assert re.search(r"\.name-note \{[^}]*display: block;", pinned)
+    assert re.search(r"\.name-note__dot \{[^}]*display: none;", pinned)
