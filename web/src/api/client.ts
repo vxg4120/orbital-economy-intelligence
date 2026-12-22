@@ -20,6 +20,7 @@ import type {
   BusProvenanceResponse,
   BusRow,
   BusSort,
+  ChangesResponse,
   CongestionResponse,
   EnvironmentResponse,
   FilingDocumentsResponse,
@@ -80,6 +81,7 @@ import busHistoryFixture from "./fixtures/bus_history.json";
 import reachabilityFixture from "./fixtures/reachability.json";
 import reachabilityPassesFixture from "./fixtures/reachability_passes.json";
 import storiesFixture from "./fixtures/stories.json";
+import changesFixture from "./fixtures/changes.json";
 import starlinkFixture from "./fixtures/starlink.json";
 import upcomingReentriesFixture from "./fixtures/reentries_upcoming.json";
 
@@ -608,6 +610,12 @@ export function getSatelliteTrack(id: number): Promise<LifeTrack> {
 export function getStories(): Promise<StoriesResponse> {
   if (MOCK) return delay(storiesFixture as unknown as StoriesResponse);
   return realGet<StoriesResponse>("/stories");
+}
+
+/** What the newest catalog reads changed (api/routers/changes.py), warm-cached server-side. */
+export function getChanges(): Promise<ChangesResponse> {
+  if (MOCK) return delay(changesFixture as ChangesResponse);
+  return realGet<ChangesResponse>("/changes");
 }
 
 /** The Starlink hub (api/routers/starlink.py): counts by name rule, as of the latest ingest. */
