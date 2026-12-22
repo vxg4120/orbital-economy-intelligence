@@ -73,7 +73,7 @@ def test_main_runs_a_single_source_only(monkeypatch):
 
 def test_accepting_a_smaller_catalog_names_one_source(capsys):
     # Accepted for every source at once, the check would be off for a night nobody looked at.
-    for argv in (["--accept-shrink"], ["--source", "gcat", "--accept-shrink"]):
+    for argv in (["--accept-shrink"], ["--source", "ucs", "--accept-shrink"]):
         with pytest.raises(SystemExit):
             ingest_all.main(argv, conn=_FakeConn())
         assert "--accept-shrink needs --source" in capsys.readouterr().err

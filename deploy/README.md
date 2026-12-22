@@ -148,14 +148,14 @@ bind-mounted but `scripts/` and `ingest/` are baked into the image, so the step 
 until then it soft-fails as `!! oei spacetrack top-up failed`. Spec:
 `docs/specs/spacetrack-topup.md`.
 
-**A refused catalog.** SATCAT and the GP set are landed only when the file has the expected shape
-and is no more than 5% smaller than the last good one. The build takes back what the newest SATCAT
-no longer says, so a file cut short would wipe decay dates from the satellite pages. A refused file
-lands nothing and the site keeps the last good catalog. The alert reads `!! oei ingest_all failed`,
-as for any source that could not be pulled, the lines above it in `refresh.log` say what was wrong,
-and the next nightly asks again. If the catalog really did shrink that much, accept it once by hand
-(`--source gp` for the GP set, and then no sooner than two hours after the refused pull, because
-CelesTrak answers an earlier one with 403):
+**A refused catalog.** SATCAT, GCAT and the GP set are landed only when the file has the expected
+shape and is no more than 5% smaller than the last good one. The build takes back what the newest
+catalog no longer says, so a file cut short would wipe owners and decay dates from the satellite
+pages. A refused file lands nothing and the site keeps the last good catalog. The alert reads
+`!! oei ingest_all failed`, as for any source that could not be pulled, the lines above it in
+`refresh.log` say what was wrong, and the next nightly asks again. If the catalog really did shrink
+that much, accept it once by hand (`--source gcat`, `gcat_orgs` or `gp` for the others; the GP set
+no sooner than two hours after the refused pull, because CelesTrak answers an earlier one with 403):
 
 ```bash
 docker compose exec -T oei-api python scripts/ingest_all.py --source satcat --accept-shrink
