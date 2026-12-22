@@ -266,6 +266,14 @@ def test_one_name_written_two_ways_is_not_given_twice():
     assert "Also cataloged as INTELSAT 1 (EARLY BIRD)." in _description(row)
 
 
+def test_an_owner_is_called_what_its_own_page_calls_it():
+    head = entity_head.satellite_head(
+        {**ISS, "operator_name": "Zhongguo Weixing Wangluo Jituan YG"}, ORIGIN, SITE)
+    assert "owned by China Satellite Network Group" in head.description
+    assert head.jsonld["mentions"]["name"] == "China Satellite Network Group"
+    assert head.card.line == "payload · China Satellite Network Group"
+
+
 def test_a_country_or_a_placeholder_does_not_own_a_satellite():
     """Audit 2026-12-22 (api.A8): SATCAT's owner codes are mostly countries, and one of them is
     "To Be Determined". The class is set for every real organisation."""

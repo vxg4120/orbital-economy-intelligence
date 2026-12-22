@@ -26,6 +26,8 @@ from functools import lru_cache
 from PIL import Image, ImageDraw, ImageFont
 from PIL.PngImagePlugin import PngInfo
 
+from api.operator_names import display_name
+
 SIZE = (1200, 630)
 DESIGN = 1  # part of every version: raise it when the drawing changes
 EARTH_KM = 6378.137  # what the perigee and apogee heights are measured from
@@ -222,23 +224,30 @@ def satellite_card(row: dict, conflicts: list[str], *, owner: str | None = None,
 
 
 def operator_card(row: dict) -> Card:
-    """The card for one operator, from the row its page head is made of."""
+    """The card for one operator, from the row its page head is made of. One without a class is a
+    SATCAT owner code (api/entity_head.py, _is_owner_code) and not presented as a company."""
     total, up, active = (row.get(k) or 0 for k in ("fleet_total", "fleet_on_orbit", "fleet_active"))
-    parent = row.get("parent_name")
+    code, parent = row.get("operator_class") is None, row.get("parent_name")
     objects = "object" if total == 1 else "objects"
     facts = (Fact("Cataloged", f"{total:,}", objects, f"{total:,} cataloged {objects}"),
              Fact("In orbit", f"{up:,}", "today", f"{up:,} in orbit today"),
              Fact("Active", f"{active:,}", "in the catalogs",
                   f"{active:,} active in the catalogs")) if total else ()
     about = " · ".join(filter(None, (row.get("country"), row.get("operator_class"))))
-    if parent:
-        note = f"Part of {parent}"
+    if code:
+        about = "" if row.get("country") == row["canonical_name"] else row.get("country") or ""
+        note = ("Objects matched only to this code, not to an operator" if total
+                else "No object is matched only to this code today")
+    elif parent:
+        note = f"Part of {display_name(parent)}"
     elif total:
         note = "Fleet counted from one resolved record per satellite"
     else:
         note = "Owns no cataloged object today"
     return Card(
-        title=row["canonical_name"], status="Satellite operator", status_color=SIGNAL, line=about,
+        title=display_name(row["canonical_name"]),
+        status="SATCAT owner code" if code else "Satellite operator", status_color=SIGNAL,
+        line=about,
         facts=facts, note=note, disagrees=False, catalogs=CATALOG_NAMES,
         figure=Fleet(active, max(up - active, 0), max(total - up, 0)) if total else None,
     )
@@ -272,7 +281,9 @@ def alt(card: Card) -> str:
     """The card in words, for ``og:image:alt``."""
     about = ", ".join(filter(None, (card.status, *card.line.split(" · "))))
     count = card.title[:1].isdigit() and card.status_color == OK and " in orbit" in card.status
-    head = f"{card.title} {about}" if count else f"{card.title}: {about[:1].lower()}{about[1:]}"
+    if not (count or about[1:2].isupper()):  # SATCAT stays SATCAT in the middle of a sentence
+        about = about[:1].lower() + about[1:]
+    head = f"{card.title} {about}" if count else f"{card.title}: {about}"
     numbers = "; ".join(f.said for f in card.facts)
     return ". ".join(filter(None, (head, numbers[:1].upper() + numbers[1:], card.note))) + "."
 

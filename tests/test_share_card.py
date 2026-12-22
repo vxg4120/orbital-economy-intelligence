@@ -167,6 +167,22 @@ def test_an_operators_card_counts_its_fleet():
     assert (empty.facts, empty.figure, empty.note) == ((), None, "Owns no cataloged object today")
 
 
+def test_an_owner_code_is_not_drawn_as_a_company():
+    card = _op(canonical_name="United States", country="United States", operator_class=None,
+               parent_name=None)
+    assert (card.title, card.status, card.line) == ("United States", "SATCAT owner code", "")
+    assert card.note == "Objects matched only to this code, not to an operator"
+    assert alt(card).startswith("United States: SATCAT owner code. 12,690 cataloged objects; ")
+    assert _op(operator_class=None, fleet_total=0).note == (
+        "No object is matched only to this code today")
+
+
+def test_an_operator_is_called_what_its_page_calls_it():
+    guowang = "Zhongguo Weixing Wangluo Jituan YG"
+    assert _op(canonical_name=guowang).title == "China Satellite Network Group"
+    assert _op(parent_name=guowang).note == "Part of China Satellite Network Group"
+
+
 def test_the_starlink_card_is_the_count():
     card = share_card.starlink_card(STARLINK)
     assert card.title == f"{STARLINK['in_orbit']:,}"
@@ -261,6 +277,8 @@ _AWKWARD = {
     "gone, nobody says how": lambda: _sat(canonical_status="DECAYED", how=None, known="month",
                                           decay_date=dt.date(2026, 9, 1)),
     "an ISS module's id": lambda: _sat(cospar_id="1998-067ABC", norad_id=270134),
+    "an owner code": lambda: _op(canonical_name="Commonwealth of Independent States (former USSR)",
+                                 country=None, operator_class=None),
     "a long operator": lambda: _op(canonical_name="European Organisation for the Exploitation of "
                                    "Meteorological Satellites", operator_class="government"),
     "an operator of one": lambda: _op(fleet_total=1, fleet_on_orbit=1, fleet_active=0),

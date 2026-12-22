@@ -154,9 +154,9 @@ _NO_OWNER = ("To Be Determined", "Unknown")
 def _owner(row: dict, owned_by: str = "owned by ") -> str | None:
     """An owner without a class is one of SATCAT's owner codes, for a country or for nobody: the
     United States does not own the James Webb Space Telescope, SATCAT files it under them."""
-    name = row.get("operator_name")
-    if not name:
+    if not row.get("operator_name"):
         return None
+    name = display_name(row["operator_name"])
     if row.get("operator_class"):
         return f"{owned_by}{name}"
     return None if name in _NO_OWNER else f"cataloged under {name}"
@@ -279,7 +279,7 @@ def satellite_head(row: dict, origin: str, site_name: str) -> EntityHead:
         "about": about,
     }
     if row.get("operator_class") and row.get("operator_name"):
-        ld["mentions"] = {"@type": "Organization", "name": row["operator_name"],
+        ld["mentions"] = {"@type": "Organization", "name": display_name(row["operator_name"]),
                           "url": f"{origin}/operators/{row['operator_id']}"}
     card = share_card.satellite_card(
         row, conflicts, owner=_owner(row, owned_by=""), how=_how_it_ended(row),
