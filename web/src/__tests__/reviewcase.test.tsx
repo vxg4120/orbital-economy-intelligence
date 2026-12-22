@@ -152,6 +152,14 @@ describe("the Queue link of a case", () => {
 });
 
 /** The amber rows are where a reviewer looks first, so each has to be a disagreement. */
+/** The verdict buttons are on the screen from the start, so what they judge has to be as well. */
+it("opens with the question and the answer that a verdict is about", async () => {
+  await open("/review/206");
+  const titles = [...host.querySelectorAll(".rc-grid .panel__title")].map((t) => t.textContent);
+  expect(titles.slice(0, 2)).toEqual(["The question", "System answer"]);
+  expect(titles).toContain("Claims");
+});
+
 describe("the claims of a case", () => {
   it("are flagged where the sources contradict each other, not where they spell one thing in two ways", async () => {
     // SATCAT's PAY and GCAT's "P ------C" are both a payload, and US beside NROC/CIA is a country

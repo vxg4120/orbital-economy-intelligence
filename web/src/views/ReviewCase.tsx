@@ -382,6 +382,17 @@ function CaseBody({
   return (
     <>
       <div className="rc-grid">
+        {/* first, because the verdict buttons are on the screen from the start and judge this answer */}
+        <div className="grid grid--2 rc-qa">
+          <Panel title="The question" flush>
+            <p className="rc-question">{detail.question}</p>
+          </Panel>
+          <Panel title="System answer" meta="what the graph resolved when drawn" flush>
+            <p className="rc-answer">{detail.system_answer}</p>
+            {!cluster ? <ResolvedLine ev={ev} /> : null}
+          </Panel>
+        </div>
+
         <SnapshotNote detail={detail} />
         {sats.map((s, i) => (
           <div className="rc-sat" key={s.satellite_id ?? i}>
@@ -415,16 +426,6 @@ function CaseBody({
             <LifeTrack data={trackData} variant="compact" />
           </Panel>
         ) : null}
-
-        <div className="grid grid--2 rc-qa">
-          <Panel title="The question" flush>
-            <p className="rc-question">{detail.question}</p>
-          </Panel>
-          <Panel title="System answer" meta="what the graph resolved when drawn" flush>
-            <p className="rc-answer">{detail.system_answer}</p>
-            {!cluster ? <ResolvedLine ev={ev} /> : null}
-          </Panel>
-        </div>
 
         {guide ? (
           <div className={`rc-guide${guideOpen ? " is-open" : ""}`}>
