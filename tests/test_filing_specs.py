@@ -409,6 +409,20 @@ def test_a_harvest_makes_the_extraction_due_again(extraction, db_conn):
 
 
 @pytest.mark.db
+@pytest.mark.parametrize("endpoint, status", [
+    ("icfs_documents", "error"), ("icfs_documents_partial", "ok"),
+], ids=["failed", "one filing by hand"])
+def test_only_a_whole_harvest_makes_the_extraction_due(extraction, db_conn, endpoint, status):
+    extraction([])
+    harvest = runlog.start_run(db_conn, "fcc", endpoint)
+    runlog.finish_run(db_conn, harvest, rows=1, bytes_dl=0, status=status)
+
+    _, runs = extraction(["extracted"], "--if-stale")
+
+    assert [r[0] for r in runs] == ["schedule_s_specs", endpoint]
+
+
+@pytest.mark.db
 def test_a_scoped_extraction_that_fails_says_so(extraction):
     code, [(endpoint, status, _, _)] = extraction(["fetch_failed"], "--limit", "1")
 
