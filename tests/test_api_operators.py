@@ -270,3 +270,78 @@ def test_the_league_and_the_detail_count_one_fleet_the_same(planted):
     row = client.get("/api/operators").json()["rows"][0]
     operator = client.get(f"/api/operators/{ALPHA}").json()["operator"]
     assert [row[k] for k in keys] == [operator[k] for k in keys] == [5, 4, 2]
+
+
+# ---- the whole fleet -----------------------------------------------------------------------
+
+
+def _fleet(cur):
+    _operators(cur, (ALPHA, "Alpha", None, "commercial"), (BETA, "Beta", None, "commercial"),
+               (EMPTY, "Empty", None, "commercial"))
+    # planted out of order; 3, 1 and 5 share a launch day, 7 has no date
+    _satellite(cur, 3, ALPHA, "ACTIVE", launched="2026-03-01")
+    _satellite(cur, 1, ALPHA, "DECAYED", launched="2026-03-01")
+    _satellite(cur, 7, ALPHA, None)
+    _satellite(cur, 2, ALPHA, "ACTIVE", launched="2019-05-24")
+    _satellite(cur, 5, ALPHA, "ACTIVE", launched="2026-03-01")
+    _satellite(cur, 4, ALPHA, "INACTIVE", launched="2026-11-30")
+    _satellite(cur, 9, BETA, "ACTIVE", launched="2026-12-01")
+    # formerly ALPHA's
+    _satellite(cur, 8, BETA, "ACTIVE", launched="2026-12-02")
+    cur.execute("INSERT INTO satellite_operator VALUES (8, 1, 'owner', '2019-01-01', "
+                "'2020-01-01', 'test')")
+    cur.execute("INSERT INTO satellite_operator VALUES (9, 1, 'manufacturer', '2019-01-01', "
+                "NULL, 'test')")
+
+
+@pytest.mark.db
+def test_the_whole_fleet_is_listed_newest_launch_first(planted):
+    db, client = planted
+    with db.cursor() as cur:
+        _fleet(cur)
+    body = client.get(f"/api/operators/{ALPHA}/satellites").json()
+    assert body["total"] == 6
+    assert [r["satellite_id"] for r in body["rows"]] == [4, 1, 3, 5, 2, 7]
+    assert body["rows"][0] == {
+        "satellite_id": 4, "norad_id": 990000004, "cospar_id": None, "canonical_name": "SAT 4",
+        "object_type": "PAYLOAD", "launch_date": "2026-11-30", "decay_date": None,
+        "canonical_status": "INACTIVE"}
+    assert body["rows"][-1]["canonical_status"] == "UNKNOWN", "no status on record"
+
+
+@pytest.mark.db
+def test_fleet_pages_neither_repeat_nor_skip_a_satellite(planted):
+    """Sixty satellites go up on one rocket, so a page can end in the middle of a launch day."""
+    db, client = planted
+    with db.cursor() as cur:
+        _fleet(cur)
+    pages = [client.get(f"/api/operators/{ALPHA}/satellites?limit=2&offset={offset}").json()
+             for offset in (0, 2, 4, 6)]
+    assert [[r["satellite_id"] for r in p["rows"]] for p in pages] == [[4, 1], [3, 5], [2, 7], []]
+    assert {p["total"] for p in pages} == {6}
+
+
+@pytest.mark.db
+def test_each_status_of_a_fleet_lists_as_many_as_the_chart_counts(planted):
+    db, client = planted
+    with db.cursor() as cur:
+        _fleet(cur)
+    by_status = client.get(f"/api/operators/{ALPHA}").json()["fleet_by_status"]
+    assert by_status == {"ACTIVE": 3, "DECAYED": 1, "INACTIVE": 1, "UNKNOWN": 1}
+    for status, n in by_status.items():
+        body = client.get(f"/api/operators/{ALPHA}/satellites?status={status}").json()
+        assert body["total"] == len(body["rows"]) == n, status
+        assert {r["canonical_status"] for r in body["rows"]} == {status}
+    none = client.get(f"/api/operators/{ALPHA}/satellites?status=GRAVEYARD").json()
+    assert none == {"rows": [], "total": 0}
+
+
+@pytest.mark.db
+def test_a_fleet_list_refuses_what_it_does_not_know(planted):
+    db, client = planted
+    with db.cursor() as cur:
+        _fleet(cur)
+    assert client.get(f"/api/operators/{EMPTY}/satellites").json() == {"rows": [], "total": 0}
+    assert client.get("/api/operators/404/satellites").status_code == 404
+    for bad in ("status=bogus", "status=active", "limit=0", "limit=201", "offset=-1"):
+        assert client.get(f"/api/operators/{ALPHA}/satellites?{bad}").status_code == 422, bad

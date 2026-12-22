@@ -1,4 +1,4 @@
-"""Operator league table and per-operator detail (the Operators view's data).
+"""Operator league table, per-operator detail and fleet list (the Operators view's data).
 
 Fleet counts are over the CURRENT owned fleet (role='owner', valid_to IS NULL) joined to each
 satellite's latest canonical status: on-orbit = status != DECAYED, active = status ACTIVE.
@@ -13,8 +13,9 @@ last under the default fleet order.
 The detail endpoint adds the MSO hierarchy (parents/children/acquisitions from
 operator_relationship), the fleet by status, the fleet in orbit by orbital regime, and the
 operator's shared shells in the congestion field (api/routers/congestion.py, from
-v_congestion_exposure). Both read the latest status from the one place, so the page counts what
-the league row counted.
+v_congestion_exposure). The fleet endpoint lists every object the operator owns, newest launch
+first. All of them read the latest status from the one place, so a tab lists as many objects as
+the chart, the tiles and the league row count.
 """
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -138,6 +139,9 @@ WHERE f.canonical_status <> 'DECAYED' AND e.perigee_km IS NOT NULL AND e.apogee_
 GROUP BY 1
 """
 
+# The canonical taxonomy (db/migrations/0004_identity.sql, status_mapping).
+_STATUSES = ("ACTIVE", "PARTIAL", "SPARE", "INACTIVE", "GRAVEYARD", "DECAYED", "UNKNOWN")
+
 
 @router.get("/{operator_id}")
 def detail(operator_id: int, db=Depends(get_db)):
@@ -193,6 +197,7 @@ def detail(operator_id: int, db=Depends(get_db)):
         cur.execute(_REGIME_SQL, {"operator_id": operator_id})
         fleet_by_regime = {r["regime"]: r["n"] for r in cur.fetchall()}
 
+        # A page loaded before the fleet endpoint existed still reads this sample.
         cur.execute(
             _FLEET_CTE + "SELECT satellite_id, norad_id, cospar_id, canonical_name, object_type, "
             "canonical_status FROM fleet "
@@ -226,3 +231,32 @@ def detail(operator_id: int, db=Depends(get_db)):
         # none of the operator's objects is in the field.
         "congestion": operator_exposure(db, operator_id),
     }
+
+
+@router.get("/{operator_id}/satellites")
+def fleet(
+    operator_id: int,
+    db=Depends(get_db),
+    status: str | None = Query(None),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0, le=1_000_000),
+):
+    """The whole current fleet, reentered objects included, newest launch first. A rocket carries
+    up to a hundred of them, so satellite_id settles the order within a launch day and no page
+    repeats or skips one."""
+    if status is not None and status not in _STATUSES:
+        raise HTTPException(status_code=422, detail=f"status must be one of {sorted(_STATUSES)}")
+    where = "" if status is None else "WHERE canonical_status = %(status)s"
+    params = {"operator_id": operator_id, "status": status, "limit": limit, "offset": offset}
+    with db.cursor() as cur:
+        cur.execute("SELECT 1 FROM operator WHERE operator_id = %(operator_id)s", params)
+        if cur.fetchone() is None:
+            raise HTTPException(status_code=404, detail="operator not found")
+        cur.execute(f"{_FLEET_CTE} SELECT count(*) AS total FROM fleet {where}", params)
+        total = cur.fetchone()["total"]
+        cur.execute(
+            f"{_FLEET_CTE} SELECT * FROM fleet {where} "
+            "ORDER BY launch_date DESC NULLS LAST, satellite_id LIMIT %(limit)s OFFSET %(offset)s",
+            params,
+        )
+        return {"rows": cur.fetchall(), "total": total}
