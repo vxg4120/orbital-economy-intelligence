@@ -39,9 +39,9 @@ The graph is rebuilt twice a day, so its numbers are not copied here. The
   ever.
 
 Every one of those is a live SQL query against the graph. For a build of your own, `make report`
-writes the coverage, the disagreements row by row and the merges by rule to
-[`docs/reports/dq_report.md`](docs/reports/dq_report.md); the copy in this repository says at its top
-when it was made.
+writes the coverage, the count of each disagreement with up to ten example rows, and the merges by
+rule to [`docs/reports/dq_report.md`](docs/reports/dq_report.md); the copy in this repository says at
+its top when it was made.
 
 ---
 
@@ -250,8 +250,8 @@ The public repo ships **code, schema, and derived aggregates/reports only** — 
 - **Curation backlog (open):** every owner that GCAT or SATCAT names becomes an operator by itself,
   so coverage is no longer the gap (`coverage.operator_pct` in `/api/stats`). What still needs a
   person is `identity/operator_seed.yml`: the acquisitions, mergers and other names that the
-  catalogs do not record, and the company where SATCAT gives only a country. The build prints the
-  owner values that matched no operator.
+  catalogs do not record, and the company where SATCAT gives only a country. The build prints how many
+  owner values matched no operator, and up to 20 of them.
 - **Stretch — "same engine, different sky":** point the resolution engine at the NASA Exoplanet
   Archive vs. exoplanet.eu, where the two archives famously disagree on the confirmed-planet count.
 
