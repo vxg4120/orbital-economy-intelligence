@@ -1287,6 +1287,10 @@ button {
   word-break: break-word;
   min-width: 0;
 }
+/* a date in the status history is not cut in two */
+.assert-val .num {
+  white-space: nowrap;
+}
 .assert-when {
   color: var(--ink-faint);
   font-size: var(--fs-micro);
@@ -1319,11 +1323,24 @@ button {
   line-height: 1.15;
   margin: 0 0 8px;
 }
+/* the names of the other catalogs, under the one shown */
+.idhead__aka {
+  margin: -4px 0 8px;
+  font-size: var(--fs-sm);
+  color: var(--ink-dim);
+}
 .idhead__badges {
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
   align-items: center;
+}
+/* a sentence under the badges; the measure keeps the facts beside it on a wide screen */
+.idhead__note {
+  max-width: 44ch;
+  margin: 10px 0 0;
+  font-size: var(--fs-sm);
+  color: var(--ink-dim);
 }
 .kv {
   display: grid;
@@ -2091,6 +2108,11 @@ button {
     display: block;
     padding-top: 12px;
     padding-bottom: 12px;
+  }
+  /* and so does the link to a satellite's passes */
+  .idhead__note a {
+    display: inline-block;
+    padding-block: 12px;
   }
 }
 

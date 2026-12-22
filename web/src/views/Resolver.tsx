@@ -7,14 +7,15 @@ import type {
   SatelliteDetail,
   SatelliteSummary,
   SearchResponse,
+  StatusEvent,
 } from "../api/types";
 import { useApi } from "../hooks/useApi";
 import { useListParams } from "../hooks/useListParams";
 import { useRevealDetail } from "../hooks/useRevealDetail";
 import { useSearchBox } from "../hooks/useSearchBox";
 import { satelliteTitle, useDocumentTitle } from "../seo";
-import { fmtDate, fmtDateTime, fmtNum } from "../lib/format";
-import { plural } from "../lib/stories";
+import { fmtDate, fmtDateTime, fmtNum, fmtYear } from "../lib/format";
+import { longDate, monthYear, plural } from "../lib/stories";
 import { Panel } from "../components/Panel";
 import { StatusBadge } from "../components/StatusBadge";
 import { SourceBadge } from "../components/SourceBadge";
@@ -40,6 +41,41 @@ export function hitsLabel(found: SearchResponse | null): string {
   if (!found) return "";
   const n = found.results.length;
   return found.truncated ? `${n}+ hits, showing the first ${n}` : plural(n, "hit");
+}
+
+/** A decay date as exactly as a catalog gives it: "June 1966", "2023". */
+export function decayDate(s: Pick<SatelliteSummary, "decay_date" | "decay_precision">): string {
+  if (s.decay_date && s.decay_precision === "month") return monthYear(s.decay_date);
+  return s.decay_precision === "year" ? fmtYear(s.decay_date) : fmtDate(s.decay_date);
+}
+
+/** When Space-Track expects the object down, and how old that prediction is, in the words of the
+    page head (_prediction in api/entity_head.py). A date that has passed predicts nothing. */
+export function reentryPrediction(
+  p: SatelliteDetail["reentry_prediction"],
+  today = new Date().toISOString().slice(0, 10),
+): string | null {
+  if (!p || p.predicted_date < today) return null;
+  const issued = p.msg_epoch && longDate(new Date(p.msg_epoch).toISOString());
+  const age = issued ? ` (prediction issued ${issued})` : "";
+  return `Space-Track predicts reentry on ${longDate(p.predicted_date)}, ${fmtYear(p.predicted_date)}${age}.`;
+}
+
+/** The status is written down again every night, changed or not, so the nights that say the same
+    become one entry. Its dates are the first and the last time it was seen, not the days on which
+    the status began and ended. */
+export function collapseStatusHistory(
+  rows: StatusEvent[],
+): { status: string; source: string; first: string; last: string }[] {
+  const spans: ReturnType<typeof collapseStatusHistory> = [];
+  // from the newest night back
+  for (const h of [...rows].sort((a, b) => b.observed_at.localeCompare(a.observed_at))) {
+    const day = fmtDate(h.observed_at);
+    const span = spans[spans.length - 1];
+    if (span?.status === h.canonical_status && span.source === h.source) span.first = day;
+    else spans.push({ status: h.canonical_status, source: h.source, first: day, last: day });
+  }
+  return spans;
 }
 
 function groupBySource<T extends { source: string }>(items: T[]): [string, T[]][] {
@@ -269,6 +305,10 @@ function IdentityCard({
 }) {
   const s = detail.satellite;
   const conflicts = new Set(detail.conflicts);
+  const names = detail.other_names ?? [];
+  const prediction = reentryPrediction(detail.reentry_prediction);
+  // passes are computed from an element set: most debris has none, and Voyager 1 passes over nobody
+  const passes = s.canonical_status !== "DECAYED" && s.decay_date === null && detail.latest_elements !== null;
   const crosswalk = useMemo(() => groupBySource<Identifier>(detail.identifiers), [detail.identifiers]);
   const assertionGroups = useMemo(() => groupByAttribute(detail.assertions), [detail.assertions]);
 
@@ -279,6 +319,9 @@ function IdentityCard({
           <h2 ref={heading} className="idhead__name">
             {s.canonical_name}
           </h2>
+          {names.length > 0 ? (
+            <p className="idhead__aka">Also cataloged as {names.join(" and ")}</p>
+          ) : null}
           <div className="idhead__badges">
             <StatusBadge status={s.canonical_status} />
             <span className="badge">{s.object_type}</span>
@@ -289,6 +332,12 @@ function IdentityCard({
               </span>
             ) : null}
           </div>
+          {prediction ? <p className="idhead__note">{prediction}</p> : null}
+          {passes && s.norad_id !== null ? (
+            <p className="idhead__note">
+              <Link to={`/reachability?norad=${s.norad_id}`}>See when it passes over you</Link>
+            </p>
+          ) : null}
         </div>
         <div className="kv">
           <div className="kv__item">
@@ -309,7 +358,7 @@ function IdentityCard({
           </div>
           <div className="kv__item">
             <span className="kv__k">Decay</span>
-            <span className="kv__v">{fmtDate(s.decay_date)}</span>
+            <span className="kv__v">{decayDate(s)}</span>
           </div>
           <div className="kv__item">
             <span className="kv__k">Object id</span>
@@ -388,12 +437,13 @@ function IdentityCard({
             <EmptyState title="No status history" />
           ) : (
             <div className="assert-list">
-              {[...detail.status_history]
-                .sort((a, b) => (b.observed_at ?? "").localeCompare(a.observed_at ?? ""))
-                .map((h, i) => (
-                <div className="assert-line" key={`${h.source}-${i}`}>
-                  <StatusBadge status={h.canonical_status} />
-                  <span className="assert-val muted">{fmtDateTime(h.observed_at)}</span>
+              {collapseStatusHistory(detail.status_history).map((h, i) => (
+                <div className="assert-line" key={i}>
+                  <StatusBadge status={h.status} />
+                  <span className="assert-val muted">
+                    observed <span className="num">{h.first}</span>
+                    {h.last === h.first ? null : <> to <span className="num">{h.last}</span></>}
+                  </span>
                   <SourceBadge source={h.source} />
                 </div>
               ))}

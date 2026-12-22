@@ -241,6 +241,8 @@ function mockSearch(q: string): SearchResponse {
   };
 }
 
+const inDays = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString();
+
 function synthDetail(id: number): SatelliteDetail {
   const row = searchRows.find((r) => r.satellite_id === id);
   const satellite: SatelliteSummary = row ?? {
@@ -255,7 +257,12 @@ function synthDetail(id: number): SatelliteDetail {
     canonical_status: "UNKNOWN",
   };
   return {
-    satellite,
+    satellite: { ...satellite, decay_precision: satellite.decay_date ? "day" : null },
+    other_names: [],
+    // STARLINK-1007 is always ten days from coming down: a date in the fixtures would pass, and a
+    // prediction whose date has passed is not shown
+    reentry_prediction:
+      id === 44713 ? { predicted_date: inDays(10).slice(0, 10), msg_epoch: inDays(-6) } : null,
     identifiers: [],
     ownership: [],
     status_history: [],

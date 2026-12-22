@@ -2,7 +2,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { StaticRouter } from "react-router-dom/server";
 import type { SatelliteSummary } from "../api/types";
-import { AssertionLine, ResultsList, hitsLabel } from "../views/Resolver";
+import {
+  AssertionLine,
+  ResultsList,
+  collapseStatusHistory,
+  decayDate,
+  hitsLabel,
+  reentryPrediction,
+} from "../views/Resolver";
 
 const noop = () => {};
 const row: SatelliteSummary = {
@@ -84,6 +91,85 @@ describe("hitsLabel", () => {
   });
 });
 
+/** The status is written down again every night, so the station's history held 124 rows that all
+    said ACTIVE, and the orbit under them was three screens away. */
+describe("collapseStatusHistory", () => {
+  const night = (status: string, day: string, source = "satcat") => ({
+    canonical_status: status,
+    observed_at: `${day}T19:10:11.947856+00:00`,
+    source,
+  });
+  it("folds nights that say the same into one entry", () => {
+    const day = (n: number) => new Date(Date.UTC(2026, 6, 8 + n)).toISOString().slice(0, 10);
+    const nights = Array.from({ length: 123 }, (_, n) => night("ACTIVE", day(n)));
+    expect(collapseStatusHistory([...nights, night("ACTIVE", "2026-12-21")].reverse())).toEqual([
+      { status: "ACTIVE", source: "satcat", first: "2026-07-08", last: "2026-12-21" },
+    ]);
+  });
+  it("keeps every change, the newest first, whatever the order of the rows", () => {
+    const rows = [
+      night("DECAYED", "2026-10-05"),
+      night("ACTIVE", "2026-10-01"),
+      night("ACTIVE", "2026-10-03"),
+      night("DECAYED", "2026-10-04"),
+      night("ACTIVE", "2026-10-02"),
+    ];
+    expect(collapseStatusHistory(rows)).toEqual([
+      { status: "DECAYED", source: "satcat", first: "2026-10-04", last: "2026-10-05" },
+      { status: "ACTIVE", source: "satcat", first: "2026-10-01", last: "2026-10-03" },
+    ]);
+  });
+  it("keeps a status that came back, and one that another catalog took over", () => {
+    const rows = [
+      night("ACTIVE", "2026-10-01"),
+      night("UNKNOWN", "2026-10-02"),
+      night("ACTIVE", "2026-10-03"),
+      night("ACTIVE", "2026-10-04", "gcat"),
+    ];
+    expect(collapseStatusHistory(rows).map((s) => `${s.status} ${s.source}`)).toEqual([
+      "ACTIVE gcat",
+      "ACTIVE satcat",
+      "UNKNOWN satcat",
+      "ACTIVE satcat",
+    ]);
+  });
+});
+
+/** tests/test_entity_head.py pins the page head's sentence to the same words. */
+describe("reentryPrediction", () => {
+  const prediction = { predicted_date: "2027-01-05", msg_epoch: "2026-12-16T23:30:00+00:00" };
+  it("gives the day and how old the prediction is", () => {
+    expect(reentryPrediction(prediction, "2026-12-22")).toBe(
+      "Space-Track predicts reentry on January 5, 2027 (prediction issued December 16).",
+    );
+    expect(reentryPrediction({ ...prediction, msg_epoch: null }, "2026-12-22")).toBe(
+      "Space-Track predicts reentry on January 5, 2027.",
+    );
+  });
+  it("stands until the day is over", () => {
+    expect(reentryPrediction(prediction, "2027-01-05")).toContain("January 5");
+    expect(reentryPrediction(prediction, "2027-01-06")).toBeNull();
+  });
+  it("is silent about an object nobody expects down, and with an older API", () => {
+    expect(reentryPrediction(null, "2026-12-22")).toBeNull();
+    expect(reentryPrediction(undefined, "2026-12-22")).toBeNull();
+  });
+});
+
+/** GCAT knows some dates only to the month or the year ("2023?"). The first day of it is how the
+    database keeps them, and no catalog names that day. */
+describe("decayDate", () => {
+  it("is as exact as the catalog", () => {
+    expect(decayDate({ decay_date: "2023-01-01", decay_precision: "year" })).toBe("2023");
+    expect(decayDate({ decay_date: "1966-06-01", decay_precision: "month" })).toBe("June 1966");
+    expect(decayDate({ decay_date: "2024-10-02", decay_precision: "day" })).toBe("2024-10-02");
+  });
+  it("is the date alone when an older API does not say, and a dash without one", () => {
+    expect(decayDate({ decay_date: "2024-10-02" })).toBe("2024-10-02");
+    expect(decayDate({ decay_date: null, decay_precision: null })).toBe("—");
+  });
+});
+
 /** GCAT's date is the end of a phase of the object's history. Under a docking or a transfer it
     is not a decay date, and the claims grid has to say so beside the value, because the row
     sits under the heading "decay_date". */
@@ -148,5 +234,16 @@ describe("the offline search", () => {
       </StaticRouter>,
     );
     expect(html).toContain('href="/resolver/900001"');
+  });
+  it("has the card's new fields in every detail", async () => {
+    const { getSatellite } = await offline();
+    for (const id of [45440, 1317, 23728, 900001, 10321, 33591, 25417, 77]) {
+      const d = await getSatellite(id);
+      expect(d, `satellite ${id}`).toMatchObject({ other_names: expect.any(Array) });
+      expect(d).toHaveProperty("reentry_prediction");
+      expect(d.satellite.decay_precision ?? null).toBe(d.satellite.decay_date ? "day" : null);
+    }
+    expect((await getSatellite(10321)).other_names).toEqual(["VOYAGER 1"]);
+    expect(reentryPrediction((await getSatellite(44713)).reentry_prediction)).toContain("predicts reentry");
   });
 });

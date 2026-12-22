@@ -37,6 +37,20 @@ const VOYAGER: SatelliteDetail = {
   latest_elements: null,
   merge_events: [],
 };
+const ELEMENTS: SatelliteDetail["latest_elements"] = {
+  epoch: "2026-12-21T16:42:01Z",
+  semi_major_axis_km: 6700,
+  apogee_km: 330,
+  perigee_km: 310,
+  inclination: 53,
+  eccentricity: 0.001,
+  mean_motion: 15.8,
+};
+const detail = (over: Partial<SatelliteDetail>, sat: Partial<SatelliteDetail["satellite"]> = {}) => ({
+  ...VOYAGER,
+  ...over,
+  satellite: { ...VOYAGER.satellite, ...sat },
+});
 
 let host: HTMLDivElement;
 let root: Root;
@@ -77,6 +91,7 @@ const enter = () =>
     box().form!.requestSubmit();
   });
 const rows = () => [...host.querySelectorAll<HTMLButtonElement>(".result-row")];
+const card = () => host.querySelector(".idhead")?.textContent ?? "";
 
 beforeEach(() => {
   host = document.createElement("div");
@@ -157,5 +172,80 @@ describe("a picked satellite", () => {
     expect(document.activeElement!.textContent).toContain("Nothing in the catalog answers to that address.");
     await act(async () => go("/resolver/foo"));
     expect(document.activeElement!.textContent).toContain("No object with id “foo”.");
+  });
+});
+
+describe("the identity card", () => {
+  it("gives the other names of the satellite under its heading", async () => {
+    vi.mocked(getSatellite).mockResolvedValue(detail({ other_names: ["VOYAGER 1"] }));
+    await open("/resolver/10321");
+    expect(host.querySelector(".idhead__name")!.nextElementSibling!.textContent).toBe("Also cataloged as VOYAGER 1");
+    vi.mocked(getSatellite).mockResolvedValue(detail({ other_names: ["INTELSAT 1-F1 (EARLY BIRD)", "Early Bird"] }));
+    await reload("/resolver/1317");
+    expect(card()).toContain("Also cataloged as INTELSAT 1-F1 (EARLY BIRD) and Early Bird");
+  });
+
+  it("says when it is expected to come down, until that day has passed", async () => {
+    const inDays = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString();
+    const with_ = (n: number) =>
+      detail({ reentry_prediction: { predicted_date: inDays(n).slice(0, 10), msg_epoch: inDays(-6) } });
+    vi.mocked(getSatellite).mockResolvedValue(with_(9));
+    await open("/resolver/10321");
+    expect(card()).toContain("Space-Track predicts reentry on");
+    vi.mocked(getSatellite).mockResolvedValue(with_(-2));
+    await reload();
+    expect(card()).not.toContain("predicts reentry");
+  });
+
+  it("leads to the passes of a satellite whose orbit is known", async () => {
+    const link = () => host.querySelector('.idhead a[href^="/reachability"]');
+    vi.mocked(getSatellite).mockResolvedValue(detail({ latest_elements: ELEMENTS }, { satellite_id: 50463, norad_id: 50465 }));
+    await open("/resolver/50463");
+    expect(link()?.getAttribute("href")).toBe("/reachability?norad=50465");
+    expect(link()?.textContent).toBe("See when it passes over you");
+    // Voyager 1 passes over nobody, what has come down passes no more, and an object without a
+    // NORAD number cannot be asked about
+    const without = [
+      detail({}),
+      detail({ latest_elements: ELEMENTS }, { canonical_status: "DECAYED" }),
+      detail({ latest_elements: ELEMENTS }, { decay_date: "2026-12-20" }),
+      detail({ latest_elements: ELEMENTS }, { norad_id: null }),
+    ];
+    for (const d of without) {
+      vi.mocked(getSatellite).mockResolvedValue(d);
+      await reload();
+      expect(link()).toBeNull();
+    }
+  });
+
+  it("prints a decay date no more exactly than it is known", async () => {
+    vi.mocked(getSatellite).mockResolvedValue(
+      detail({}, { canonical_status: "DECAYED", decay_date: "2023-01-01", decay_precision: "year" }),
+    );
+    await open("/resolver/40652");
+    expect(card()).toContain("Decay2023");
+    expect(card()).not.toContain("2023-01-01");
+  });
+
+  it("has one line for a status that stayed the same", async () => {
+    vi.mocked(getSatellite).mockResolvedValue(
+      detail({
+        status_history: ["2026-12-21", "2026-12-20", "2026-07-08"].map((day) => ({
+          canonical_status: "ACTIVE",
+          observed_at: `${day}T19:10:11Z`,
+          source: "satcat",
+        })),
+      }),
+    );
+    await open("/resolver/10321");
+    const panel = [...host.querySelectorAll(".panel")].find((p) => p.textContent!.startsWith("Status history"))!;
+    expect(panel.querySelectorAll(".assert-line")).toHaveLength(1);
+    expect(panel.textContent).toContain("observed 2026-07-08 to 2026-12-21");
+  });
+
+  it("does without everything an older API does not send", async () => {
+    await open("/resolver/10321");
+    expect(host.querySelector(".idhead__name")!.textContent).toBe("Voyager 77-2");
+    expect(card()).not.toMatch(/Also cataloged|predicts reentry|undefined|null/);
   });
 });

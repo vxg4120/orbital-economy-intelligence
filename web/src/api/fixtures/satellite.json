@@ -9,8 +9,11 @@
       "launch_date": "2020-03-21",
       "decay_date": null,
       "operator_name": "Eutelsat",
-      "canonical_status": "ACTIVE"
+      "canonical_status": "ACTIVE",
+      "decay_precision": null
     },
+    "other_names": ["ONEWEB-0037"],
+    "reentry_prediction": null,
     "identifiers": [
       { "id_type": "norad", "id_value": "45440", "source": "satcat", "confidence": 1.0, "valid_from": null, "valid_to": null },
       { "id_type": "cospar", "id_value": "2020-020S", "source": "satcat", "confidence": 1.0, "valid_from": null, "valid_to": null },
@@ -63,8 +66,11 @@
       "launch_date": "1965-04-06",
       "decay_date": null,
       "operator_name": "SES",
-      "canonical_status": "INACTIVE"
+      "canonical_status": "INACTIVE",
+      "decay_precision": null
     },
+    "other_names": ["INTELSAT 1-F1 (EARLY BIRD)", "Early Bird"],
+    "reentry_prediction": null,
     "identifiers": [
       { "id_type": "norad", "id_value": "1317", "source": "satcat", "confidence": 1.0, "valid_from": null, "valid_to": null },
       { "id_type": "cospar", "id_value": "1965-028A", "source": "satcat", "confidence": 1.0, "valid_from": null, "valid_to": null },
@@ -98,8 +104,11 @@
       "launch_date": "1995-12-05",
       "decay_date": null,
       "operator_name": "US National Reconnaissance Office",
-      "canonical_status": "INACTIVE"
+      "canonical_status": "INACTIVE",
+      "decay_precision": null
     },
+    "other_names": ["USA 116"],
+    "reentry_prediction": null,
     "identifiers": [
       { "id_type": "norad", "id_value": "23728", "source": "satcat", "confidence": 1.0, "valid_from": null, "valid_to": null },
       { "id_type": "cospar", "id_value": "1995-066A", "source": "satcat", "confidence": 1.0, "valid_from": null, "valid_to": null },
@@ -134,8 +143,11 @@
       "launch_date": "1977-09-05",
       "decay_date": null,
       "operator_name": "Jet Propulsion Lab",
-      "canonical_status": "ACTIVE"
+      "canonical_status": "ACTIVE",
+      "decay_precision": null
     },
+    "other_names": ["VOYAGER 1"],
+    "reentry_prediction": null,
     "identifiers": [
       { "id_type": "cospar", "id_value": "1977-084A", "source": "satcat", "confidence": 1.0, "valid_from": null, "valid_to": null },
       { "id_type": "name_satcat", "id_value": "VOYAGER 1", "source": "satcat", "confidence": 1.0, "valid_from": null, "valid_to": null },
@@ -179,8 +191,11 @@
       "launch_date": null,
       "decay_date": null,
       "operator_name": null,
-      "canonical_status": "UNKNOWN"
+      "canonical_status": "UNKNOWN",
+      "decay_precision": null
     },
+    "other_names": [],
+    "reentry_prediction": null,
     "identifiers": [
       { "id_type": "name_operator", "id_value": "ANL-07", "source": "ucs", "confidence": 0.6, "valid_from": null, "valid_to": null },
       { "id_type": "ucs_row", "id_value": "ucs:2024:anl:07", "source": "ucs", "confidence": 0.6, "valid_from": null, "valid_to": null }

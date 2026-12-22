@@ -70,6 +70,9 @@ export interface SatelliteSummary {
   /** On a search row: the name that matched, when it is not the one shown; absent from an older
       API. */
   matched_name?: string | null;
+  /** On the card: how exactly decay_date is known (GCAT's "2023?" is kept as 2023-01-01); absent
+      from an older API. */
+  decay_precision?: "day" | "month" | "year" | null;
 }
 
 export interface SearchResponse {
@@ -134,8 +137,17 @@ export interface MergeEvent {
   details: Record<string, unknown> | null;
 }
 
+export interface ReentryPrediction {
+  predicted_date: string;
+  msg_epoch: string | null; // when Space-Track issued it
+}
+
 export interface SatelliteDetail {
   satellite: SatelliteSummary;
+  /** the names SATCAT and GCAT have for it besides the one shown; absent from an older API */
+  other_names?: string[];
+  /** null for an object that is down, or that nobody expects down; absent from an older API */
+  reentry_prediction?: ReentryPrediction | null;
   identifiers: Identifier[];
   ownership: OwnershipSegment[];
   status_history: StatusEvent[];
