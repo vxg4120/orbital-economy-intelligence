@@ -1,10 +1,11 @@
 """Satellite search and the deep identity card (the Resolver view's data).
 
 Search dispatches on the shape of ``q``: a bare number is an exact NORAD lookup, a COSPAR-shaped
-token is an exact designator lookup, anything else is a name substring search (exact-prefix hits
-first). The detail endpoint assembles the full provenance picture for one satellite: the identifier
-crosswalk, SCD2 ownership timeline, status history, latest per-source assertions with the set of
-conflicting attributes flagged, the latest orbit line, and the merge-audit footnote.
+token is an exact designator lookup, anything else is looked for in every current name of every
+satellite (_NAME_SEARCH_SQL). The detail endpoint assembles the full provenance picture for one
+satellite: the identifier crosswalk, SCD2 ownership timeline, status history, latest per-source
+assertions with the set of conflicting attributes flagged, the latest orbit line, and the
+merge-audit footnote.
 
 Resolved-status/current-operator semantics follow the deterministic ordering used across the
 codebase (latest status by observed_at; current owner = role='owner', valid_to IS NULL).
@@ -100,29 +101,95 @@ _RESOLVED_COLS = """
 """
 
 
+SEARCH_LIMIT = 20
+
+# How the search compares names: lower case, letters and digits only, so "NOAA-19", "NOAA 19" and
+# "noaa19" are one name, and nothing in a key means anything to LIKE. Migration 0033 keeps a
+# trigram index on exactly this expression, and the planner reads an expression index only for the
+# same text: an edit here needs a migration that builds the indexes again.
+_NAME_KEY_SQL = """regexp_replace(lower({} COLLATE "C"), '[^a-z0-9]+', '', 'g')"""
+
+
+def _name_key(text: str) -> str:
+    """_NAME_KEY_SQL for the text of a search. Letters outside ASCII go first, as they do there:
+    the C collation has no lower case for them."""
+    return re.sub(r"[^A-Za-z0-9]+", "", text).lower()
+
+
+# A card shows one name, GCAT's when GCAT has one, and people type the other: "Voyager 77-2" is
+# VOYAGER 1 in SATCAT. So the search reads every current name. An exact name comes first, or
+# STARLINK-1007 would sit behind STARLINK-10070 to 10079, and COSMOS 2251 among 1,700 pieces of
+# COSMOS 2251 DEB. When the shown name matches as well as another it is the one that counts, so
+# matched_name is set only where the row needs it to explain itself.
+_NAME_SEARCH_SQL = f"""
+WITH named AS MATERIALIZED (
+    SELECT satellite_id, 0 AS place, canonical_name AS name,
+           {_NAME_KEY_SQL.format("canonical_name")} AS key
+    FROM satellite
+    WHERE {_NAME_KEY_SQL.format("canonical_name")} LIKE %(pattern)s
+    UNION ALL
+    SELECT satellite_id, CASE id_type WHEN 'name_satcat' THEN 1 ELSE 2 END, id_value,
+           {_NAME_KEY_SQL.format("id_value")}
+    FROM satellite_identifier
+    WHERE id_type IN ('name_satcat', 'name_gcat') AND valid_to IS NULL
+      AND {_NAME_KEY_SQL.format("id_value")} LIKE %(pattern)s
+),
+best AS (
+    SELECT DISTINCT ON (satellite_id) satellite_id, place, name,
+           CASE WHEN key = %(key)s THEN 0 WHEN key LIKE %(prefix)s THEN 1 ELSE 2 END AS rank
+    FROM named
+    ORDER BY satellite_id, rank, place, name
+)
+SELECT {_RESOLVED_COLS}, CASE WHEN b.place > 0 THEN b.name END AS matched_name
+FROM best b JOIN satellite s USING (satellite_id)
+ORDER BY b.rank,
+         array_position(ARRAY['PAYLOAD', 'UNKNOWN', 'ROCKET_BODY', 'DEBRIS'], s.object_type),
+         s.canonical_name, s.satellite_id
+LIMIT {SEARCH_LIMIT + 1}
+"""
+
+
+def _search_names(cur, q: str) -> list:
+    """Up to SEARCH_LIMIT + 1 satellites with a current name like ``q``, the best match first."""
+    key = _name_key(q)
+    if not key:
+        return []
+    # One or two letters hold no trigram, so looking for them anywhere in a name reads every name.
+    # The start of a name has one, and the names that begin with them nearly always fill the list.
+    patterns = [f"{key}%", f"%{key}%"] if len(key) < 3 else [f"%{key}%"]
+    for pattern in patterns:
+        cur.execute(_NAME_SEARCH_SQL, {"key": key, "prefix": f"{key}%", "pattern": pattern})
+        rows = cur.fetchall()
+        if len(rows) > SEARCH_LIMIT:
+            break
+    return rows
+
+
 @router.get("/search")
 def search(db=Depends(get_db), q: str = Query(..., min_length=1)):
+    """The satellites ``q`` finds, at most SEARCH_LIMIT of them. ``truncated`` says that there are
+    more, and a row's ``matched_name`` is the name that matched when it is not the one shown."""
     q = q.strip()
     # str.isdigit() is true for "²" and "١", which int() rejects (a 500) or reads as another
     # number; a NORAD id is ASCII digits
     if re.fullmatch(r"[0-9]{1,18}", q):
-        where, params, order = "s.norad_id = %(norad)s", {"norad": int(q)}, "s.satellite_id"
+        where, value = "s.norad_id = %s", int(q)
     elif _COSPAR_RE.match(q):
-        where, params, order = "upper(s.cospar_id) = upper(%(cospar)s)", {"cospar": q}, \
-            "s.norad_id NULLS LAST, s.satellite_id"
+        where, value = "upper(s.cospar_id) = upper(%s)", q
     else:
-        # "%" or "_" in a name search means those characters, not "everything"
-        esc = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        where = "s.canonical_name ILIKE %(contains)s"
-        params = {"contains": f"%{esc}%", "prefix": f"{esc}%"}
-        order = "(s.canonical_name ILIKE %(prefix)s) DESC, s.canonical_name, s.satellite_id"
-
+        where = value = None
     with db.cursor() as cur:
-        cur.execute(
-            f"SELECT {_RESOLVED_COLS} FROM satellite s WHERE {where} ORDER BY {order} LIMIT 20",
-            params,
-        )
-        return {"results": cur.fetchall()}
+        if where is None:
+            rows = _search_names(cur, q)
+        else:
+            cur.execute(
+                f"SELECT {_RESOLVED_COLS}, NULL::text AS matched_name FROM satellite s "
+                f"WHERE {where} ORDER BY s.norad_id NULLS LAST, s.satellite_id "
+                f"LIMIT {SEARCH_LIMIT + 1}",
+                (value,),
+            )
+            rows = cur.fetchall()
+    return {"results": rows[:SEARCH_LIMIT], "truncated": len(rows) > SEARCH_LIMIT}
 
 
 # Downsample a long daily series into at most this many points (averaging consecutive rows into
