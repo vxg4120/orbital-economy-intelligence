@@ -174,6 +174,11 @@ def test_hughes_communications_satellites_leave_echostar_on_the_night_after_migr
         "satcat": [_satcat(910001031), _satcat(910001032)],
         "gcat": [_gcat(910001031, "HCI"), _gcat(910001032, "HNS")],
     }
+    with db_conn.cursor() as cur:
+        # A populated database may have been built since: take HCI back from its new operator.
+        cur.execute("DELETE FROM operator_alias USING operator o "
+                    "WHERE operator_alias.operator_id = o.operator_id "
+                    "AND o.canonical_name = 'Hughes Communications Inc.'")
     with monkeypatch.context() as patched:
         patched.setattr(build_graph, "seed_operators",
                         partial(build_graph.seed_operators, path=old_seed))
@@ -317,6 +322,24 @@ def test_a_status_its_source_takes_back_becomes_unknown(db_conn, tmp_path):
 
     night(4, "O", question="+", control="+", never="?")
     assert _statuses(db_conn, question)[0] == ("ACTIVE", "satcat")
+    db_conn.rollback()
+
+
+def test_a_status_that_is_back_before_the_feed_runs_again_is_shown(db_conn, tmp_path):
+    """The build runs twice a day and each feed is read once, so every second build finds the
+    withdrawal of the one before it in the place its own row belongs in. A code SATCAT starts to
+    use has no mapping yet and makes the satellite unknown. Adding the mapping, which is what the
+    summary's list of unmapped codes is for, showed nothing until SATCAT was read again."""
+    _night(db_conn, tmp_path, 1, satcat=[_satcat(910001057)])
+    summary = _night(db_conn, tmp_path, 2, satcat=[_satcat(910001057, ops_status_code="N")])
+    assert ("satcat", "N") in summary["unmapped_status"]
+    assert _statuses(db_conn, 910001057) == [("UNKNOWN", "satcat"), ("ACTIVE", "satcat")]
+
+    with db_conn.cursor() as cur:
+        cur.execute("INSERT INTO status_mapping (source, source_value, canonical_status) "
+                    "VALUES ('satcat', 'N', 'INACTIVE')")
+    _night(db_conn, tmp_path, 2)
+    assert _statuses(db_conn, 910001057) == [("INACTIVE", "satcat"), ("ACTIVE", "satcat")]
     db_conn.rollback()
 
 

@@ -121,10 +121,16 @@ export function Buses() {
         <span>
           <span className="mono-hi">{r.name}</span>
           {g === "manufacturer" && r.manufacturer_country ? (
-            <span className="muted"> · {r.manufacturer_country}</span>
+            <span className="name-note muted">
+              <span className="name-note__dot"> · </span>
+              {r.manufacturer_country}
+            </span>
           ) : null}
           {g === "bus" && r.primary_manufacturer ? (
-            <span className="muted"> · {r.primary_manufacturer}</span>
+            <span className="name-note muted">
+              <span className="name-note__dot"> · </span>
+              {r.primary_manufacturer}
+            </span>
           ) : null}
         </span>
       ),

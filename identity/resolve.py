@@ -338,9 +338,14 @@ def _resolve_status(conn, order, stats, decay_set_aside=None) -> None:
             if winner is None:
                 continue  # everything UNKNOWN/unmapped -> nothing to write but a withdrawal
             canonical, src, observed = winner
+            # A row for this read of the feed can be there already, and wrong: the withdrawal an
+            # earlier build wrote for a code that has a mapping since, or a link that is back.
             cur.execute(
-                "INSERT INTO satellite_status_history (satellite_id, canonical_status, "
-                "observed_at, source) VALUES (%s, %s, %s, %s) ON CONFLICT DO NOTHING",
+                "INSERT INTO satellite_status_history AS h (satellite_id, canonical_status, "
+                "observed_at, source) VALUES (%s, %s, %s, %s) "
+                "ON CONFLICT (satellite_id, observed_at, source) DO UPDATE "
+                "SET canonical_status = EXCLUDED.canonical_status "
+                "WHERE h.canonical_status <> EXCLUDED.canonical_status",
                 (sat_id, canonical, observed, src),
             )
             resolved.append(sat_id)

@@ -2113,6 +2113,16 @@ button {
     background: var(--surface);
     box-shadow: 1px 0 0 var(--rule-2);
   }
+  /* beside "Lockheed Martin" the pinned column has no room for "United States": what stands
+     beside a name goes on a line of its own under it, where it needs no dot */
+  .name-note {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .name-note__dot {
+    display: none;
+  }
   .table-wrap--sticky-first tbody tr:hover td:first-child {
     background: var(--surface-2);
   }
