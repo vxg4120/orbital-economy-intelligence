@@ -309,6 +309,96 @@ def visible_now(
     }
 
 
+# ---------------------------------------------------------------------------------------------
+# passes of one satellite
+# ---------------------------------------------------------------------------------------------
+
+_SCAN_STEP_S = 30
+_DAY_S = 86400
+
+
+def _pass_windows(row: dict, now: dt.datetime, hours: int, lat: float, lon: float, alt_m: float,
+                  min_elev: float) -> list[dict]:
+    """Every pass that is up at some moment of the next ``hours``, whole, in order of time.
+
+    A pass can have begun before it is asked for (the page opens a schedule from a satellite that
+    is overhead) or go on after the window closes. Cut there, it would show the moment of the
+    request as a rise, the best that is left as its peak and the end of the window as a set. So
+    the scan begins one orbit before now, ends one orbit after the window, a day at most, and
+    drops the passes that are over by now or begin too late.
+
+    The scan takes a look every 30 seconds, which finds every pass worth pointing at (above 10
+    degrees they last for minutes, even in low orbits). Each rise, peak and set is then looked up
+    to the second: near the zenith a satellite moves more than a degree per second, so the best of
+    the 30-second looks can miss a peak by 10 degrees and more. The looks are counted from a fixed
+    instant and not from the request, so the same pass always gets the same times."""
+    sat = SatrecArray([_build_satrec(row)])
+    lead_s = min(_DAY_S / float(row["mean_motion"]), _DAY_S)
+    begin = math.floor((now.timestamp() - lead_s) / _SCAN_STEP_S) * _SCAN_STEP_S
+    start = dt.datetime.fromtimestamp(begin, dt.timezone.utc)
+    now_s = now.timestamp() - begin
+    close_s = now_s + hours * 3600
+
+    def look(seconds: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Azimuth and elevation so many seconds after the start of the scan."""
+        jd, fr = _epoch_to_sgp4(start)
+        fr = fr + seconds / _DAY_S
+        err, r_teme, _ = sat.sgp4(np.full(len(seconds), jd), fr)
+        az, el, _ = _az_el_range(r_teme[0], jd + fr, lat, lon, alt_m)
+        # where the propagator gives up there is nothing to point at
+        return az, np.where(err[0] == 0, el, -90.0)
+
+    grid = np.arange(0, math.ceil((close_s + lead_s) / _SCAN_STEP_S) + 1) * _SCAN_STEP_S
+    el = look(grid)[1]
+    up = np.concatenate(([False], el >= min_elev, [False]))
+    turns = np.flatnonzero(up[1:] != up[:-1])
+
+    out = []
+    for first, after in zip(turns[::2], turns[1::2]):
+        last = after - 1
+        at_start, at_end = first == 0, last == len(grid) - 1
+        always_up = bool(at_start and at_end)
+        if always_up:
+            # it neither rises nor sets, so its times are the window's
+            first, last = int(now_s // _SCAN_STEP_S), int(close_s // _SCAN_STEP_S)
+        peak = first + int(np.argmax(el[first:last + 1]))
+        near = np.unique(np.concatenate(
+            [grid[i] + np.arange(-_SCAN_STEP_S, _SCAN_STEP_S + 1) for i in (first, peak, last)]
+        ))
+        low, high = (grid[first], grid[last]) if always_up else (0, grid[-1])
+        near = near[(near >= low) & (near <= high)]
+        near_az, near_el = look(near)
+        seen = np.flatnonzero(near_el >= min_elev)
+        rise, top, down = seen[0], seen[np.argmax(near_el[seen])], seen[-1]
+        rise_s, set_s = int(near[rise]), int(near[down])
+        if not always_up and (set_s < now_s or rise_s > close_s):
+            continue
+
+        def moment(i: int) -> str:
+            return (start + dt.timedelta(seconds=int(near[i]))).isoformat()
+
+        out.append(
+            {
+                "rise": moment(rise),
+                "rise_azimuth_deg": round(float(near_az[rise]), 1),
+                "peak": moment(top),
+                "peak_elevation_deg": round(float(near_el[top]), 1),
+                "peak_azimuth_deg": round(float(near_az[top]), 1),
+                "set": moment(down),
+                "set_azimuth_deg": round(float(near_az[down]), 1),
+                "duration_s": set_s - rise_s,
+                "in_progress": always_up or rise_s <= now_s,
+                # above the floor through the whole scan: rise and set are the window's edges
+                "always_up": always_up,
+                # up already when the scan began, or still when it ended: that time is the edge
+                # of the scan, and the real one lies beyond it
+                "up_at_start": bool(at_start),
+                "up_at_end": bool(at_end),
+            }
+        )
+    return out
+
+
 @router.get("/passes")
 def passes(
     db=Depends(get_db),
@@ -319,10 +409,10 @@ def passes(
     hours: int = Query(24, ge=1, le=72),
     min_elev: float = Query(10.0, ge=0, le=90),
 ):
-    """Pass windows for one satellite: rise, peak, set, with azimuths for antenna pointing.
-
-    Coarse 30-second scan over the window, which cannot miss a usable amateur pass (LEO passes
-    above 10 degrees last minutes; a 15-second peak refinement is below element accuracy)."""
+    """Passes of one satellite over the next ``hours``: rise, peak and set, with the azimuths to
+    point an antenna at. A pass that is under way keeps the rise and the peak it had
+    (``in_progress``); a satellite that never sets here is one entry, ``always_up``. See
+    _pass_windows for the rest of the flags."""
     with db.cursor() as cur:
         cur.execute(_ONE_SATELLITE_SQL, {"norad": norad, "age_days": MAX_ELEMENT_AGE_DAYS})
         row = cur.fetchone()
@@ -334,43 +424,8 @@ def passes(
         )
     if row["epoch"] is None:
         raise HTTPException(status_code=404, detail="no fresh elements for that norad id")
-    sat = _build_satrec(row)
     now = dt.datetime.now(dt.timezone.utc)
-    step_s = 30.0
-    n_steps = int(hours * 3600 / step_s)
-    jd0, fr0 = jday(now.year, now.month, now.day, now.hour, now.minute, float(now.second))
-    fr = fr0 + np.arange(n_steps) * (step_s / 86400.0)
-    jd = np.full(n_steps, jd0)
-    err, r_teme, _ = SatrecArray([sat]).sgp4(jd, fr)
-    az, el, rng = _az_el_range(r_teme[0], jd + fr, lat, lon, alt_m)
-    above = el >= min_elev
-    out = []
-    i = 0
-    while i < n_steps:
-        if above[i] and err[0][i] == 0:
-            j = i
-            while j + 1 < n_steps and above[j + 1]:
-                j += 1
-            seg = slice(i, j + 1)
-            peak = i + int(np.argmax(el[seg]))
-            t0 = now + dt.timedelta(seconds=i * step_s)
-            t1 = now + dt.timedelta(seconds=j * step_s)
-            tp = now + dt.timedelta(seconds=peak * step_s)
-            out.append(
-                {
-                    "rise": t0.isoformat(),
-                    "rise_azimuth_deg": round(float(az[i]), 1),
-                    "peak": tp.isoformat(),
-                    "peak_elevation_deg": round(float(el[peak]), 1),
-                    "peak_azimuth_deg": round(float(az[peak]), 1),
-                    "set": t1.isoformat(),
-                    "set_azimuth_deg": round(float(az[j]), 1),
-                    "duration_s": int((j - i) * step_s),
-                }
-            )
-            i = j + 1
-        else:
-            i += 1
+    windows = _pass_windows(row, now, hours, lat, lon, alt_m, min_elev)
     rf_map = _rf_payload(db, [norad])
     return {
         "norad_id": norad,
@@ -378,7 +433,7 @@ def passes(
         "observer": {"lat": lat, "lon": lon, "alt_m": alt_m, "min_elev": min_elev},
         "window_hours": hours,
         "element_epoch": row["epoch"].isoformat(),
-        "passes": out,
+        "passes": windows,
         "satnogs": rf_map[norad]["transmitters"],
         "fcc": rf_map[norad]["fcc_authorizations"],
         "attribution": SATNOGS_ATTRIBUTION,

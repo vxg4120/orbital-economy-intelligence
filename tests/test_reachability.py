@@ -269,6 +269,99 @@ def _utcnow() -> dt.datetime:
     return dt.datetime.now(dt.timezone.utc)
 
 
+def _when(iso: str) -> dt.datetime:
+    return dt.datetime.fromisoformat(iso)
+
+
+def _elevation(row: dict, moment: dt.datetime) -> float:
+    """The elevation over (0, LON), asked of the propagator directly, one moment at a time."""
+    jd, fr = rch._epoch_to_sgp4(moment)
+    err, r_teme, _ = rch._build_satrec(row).sgp4(jd, fr)
+    assert err == 0
+    import numpy as np
+
+    return float(rch._az_el_range(np.array([r_teme]), np.array([jd + fr]), 0.0, LON, 0.0)[1][0])
+
+
+@pytest.mark.db
+def test_a_pass_that_is_half_over_keeps_its_real_rise_and_peak(sky):
+    """The page opens a schedule from a satellite that is overhead, so its first pass has begun
+    already. The scan used to begin at the request, and printed the request as the rise, the
+    direction of the moment as the direction it rose in, and the best that was left as the peak."""
+    asked = _utcnow()
+    zenith = asked - dt.timedelta(seconds=120)
+    row = sky.plant(700001, zenith)
+    first = sky.passes(700001).json()["passes"][0]
+
+    assert first["in_progress"] is True and first["always_up"] is False
+    # it stood in the zenith two minutes ago
+    assert abs((_when(first["peak"]) - zenith).total_seconds()) <= 1.5
+    assert first["peak_elevation_deg"] > 88.0
+    # it came up in the west (an equatorial orbit runs east), three to four minutes before that
+    rise, set_ = _when(first["rise"]), _when(first["set"])
+    assert 180 < (zenith - rise).total_seconds() < 260
+    assert abs(first["rise_azimuth_deg"] - 270.0) < 1.0
+    assert abs(first["set_azimuth_deg"] - 90.0) < 1.0
+    assert first["duration_s"] == (set_ - rise).total_seconds()
+    # to the second: up at the rise and at the set, down a second before and a second after
+    second = dt.timedelta(seconds=1)
+    assert _elevation(row, rise) >= 10.0 > _elevation(row, rise - second)
+    assert _elevation(row, set_) >= 10.0 > _elevation(row, set_ + second)
+
+
+@pytest.mark.db
+def test_a_pass_that_is_still_up_when_the_window_closes_keeps_its_real_set(sky):
+    zenith = _utcnow() + dt.timedelta(hours=1)
+    row = sky.plant(700001, zenith)
+    last = sky.passes(700001, hours=1).json()["passes"][-1]
+
+    assert last["in_progress"] is False
+    assert abs((_when(last["peak"]) - zenith).total_seconds()) <= 1.5
+    assert _when(last["set"]) > zenith + dt.timedelta(minutes=3)
+    assert _elevation(row, _when(last["set"]) + dt.timedelta(seconds=1)) < 10.0
+
+
+@pytest.mark.db
+def test_only_passes_that_touch_the_window_are_listed(sky):
+    """The scan begins one orbit early and ends one orbit late. What it meets there and is over
+    by now, or has not begun when the window closes, is not part of the answer."""
+    asked = _utcnow()
+    sky.plant(700001, asked - dt.timedelta(minutes=10))  # set six minutes ago
+    passes = sky.passes(700001, hours=2).json()["passes"]
+
+    assert len(passes) == 1, "one orbit later it is up again, once in two hours"
+    assert _when(passes[0]["rise"]) > asked
+    assert passes[0]["in_progress"] is False
+
+
+@pytest.mark.db
+def test_a_geostationary_satellite_is_always_up_and_does_not_rise_or_set(sky):
+    sky.plant(700001, _utcnow() - dt.timedelta(days=1), mean_motion=1.0027379)
+    passes = sky.passes(700001).json()["passes"]
+
+    assert len(passes) == 1
+    assert passes[0]["always_up"] is True and passes[0]["in_progress"] is True
+    assert passes[0]["peak_elevation_deg"] > 85.0
+    # the times are the window's own, for a page that does not know the flag
+    rise, peak, set_ = (_when(passes[0][k]) for k in ("rise", "peak", "set"))
+    assert rise <= peak <= set_
+    assert abs((set_ - rise).total_seconds() - 86400) <= 60
+
+
+@pytest.mark.db
+def test_a_satellite_up_since_before_the_scan_says_so(sky):
+    """A satellite a little below the geostationary ring drifts over the sky for days. It rose
+    before the scan began, so its first time is the start of the scan and not a rise."""
+    asked = _utcnow()
+    # 36 degrees a day eastward: from the zenith to the horizon takes about two days
+    sky.plant(700001, asked - dt.timedelta(hours=40), mean_motion=1.1)
+    first = sky.passes(700001).json()["passes"][0]
+
+    assert first["up_at_start"] is True and first["up_at_end"] is False
+    assert first["always_up"] is False and first["in_progress"] is True
+    assert asked < _when(first["set"]) < asked + dt.timedelta(hours=24)
+
+
 @pytest.mark.db
 def test_a_satellite_that_came_down_is_neither_listed_nor_given_passes(sky):
     """Its last element set stays young for two weeks after the landing, and the propagator goes
@@ -299,3 +392,27 @@ def test_passes_say_why_there_are_none_to_compute(sky):
     unknown = sky.passes(700002)
     assert (unknown.status_code, unknown.json()["detail"]) == (
         404, "no satellite with that norad id")
+
+
+def test_a_pass_reads_the_same_whenever_it_is_asked_for():
+    """The scan's steps used to be counted from the request, so the same pass had another rise and
+    another peak 43 seconds later (76.3 degrees, then 46.7)."""
+    now = dt.datetime(2026, 12, 22, 6, 39, 13, 250000, tzinfo=dt.timezone.utc)
+    zenith = now + dt.timedelta(seconds=100)
+    row = {**_gso_row_over_longitude(LON, zenith), "mean_motion": LEO}
+    answers = [
+        rch._pass_windows(row, now + dt.timedelta(seconds=s), 24, 0.0, LON, 0.0, 10.0)
+        for s in (0, 43, 160)
+    ]
+    for passes in answers:
+        assert passes[0] | {"in_progress": None} == answers[0][0] | {"in_progress": None}
+    assert abs((_when(answers[0][0]["peak"]) - zenith).total_seconds()) <= 1.0
+
+
+def test_an_orbit_the_propagator_gives_up_on_has_no_passes_after_that():
+    """SGP4 reports an error once the drag has brought an object down, and leaves no position."""
+    now = dt.datetime(2026, 12, 22, 6, 0, tzinfo=dt.timezone.utc)
+    row = {**_gso_row_over_longitude(LON, now), "mean_motion": 16.45, "bstar": 0.02}
+    passes = rch._pass_windows(row, now, 72, 0.0, LON, 0.0, 10.0)
+    assert passes and passes[0]["in_progress"] is True
+    assert _when(passes[-1]["set"]) < now + dt.timedelta(hours=24)
