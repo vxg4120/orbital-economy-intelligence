@@ -132,7 +132,22 @@ www.{$BASE_DOMAIN} {
 			roll_size 25MiB
 			roll_keep 5
 		}
-		format json
+		# The place a visitor asks about on /reachability is in the address of the page and of its
+		# requests. The log has the visitor's own address too, so it keeps each request without
+		# the place.
+		format filter {
+			wrap json
+			fields {
+				request>uri query {
+					delete lat
+					delete lon
+				}
+				request>headers>Referer query {
+					delete lat
+					delete lon
+				}
+			}
+		}
 	}
 	encode zstd gzip
 	header {

@@ -1,6 +1,7 @@
 """Real Caddy routing checks; set CADDY_BIN to a local binary to enable."""
 
 import http.client
+import json
 import os
 import re
 import shutil
@@ -11,7 +12,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 import pytest
 
@@ -216,6 +217,27 @@ def test_orbital_sitemap_comes_from_the_app_and_exo_keeps_its_literal(landing):
     # the <loc>s name the host that was asked, so an exo move needs no edit here
     assert f"<loc>https://{exo.removeprefix('http://').split(':')[0]}/</loc>".encode() in body
     assert b"vibcreates.com" not in body
+
+
+def test_the_log_does_not_keep_the_place_a_visitor_asked_about(landing):
+    """/reachability has the visitor's place in its address, so its requests and their Referer
+    carry it, and the access log holds the visitor's IP address in the same line."""
+    _, site, orbital, _ = landing
+    request = Request(orbital + "/api/reachability?lat=51.48&lon=-0.01&min_elevation=10",
+                      headers={"Referer": orbital + "/reachability?lat=51.48&lon=-0.01&norad=25544"})
+    with pytest.raises(HTTPError):  # the stub answers every /api/ path with a 404
+        urlopen(request, timeout=15)
+    log = site.parent / "logs/orbital.log"
+    for _ in range(100):
+        if "/api/reachability" in (text := log.read_text() if log.exists() else ""):
+            break
+        time.sleep(0.05)
+    else:
+        pytest.fail("the request never reached the access log")
+    assert "51.48" not in text and "-0.01" not in text
+    logged = json.loads(text.splitlines()[-1])["request"]
+    assert logged["uri"] == "/api/reachability?min_elevation=10"
+    assert logged["headers"]["Referer"] == [orbital + "/reachability?norad=25544"]
 
 
 def test_only_a_real_bundle_is_cached_for_a_year(landing):

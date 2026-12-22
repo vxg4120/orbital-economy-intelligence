@@ -915,7 +915,10 @@ catalogs contradict, lists that forgot where the reader was, and failures at nig
 - [ ] GCAT's codes E and C (exploded, collided) carry the day of the breakup, and the site reads it as a reentry:
       Fengyun-1C "reentered 2007-01-11" while its pieces are still up. A change is ready on branch fix/breakups; it
       reverses a decision of 2026-10-16, so it waits for Vib.
-- [ ] Caddy's access log keeps the lat and lon of /api/reachability requests beside the client address.
+- [x] Caddy's access log kept the lat and lon of /reachability and its requests beside the client address. It
+      drops both now, from the address and from the Referer (22 tests against a real Caddy 2.11.9).
+- [ ] The log files from before that reload still hold places. They roll out by themselves at 25 MiB each; to be
+      rid of them at once: `docker compose exec caddy sh -c 'rm /data/access/orbital-*.log*'`.
 - [ ] satellite_status_history stores one row per satellite per night; only the display is folded.
 - [ ] scripts/build_gold_queue.py has its own owner map and joins on the raw GCAT status ("R?").
 - [ ] Only three operators have a curated English name (web/public/operator-names.json).
