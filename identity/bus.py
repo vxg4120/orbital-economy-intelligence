@@ -713,12 +713,16 @@ def build(conn) -> dict:
 
 
 def refresh_behavior_matview(conn) -> bool:
-    """Refresh mv_bus_behavior_sat when the metrics layer has created it. Returns whether it ran."""
+    """Refresh mv_bus_behavior_sat when the metrics layer has created it. Returns whether it ran.
+
+    CONCURRENTLY, as in scripts/refresh_matviews.py: every read of the bus views goes through this
+    one, and a plain refresh keeps them waiting until the build commits, which takes longer than
+    the page waits for an answer (30 seconds)."""
     with conn.cursor() as cur:
         cur.execute("SELECT to_regclass('mv_bus_behavior_sat') IS NOT NULL")
         exists = cur.fetchone()[0]
         if exists:
-            cur.execute("REFRESH MATERIALIZED VIEW mv_bus_behavior_sat")
+            cur.execute("REFRESH MATERIALIZED VIEW CONCURRENTLY mv_bus_behavior_sat")
     return bool(exists)
 
 
