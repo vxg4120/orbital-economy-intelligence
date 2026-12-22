@@ -197,6 +197,9 @@ the middle of a file is safe too: the database undoes the file, and the next sta
 - **A slow migration** keeps the site down while it runs, because the old container has stopped by
   then. Apply such a one while the old version still serves, then run the `up` line above:
   `docker compose build oei-api && docker compose run --rm oei-api python scripts/migrate.py --wait 900`
+- **`deploy/caddy/`** is read when Caddy starts, and the `up` line leaves a running Caddy alone.
+  After a pull that changes that folder, run the checked sequence under "Caddy configuration
+  updates" below.
 - **The views in `metrics/`** are not migrations, and the image does not apply them. After a pull
   that changes that folder, run
   `docker compose exec -T oei-api python scripts/apply_metrics.py`. It replaces the plain views;

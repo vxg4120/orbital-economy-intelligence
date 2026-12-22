@@ -39,3 +39,14 @@ def test_the_log_check_after_an_update_shows_when_the_container_is_done():
     for line in ("apply 0030_new.sql", "wait  another migration is running", unmigrated, served):
         assert re.search(check, line), line
     assert not re.search(check, "skip  0029_old.sql (already applied)")
+
+
+def test_the_update_steps_send_a_changed_caddyfile_to_the_reload_sequence():
+    # `up -d --build` replaces the containers whose image or settings changed. Caddy's folder is
+    # mounted, so its container stays, and goes on with the configuration it read when it started.
+    compose = (DEPLOY / "docker-compose.yml").read_text(encoding="utf-8")
+    update = README.split("**Update after a git push**")[1].split("\n### ")[0]
+
+    assert "- ./caddy:/etc/caddy" in compose
+    assert "\n### Caddy configuration updates\n" in README
+    assert '"Caddy configuration updates"' in " ".join(update.split())
