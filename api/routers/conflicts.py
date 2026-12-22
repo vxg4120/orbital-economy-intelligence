@@ -3,8 +3,9 @@
 Three conflict classes, each mirroring a section of quality/report.py exactly so the terminal and
 the DQ report never disagree:
   * status      -- SATCAT vs GCAT canonical-status disagreement (report.py section 1)
-  * decay       -- decay-*date* disagreement across sources, compared as parsed dates so
-                   "1957 Dec  1 1000?" and "1957-12-01" are NOT a conflict (report.py section 2)
+  * decay       -- decay-*date* disagreement across sources, compared as the days each can mean,
+                   so "1957 Dec  1 1000?" and "1957-12-01", or "1966 Jan" and "1966-01-30", are
+                   NOT a conflict (report.py section 2)
   * stale-owners-- latest SATCAT owner resolves to a since-acquired company (report.py section 3)
 
 The status/stale queries carry the deterministic tiebreakers (observed_at DESC, ingest_run_id
@@ -16,7 +17,7 @@ from fastapi import APIRouter, Depends, Query
 from api import cache
 from api.deps import get_db
 from identity.decay_claims import CURRENT_DECAY_CLAIMS_SQL
-from identity.normalize import parse_date_loose
+from identity.normalize import dates_disagree
 
 router = APIRouter(prefix="/conflicts", tags=["conflicts"])
 
@@ -32,9 +33,10 @@ WITH satcat AS (
     ORDER BY c.satellite_id, c.source_key
 ),
 gcat AS (
+    -- "R?" is R, probably: the resolver reads it as R (identity/resolve.py, _canonical)
     SELECT DISTINCT ON (c.satellite_id) c.satellite_id, m.canonical_status
     FROM v_current_claim c
-    JOIN status_mapping m ON m.source = 'gcat' AND m.source_value = c.value
+    JOIN status_mapping m ON m.source = 'gcat' AND m.source_value = btrim(rtrim(c.value, '?'))
     WHERE c.source = 'gcat' AND c.attribute = 'status'
     ORDER BY c.satellite_id, c.source_key
 ),
@@ -106,10 +108,11 @@ ORDER BY s.norad_id NULLS LAST, l.satellite_id, l.source
 def _decay_conflict_rows(db) -> list[dict]:
     """All satellites with a genuine cross-source decay-*date* disagreement, report.py order.
 
-    Groups each satellite's per-source claims (already ordered), parses each raw value to a date,
-    and keeps only satellites with more than one distinct parseable date -- so pure formatting
-    differences never read as a conflict. Raw claims are preserved in sources_and_dates. A GCAT
-    date counts only when it ended a phase in a decay (identity/decay_claims.py).
+    Groups each satellite's per-source claims (already ordered) and keeps only the satellites
+    whose dates no single day fits (identity/normalize.py, dates_disagree) -- so neither another
+    format nor a date known only to the month reads as a conflict. Raw claims are preserved in
+    sources_and_dates. A GCAT date counts only when it ended a phase in a decay
+    (identity/decay_claims.py).
     """
     with db.cursor() as cur:
         cur.execute(_DECAY_CLAIMS_SQL)
@@ -126,9 +129,7 @@ def _decay_conflict_rows(db) -> list[dict]:
 
     rows = []
     for entry in per_sat.values():
-        parsed = {parse_date_loose(v) for _, v in entry["claims"]}
-        parsed.discard(None)  # an unparseable value can't establish a date conflict
-        if len(parsed) > 1:
+        if dates_disagree(v for _, v in entry["claims"]):
             rows.append({
                 "satellite_id": entry["satellite_id"],
                 "norad_id": entry["norad_id"],

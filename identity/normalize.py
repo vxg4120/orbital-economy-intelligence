@@ -206,6 +206,11 @@ def has_day(s) -> bool:
     return _parse_date_and_precision(s)[1] == "day"
 
 
+def date_precision(s) -> str | None:
+    """How much of its date a source gave: 'day', 'month' or 'year'; None if it does not parse."""
+    return _parse_date_and_precision(s)[1]
+
+
 def last_possible_day(s) -> dt.date | None:
     """The last day a source's date can mean: the date itself when it gives a day, the last day
     of the month for 'YYYY Mon', December 31 for a bare year. None if it does not parse."""
@@ -216,6 +221,14 @@ def last_possible_day(s) -> dt.date | None:
         return dt.date(d.year, 12, 31)
     first_of_next = dt.date(d.year + (d.month == 12), d.month % 12 + 1, 1)
     return first_of_next - dt.timedelta(days=1)
+
+
+def dates_disagree(values) -> bool:
+    """Whether the dates several sources give for one event cannot all be right. Each stands for
+    every day it can mean, so '1966 Jan' agrees with '1966-01-30' and not with '1966-02-02', and
+    they disagree when no day fits them all. A value that does not parse says nothing."""
+    spans = [(first, last_possible_day(v)) for v in values if (first := parse_date_loose(v))]
+    return bool(spans) and max(first for first, _ in spans) > min(last for _, last in spans)
 
 
 def _parse_date_and_precision(s) -> tuple[dt.date | None, str | None]:

@@ -1,9 +1,28 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { StaticRouter } from "react-router-dom/server";
-import { AssertionLine, ResultsList } from "../views/Resolver";
+import type { SatelliteSummary } from "../api/types";
+import {
+  AssertionLine,
+  ResultsList,
+  collapseStatusHistory,
+  decayDate,
+  hitsLabel,
+  reentryPrediction,
+} from "../views/Resolver";
 
 const noop = () => {};
+const row: SatelliteSummary = {
+  satellite_id: 44713,
+  norad_id: 44713,
+  cospar_id: "2019-074A",
+  canonical_name: "Starlink V1.0-L1-01",
+  object_type: "PAYLOAD",
+  launch_date: "2019-11-11",
+  decay_date: "2024-10-02",
+  operator_name: "SpaceX",
+  canonical_status: "DECAYED",
+};
 const render = (props: Partial<Parameters<typeof ResultsList>[0]>) =>
   renderToStaticMarkup(
     <StaticRouter location="/resolver">
@@ -38,6 +57,117 @@ describe("ResultsList", () => {
     expect(html).toContain("Try an example");
     expect(html).not.toContain("No matches");
   });
+  it("offers no example that only the offline data holds", () => {
+    const html = render({ debounced: "" });
+    expect(html).toContain('href="/resolver/10321"');
+    expect(html).not.toContain("/resolver/900001");
+  });
+  it("says by which other name a row was found", () => {
+    const html = render({ debounced: "starlink 1007", results: [{ ...row, matched_name: "STARLINK-1007" }] });
+    expect(html).toContain("Starlink V1.0-L1-01");
+    expect(html).toContain("also cataloged as STARLINK-1007");
+  });
+  it("adds no other name when the shown one matched, or when an older API does not say", () => {
+    for (const results of [[{ ...row, matched_name: null }], [row]]) {
+      expect(render({ debounced: "starlink", results })).not.toContain("also cataloged as");
+    }
+  });
+});
+
+/** The search stops at 20 rows. Printed as "20 hits", that read as a count of the whole catalog,
+    which holds more than 11,000 Starlink satellites. */
+describe("hitsLabel", () => {
+  const found = (n: number, truncated?: boolean) => ({ results: Array(n).fill(row), truncated });
+  it("does not pass the length of a cut list off as a count", () => {
+    expect(hitsLabel(found(20, true))).toBe("20+ hits, showing the first 20");
+  });
+  it("counts a list that is whole", () => {
+    expect(hitsLabel(found(20, false))).toBe("20 hits");
+    expect(hitsLabel(found(1, false))).toBe("1 hit");
+    expect(hitsLabel(found(0, false))).toBe("0 hits");
+  });
+  it("says nothing before there is an answer", () => {
+    expect(hitsLabel(null)).toBe("");
+  });
+});
+
+/** The status is written down again every night, so the station's history held 124 rows that all
+    said ACTIVE, and the orbit under them was three screens away. */
+describe("collapseStatusHistory", () => {
+  const night = (status: string, day: string, source = "satcat") => ({
+    canonical_status: status,
+    observed_at: `${day}T19:10:11.947856+00:00`,
+    source,
+  });
+  it("folds nights that say the same into one entry", () => {
+    const day = (n: number) => new Date(Date.UTC(2026, 6, 8 + n)).toISOString().slice(0, 10);
+    const nights = Array.from({ length: 123 }, (_, n) => night("ACTIVE", day(n)));
+    expect(collapseStatusHistory([...nights, night("ACTIVE", "2026-12-21")].reverse())).toEqual([
+      { status: "ACTIVE", source: "satcat", first: "2026-07-08", last: "2026-12-21" },
+    ]);
+  });
+  it("keeps every change, the newest first, whatever the order of the rows", () => {
+    const rows = [
+      night("DECAYED", "2026-10-05"),
+      night("ACTIVE", "2026-10-01"),
+      night("ACTIVE", "2026-10-03"),
+      night("DECAYED", "2026-10-04"),
+      night("ACTIVE", "2026-10-02"),
+    ];
+    expect(collapseStatusHistory(rows)).toEqual([
+      { status: "DECAYED", source: "satcat", first: "2026-10-04", last: "2026-10-05" },
+      { status: "ACTIVE", source: "satcat", first: "2026-10-01", last: "2026-10-03" },
+    ]);
+  });
+  it("keeps a status that came back, and one that another catalog took over", () => {
+    const rows = [
+      night("ACTIVE", "2026-10-01"),
+      night("UNKNOWN", "2026-10-02"),
+      night("ACTIVE", "2026-10-03"),
+      night("ACTIVE", "2026-10-04", "gcat"),
+    ];
+    expect(collapseStatusHistory(rows).map((s) => `${s.status} ${s.source}`)).toEqual([
+      "ACTIVE gcat",
+      "ACTIVE satcat",
+      "UNKNOWN satcat",
+      "ACTIVE satcat",
+    ]);
+  });
+});
+
+/** tests/test_entity_head.py pins the page head's sentence to the same words. */
+describe("reentryPrediction", () => {
+  const prediction = { predicted_date: "2027-01-05", msg_epoch: "2026-12-16T23:30:00+00:00" };
+  it("gives the day and how old the prediction is", () => {
+    expect(reentryPrediction(prediction, "2026-12-22")).toBe(
+      "Space-Track predicts reentry on January 5, 2027 (prediction issued December 16).",
+    );
+    expect(reentryPrediction({ ...prediction, msg_epoch: null }, "2026-12-22")).toBe(
+      "Space-Track predicts reentry on January 5, 2027.",
+    );
+  });
+  it("stands until the day is over", () => {
+    expect(reentryPrediction(prediction, "2027-01-05")).toContain("January 5");
+    expect(reentryPrediction(prediction, "2027-01-06")).toBeNull();
+  });
+  it("is silent about an object nobody expects down, and with an older API", () => {
+    expect(reentryPrediction(null, "2026-12-22")).toBeNull();
+    expect(reentryPrediction(undefined, "2026-12-22")).toBeNull();
+  });
+});
+
+/** GCAT knows some dates only to the month or the year ("2023?"). The first day of it is how the
+    database keeps them, and no catalog names that day. */
+describe("decayDate", () => {
+  it("is as exact as the catalog", () => {
+    expect(decayDate({ decay_date: "2023-01-01", decay_precision: "year" })).toBe("2023");
+    expect(decayDate({ decay_date: "1966-06-01", decay_precision: "month" })).toBe("June 1966");
+    expect(decayDate({ decay_date: "2024-10-02", decay_precision: "day" })).toBe("2024-10-02");
+  });
+  it("is the date alone when an older API does not say, and a dash without one", () => {
+    expect(decayDate({ decay_date: "2024-10-02" })).toBe("2024-10-02");
+    expect(decayDate({ decay_date: null, decay_precision: null })).toBe("—");
+  });
 });
 
 /** GCAT's date is the end of a phase of the object's history. Under a docking or a transfer it
@@ -61,5 +191,59 @@ describe("AssertionLine", () => {
     expect(html).toContain("2015 Feb 18");
     expect(html).not.toContain("end of a phase");
     expect(html).not.toContain("not used");
+  });
+});
+
+/** Offline, the search follows the API's rules (api/routers/satellites.py) over the fixtures. */
+describe("the offline search", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const offline = async () => {
+    vi.stubEnv("VITE_API_MOCK", "1");
+    vi.resetModules();
+    return import("../api/client");
+  };
+
+  it("finds a satellite by any of its names, hyphens, spaces and case aside", async () => {
+    const { searchSatellites } = await offline();
+    const find = async (q: string) =>
+      (await searchSatellites(q)).results.map((r) => [r.satellite_id, r.matched_name]);
+    expect(await find("voyager 1")).toEqual([[10321, "VOYAGER 1"]]);
+    expect(await find("Voyager77 2")).toEqual([[10321, null]]);
+    expect(await find("oneweb 0037")).toEqual([[45440, "ONEWEB-0037"]]);
+    expect(await find("usa-116")).toEqual([[23728, "USA 116"]]);
+    expect(await find("10321")).toEqual([[10321, null]]);
+    expect(await find("1977-084a")).toEqual([[10321, null]]);
+    expect(await find("-")).toEqual([]);
+  });
+  it("puts an exact name before the start of a name, and that before the rest", async () => {
+    const { searchSatellites } = await offline();
+    const names = (await searchSatellites("intelsat")).results.map((r) => r.canonical_name);
+    expect(names).toEqual(["INTELSAT 701", "INTELSAT I (EARLY BIRD)"]);
+    expect((await searchSatellites("early bird")).results[0]).toMatchObject({
+      satellite_id: 1317,
+      matched_name: "Early Bird",
+    });
+    expect((await searchSatellites("intelsat")).truncated).toBe(false);
+  });
+  it("offers the object that only the fixtures hold", async () => {
+    await offline();
+    const { ResultsList: Offline } = await import("../views/Resolver");
+    const html = renderToStaticMarkup(
+      <StaticRouter location="/resolver">
+        <Offline debounced="" loading={false} error={null} reload={noop} results={[]} activeId={null} onPick={noop} />
+      </StaticRouter>,
+    );
+    expect(html).toContain('href="/resolver/900001"');
+  });
+  it("has the card's new fields in every detail", async () => {
+    const { getSatellite } = await offline();
+    for (const id of [45440, 1317, 23728, 900001, 10321, 33591, 25417, 77]) {
+      const d = await getSatellite(id);
+      expect(d, `satellite ${id}`).toMatchObject({ other_names: expect.any(Array) });
+      expect(d).toHaveProperty("reentry_prediction");
+      expect(d.satellite.decay_precision ?? null).toBe(d.satellite.decay_date ? "day" : null);
+    }
+    expect((await getSatellite(10321)).other_names).toEqual(["VOYAGER 1"]);
+    expect(reentryPrediction((await getSatellite(44713)).reentry_prediction)).toContain("predicts reentry");
   });
 });
