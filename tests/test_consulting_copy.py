@@ -22,10 +22,10 @@ Mattress Central from WordPress to Shopify and link the case study, but it carri
 and no claim about what happened to the store's rankings or traffic. Its slug is hyphenated, so it
 does not trip the "without losing google" wording rule the page text still follows.
 The ChatGPT guide (/blog/chatgpt-recommend-your-store/) names no client and prints no statistic. The
-help pages it rests on (OpenAI, Shopify, Google, Microsoft) could not be opened from the machine it
-was written on, so it paraphrases them, links each one, and words second-hand facts as reports. It
-promises no place in ChatGPT's answers, describes ChatGPT's ads the way OpenAI's help page does, and
-sends readers to the free /chatgpt/ snapshot without adding anything that page does not offer.
+Shopify, Google and Microsoft pages it rests on could not be opened from the machine it was written
+on (OpenAI's were checked on 2026-12-22), so it paraphrases, links each page, and words second-hand
+facts as reports. It promises no place in ChatGPT's answers, describes ChatGPT's ads the way OpenAI's
+help page does, and sends readers to the free /chatgpt/ snapshot without adding anything that page does not offer.
 DB-free; it reads only the files.
 """
 
@@ -1045,8 +1045,8 @@ def test_migration_article_is_linked_from_the_related_pages():
 # ---- the ChatGPT guide ----------------------------------------------------------------------------
 
 CHATGPT_GUIDE_PATH = "/blog/chatgpt-recommend-your-store/"
-# The official help and documentation pages the guide rests on. None could be opened from the
-# machine it was written on, so each fact is paraphrased and its page is linked for the reader.
+# The official help and documentation pages the guide rests on. OpenAI's were checked on 2026-12-22; the
+# others could not be opened, so each fact is paraphrased and its page is linked for the reader.
 CHATGPT_GUIDE_SOURCES = (
     "https://help.openai.com/en/articles/9237897-searching-the-web-with-chatgpt",
     "https://openai.com/index/introducing-chatgpt-search/",
@@ -1060,7 +1060,6 @@ CHATGPT_GUIDE_SOURCES = (
     "https://openai.com/index/testing-ads-in-chatgpt/",
     "https://help.openai.com/en/articles/20001047",
     "https://help.openai.com/en/articles/11128490-shopping-with-chatgpt-search",
-    "https://chatgpt.com/merchants/",
     "https://help.openai.com/en/articles/20001241-shopping-from-shopify-merchants-in-chatgpt",
     "https://help.openai.com/en/articles/10093903-chatgpt-search-for-enterprise-and-edu",
     "https://help.shopify.com/en/manual/online-sales-channels/agentic-storefronts/chatgpt",
@@ -1167,7 +1166,7 @@ def test_chatgpt_guide_offers_only_what_the_snapshot_page_offers():
 
 
 def test_chatgpt_guide_quotes_no_help_page_wording_and_no_chatgpt_answer():
-    """The help pages could not be opened from here, so the guide paraphrases them. The example
+    """The guide paraphrases the help pages, which change often. The example
     questions are templates with [placeholders], never an answer that names a store."""
     html = CHATGPT_GUIDE.read_text(encoding="utf-8")
     text = _text(CHATGPT_GUIDE)
@@ -1289,7 +1288,6 @@ def test_chatgpt_guide_words_what_could_not_be_confirmed_as_a_report():
                   "I haven't found a price for claiming on OpenAI's pages",
                   "I haven't seen OpenAI say that ChatGPT reads it",
                   "I found no OpenAI page that says so",
-                  "As of December 2026 there's a waiting list",
                   "That one is new, so expect it to change"):
         assert hedge in text, hedge
     # Left out: sources contradict each other, or nothing official was found.
