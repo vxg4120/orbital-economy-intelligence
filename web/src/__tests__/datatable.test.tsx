@@ -21,6 +21,12 @@ describe("Pager", () => {
     expect(html).toContain("nothing on this page · 1,435 total");
     expect(html).not.toContain("51–50");
   });
+  // an address can name a page past the end, and the rows of a page that is loading are not counted
+  it("names it while it is still loading too", () => {
+    const html = renderToStaticMarkup(<Pager offset={4450} limit={50} total={34} onOffset={noop} />);
+    expect(html).toContain("nothing on this page · 34 total");
+    expect(html).toContain('aria-disabled="true">Next ›');
+  });
   it("prints 0–0 of 0 for an empty list", () => {
     const html = renderToStaticMarkup(<Pager offset={0} limit={50} total={0} shown={0} onOffset={noop} />);
     expect(html).toContain("0–0 of 0");
