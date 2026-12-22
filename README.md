@@ -206,7 +206,9 @@ a local Postgres). Tests marked `@pytest.mark.db` skip cleanly when the database
 test ever touches the network (HTTP is mocked with fixtures). CI (`.github/workflows/ci.yml`) runs
 ruff + the network-free unit tests, then a database job that migrates a `timescaledb:latest-pg17`
 service container, applies the metrics layer (`scripts/apply_metrics.py`; the bus and benchmark
-views live there, not in the migrations), runs the full suite, and uploads a DQ report built from the synthetic fixtures.
+views live there, not in the migrations), runs the full suite, and uploads a DQ report built from
+the synthetic fixtures. A last job builds the Docker image, starts it with its own command on an
+empty database and runs the nightly's steps in it, because that image is what the server runs.
 
 > **Note:** `make test` expects a freshly-migrated (empty) database — the db-backed tests self-isolate
 > via reserved id ranges and transaction rollback, which assumes a clean ledger. Run the live
