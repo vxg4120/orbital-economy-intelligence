@@ -33,7 +33,7 @@ import {
   whyNoPasses,
   type Spot,
 } from "../lib/reach";
-import { plural } from "../lib/stories";
+import { operatorName, plural } from "../lib/stories";
 import { Panel } from "../components/Panel";
 import { StatusBadge } from "../components/StatusBadge";
 import { Async, EmptyState, ErrorState, Loading } from "../components/States";
@@ -703,7 +703,7 @@ function Matches({
                   {r.matched_name && r.matched_name !== r.canonical_name ? (
                     <span className="muted"> · also {r.matched_name}</span>
                   ) : null}
-                  <span className="muted"> · {r.operator_name ?? "unattributed"}</span>
+                  <span className="muted"> · {r.operator_name ? operatorName(r.operator_name) : "unattributed"}</span>
                 </span>
                 <StatusBadge status={r.canonical_status} />
               </button>

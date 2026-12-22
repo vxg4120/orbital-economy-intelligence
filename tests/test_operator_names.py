@@ -7,6 +7,8 @@ for it cannot name an operator differently.
 import json
 from pathlib import Path
 
+import yaml
+
 from api import operator_names
 
 _PUBLIC = Path(__file__).resolve().parent.parent / "web" / "public" / "operator-names.json"
@@ -26,6 +28,14 @@ def test_the_table_is_the_one_the_pages_read():
 def test_an_operator_the_table_does_not_know_keeps_its_name():
     assert operator_names.display_name("SpaceX") == "SpaceX"
     assert operator_names.display_name("Shanghai Yuanxin Weixing Keji YG") == "Shanghai Spacecom"
+
+
+def test_a_slip_of_celestraks_list_is_not_shown():
+    codes = yaml.safe_load((_PUBLIC.parents[2] / "identity" / "satcat_owner_codes.yml")
+                           .read_text(encoding="utf-8"))["codes"]
+    assert operator_names.display_name(codes["MA"]) == "Morocco"
+    assert operator_names.display_name(codes["EUME"]) == (
+        "European Organization for the Exploitation of Meteorological Satellites (EUMETSAT)")
 
 
 def test_a_missing_table_leaves_the_catalog_names(monkeypatch, tmp_path):

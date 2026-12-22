@@ -75,7 +75,7 @@ const hit = (norad: number, name: string, decay_date: string | null = null) => (
   object_type: "payload",
   launch_date: null,
   decay_date,
-  operator_name: "an operator",
+  operator_name: "Zhongguo Weixing Wangluo Jituan YG",
   canonical_status: decay_date ? "decayed" : "active",
 });
 const CATALOG = [
@@ -250,6 +250,8 @@ describe("one satellite", () => {
     await open(HOME);
     await type("Choose a satellite", "ISS");
     expect(text()).toContain("2 satellites to choose from. 1 more match has reentered.");
+    // by the name that the owner has on every other page
+    expect(text()).toContain("ISS (ZARYA)25544 · China Satellite Network Group");
     expect(button("ISS (OLD)")).toBeUndefined();
     await press("ISS (NAUKA)");
     expect(address).toBe(`${HOME}&norad=49044`);
