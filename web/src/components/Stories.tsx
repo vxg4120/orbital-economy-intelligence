@@ -871,19 +871,15 @@ export function ConstellationRace({ s }: { s: StoriesResponse }) {
               <span className="race__today">
                 today, with a company owner: <span className="num">{fmtInt(c.in_orbit_now)}</span>
               </span>
-              {c.key === "starlink" ? (
-                <Link to="/starlink" className="race__hub">
-                  Starlink counted by name, through the latest catalog update →
-                </Link>
-              ) : null}
             </div>
           );
         })}
       </div>
       <p className="hint story__hint">
         Counted by current owner, so Starlink is every SpaceX payload and OneWeb includes
-        Eutelsat&apos;s other satellites. Amazon Leo is the network that was called Project Kuiper
-        until November 2025. Each chart has its own vertical scale, starting at zero.
+        Eutelsat&apos;s other satellites. <Link to="/starlink">The Starlink page</Link> counts by
+        name, through the latest catalog update. Amazon Leo is the network that was called Project
+        Kuiper until November 2025. Each chart has its own vertical scale, starting at zero.
         {through && a.since && a.pending_payloads > 0
           ? ` ${plural(a.pending_payloads, "payload")} launched since ${longDate(
               a.since,

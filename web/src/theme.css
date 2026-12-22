@@ -4295,6 +4295,8 @@ button {
   color: var(--ink-faint);
 }
 .race__today .num {
+  /* a line of its own in every card: where only the longest number wrapped, its chart stood higher */
+  display: block;
   color: var(--ink-dim);
 }
 .race__chart {
@@ -4442,9 +4444,6 @@ button {
    Starlink hub (views/Starlink.tsx). Six tiles in three columns; the FAQ reads
    as question and answer pairs. Existing tokens only.
    ============================================================================= */
-.race__hub {
-  font-size: var(--fs-xs);
-}
 .grid--stats-3 {
   grid-template-columns: repeat(3, 1fr);
 }

@@ -207,12 +207,15 @@ describe("StarlinkChart", () => {
 });
 
 describe("ConstellationRace", () => {
-  it("links the Starlink card to the Starlink hub", () => {
+  // The link stood in Starlink's card, where its three lines pushed the chart above the other four.
+  it("links to the Starlink hub below the cards", () => {
     const out = renderToStaticMarkup(
       <StaticRouter location="/">
         <ConstellationRace s={storiesFixture as unknown as StoriesResponse} />
       </StaticRouter>,
     );
-    expect(out).toContain('href="/starlink"');
+    const below = out.indexOf('class="hint story__hint"');
+    expect(out.indexOf('href="/starlink"')).toBeGreaterThan(below);
+    expect(out.slice(out.indexOf('class="race"'), below)).not.toContain("<a ");
   });
 });
