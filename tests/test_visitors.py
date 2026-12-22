@@ -24,9 +24,10 @@ def _summarize(lines, days=7):
 
 
 def _line(uri, ip="203.0.113.7", ua="Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5)",
-          host="orbital.vibcreates.com"):
+          host="orbital.vibcreates.com", ref=None):
+    headers = {"User-Agent": [ua]} | ({"Referer": [ref]} if ref else {})
     return json.dumps({"ts": time.time(), "request": {
-        "host": host, "uri": uri, "client_ip": ip, "headers": {"User-Agent": [ua]},
+        "host": host, "uri": uri, "client_ip": ip, "headers": headers,
     }})
 
 
@@ -47,6 +48,32 @@ def test_scanner_paths_count_as_bots_whatever_the_user_agent():
 def test_a_bot_user_agent_still_counts_as_a_bot():
     out = _summarize([_line("/", ua="Mozilla/5.0 (compatible; Googlebot/2.1)"), _line("/")])
     assert "2 requests, 1 human-ish, 1 bot, 1 unique visitors" in out
+
+
+def test_a_visit_from_a_sister_site_is_not_taken_for_a_click_on_the_same_site():
+    """The name of each app contains the name of the landing, and the test was "is the name of
+    this site in the referrer"."""
+    out = _summarize([
+        _line("/", host="vibcreates.com", ref="https://orbital.vibcreates.com/about"),
+        _line("/checkup/", host="vibcreates.com", ref="https://vibcreates.com/?a=1"),
+        _line("/lab/", host="vibcreates.com", ref="https://vibcreates.com"),
+        _line("/fun/", host="vibcreates.com", ref="https://example.org/?to=vibcreates.com"),
+        _line("/tracking/", host="vibcreates.com", ref="http://[bad"),  # junk must not end the report
+    ])
+    came_from = out.split("came from:")[1].split("read:")[0]
+    assert re.findall(r"^    (\S+)", came_from, re.M) == [
+        "https://orbital.vibcreates.com/about", "https://example.org/?to=vibcreates.com",
+        "http://[bad"]
+
+
+def test_the_reading_list_holds_pages_and_not_what_a_page_loads():
+    """Each page brings its stylesheet, pictures and API calls along. They filled the eight lines
+    and pushed the pages out."""
+    loaded = ["/css/site.css", "/img/portrait.jpg", "/og.png?v=20261222", "/og-lab.png",
+              "/live/orbital", "/api/stats", "/api/operators?limit=25", "/assets/index-x.js",
+              "/fonts/Fraunces-var.woff2", "/favicon.ico"]
+    out = _summarize([_line(u) for u in loaded for _ in range(3)] + [_line("/conflicts"), _line("/")])
+    assert re.findall(r"^    (\S+)", out.split("read:")[1], re.M) == ["/conflicts", "/"]
 
 
 def test_no_comment_in_the_program_has_an_apostrophe():

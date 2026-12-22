@@ -44,6 +44,8 @@ BOT_TOKENS = ("bot", "crawl", "spider", "slurp", "curl", "wget", "python-request
 # /.git/config) or a WordPress or router admin page. Scanners send the user agent of a
 # browser, so the path is the tell. No page on the three sites has a segment starting with a dot.
 PROBE = re.compile(r"/\.|\.php$|^/wp-|^/cgi-bin|^/phpmyadmin", re.IGNORECASE)
+# What a page loads for itself. Counted as read, it would push the pages out of the list.
+LOADED = ("/assets", "/fonts", "/favicon", "/css/", "/img/", "/api/", "/live/", "/og.png", "/og-lab.png")
 
 per_host = collections.defaultdict(lambda: {
     "hits": 0, "ips": collections.Counter(), "paths": collections.Counter(),
@@ -85,9 +87,11 @@ for line in sys.stdin.buffer:
         h["bots"] += 1
         continue
     h["ips"][ip] += 1
-    if not path.startswith(("/assets", "/fonts", "/favicon")):
+    if not path.startswith(LOADED):
         h["paths"][path] += 1
-    if ref and host not in ref:
+    # The host itself, not a substring: orbital.vibcreates.com contains vibcreates.com. By regex,
+    # because urlsplit raises on a referrer like http://[bad and that would end the report.
+    if ref and re.sub(r"^\w[\w+.-]*://([^/:?#]*).*", r"\1", ref.lower()) != host.lower():
         h["referers"][ref] += 1
     h["agents"][ua[:70]] += 1
 
