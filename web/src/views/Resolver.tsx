@@ -518,7 +518,7 @@ function IdentityCard({
         ) : (
           <EmptyState
             title="No element set"
-            message="No GP elements on record. Element sets come from CelesTrak's list of active satellites and from Space-Track history since mid-2025 for eight operator fleets, so debris, rocket bodies, most inactive or reentered satellites and classified objects whose elements are not published have none."
+            message="No GP elements on record. Element sets come from CelesTrak's list of active satellites and from Space-Track history since mid-2025 for eight operator fleets, so debris, rocket bodies, most inactive or reentered satellites, spacecraft that have left Earth orbit and classified objects whose elements are not published have none."
           />
         )}
       </Panel>
