@@ -113,6 +113,42 @@ describe("the tour and the page it points at", () => {
   });
 });
 
+describe("the tour from the ? of a page", () => {
+  afterEach(() => {
+    window.history.replaceState(null, "", "/");
+    vi.restoreAllMocks();
+  });
+
+  it("leaves out the steps whose panel only the Overview has", async () => {
+    localStorage.setItem("oei_tour_done", "1");
+    await open();
+    host.querySelectorAll("[data-tour='stats'], [data-tour='conflicts']").forEach((e) => e.remove());
+    window.history.replaceState(null, "", "/starlink");
+    await click(help);
+    expect(step()).toBe("1 / 4");
+    await click(next);
+    expect(document.querySelector(".driver-popover-title")!.textContent).toBe("Ten sections");
+    await click(next);
+    expect(document.querySelector(".driver-popover-title")!.textContent).toBe("Start with the Resolver");
+  });
+
+  it("ends where it began, not at the panel far down the page that it showed", async () => {
+    localStorage.setItem("oei_tour_done", "1");
+    const to = vi.fn();
+    window.scrollTo = to as unknown as typeof window.scrollTo;
+    await open();
+    vi.spyOn(window, "scrollY", "get").mockReturnValue(120);
+    await click(help);
+    to.mockClear();
+    for (let i = 0; i < 4; i++) await click(next);
+    expect(step()).toBe("5 / 6");
+    expect(to).not.toHaveBeenCalled();
+    await click(next);
+    expect(step()).toBe("6 / 6");
+    expect(to).toHaveBeenLastCalledWith(0, 120);
+  });
+});
+
 describe("the tour of a first visit", () => {
   it("starts by itself once, when the page has its panels", async () => {
     await open();
