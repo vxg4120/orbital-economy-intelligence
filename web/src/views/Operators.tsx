@@ -100,7 +100,9 @@ function LeagueName({ r }: { r: OperatorRow }) {
   return (
     <span className="op-name">
       <span className="mono-hi">{name}</span>
-      {name === r.canonical_name ? null : <span className="op-name__sub">{r.canonical_name}</span>}
+      {name === r.canonical_name ? null : (
+        <span className="op-name__sub">cataloged as {r.canonical_name}</span>
+      )}
       {r.matched_alias ? <span className="op-name__sub">also listed as {r.matched_alias}</span> : null}
       {r.parent_name ? (
         <span className="op-name__sub">part of {operatorName(r.parent_name)}</span>
