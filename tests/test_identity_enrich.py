@@ -17,6 +17,10 @@ pytestmark = pytest.mark.db
 
 SEED_OP = "OEI Zeta Seed Test"
 
+# Accents as TeX marks and the comma of a cut-off address, both as GCAT's orgs.tsv writes them.
+RAW_NAME = r"""OEI B\"olkow f\"{u}r T\'est,"""
+PLAIN_NAME = "OEI Bölkow für Tést"
+
 # code -> (name, ename, class, parent, t_start)
 _ORGS = {
     "ZSN": ("OEI Zeta Seed Test (Kanata)", None, "B", None, None),   # seed-wins by org name
@@ -26,6 +30,7 @@ _ORGS = {
     "ZD1": ("OEI Dup Label", None, "C", None, None),                # collision pair (civil)
     "ZD2": ("OEI Dup Label", None, "C", None, None),                # -> "OEI Dup Label (ZD2)"
     "ZNA": ("Тест Организация", "OEI NonAscii EN", "A", None, None),  # non-ASCII -> EName (academic)
+    "ZTX": (RAW_NAME, "OEI Test Agency", "B", None, None),          # TeX marks, but an ASCII name
 }
 _SATCAT_CODES = {"ZSCAT": SEED_OP, "ZCNTRY": "OEI Zedland"}
 
@@ -133,12 +138,32 @@ def test_enriched_operators_created_with_class_and_country(synthetic):
         cur.execute(
             "SELECT operator_class, country FROM operator WHERE canonical_name = 'OEI Enrich Alpha'"
         )
-        assert cur.fetchone() == ("commercial", "US")  # class B -> commercial
+        assert cur.fetchone() == ("commercial", "United States")  # class B -> commercial
         cur.execute(
             "SELECT operator_class, country FROM operator WHERE canonical_name = 'OEI Enrich Beta'"
         )
-        assert cur.fetchone() == ("defense", "RU")  # class D -> defense
+        assert cur.fetchone() == ("defense", "Russia")  # class D -> defense
     assert _alias_op(conn, "ZEA", "gcat_orgs") == _op_id(conn, "OEI Enrich Alpha")
+
+
+def test_a_stored_country_code_becomes_the_name_of_the_country(synthetic):
+    """Enrichment never touches an operator it finds, so the ones created before
+    identity/countries.py kept GCAT's code: 80 rows of the Operators page said J, beside one that
+    said Japan."""
+    conn, seed_op_id, seed_yml, satcat_yml = synthetic
+    stored = {"OEI Kaisha": "J", "OEI Agency": "I-ESA", "OEI Unlisted": "XQZ", "OEI Blank": None}
+    with conn.cursor() as cur:
+        for name, code in stored.items():
+            cur.execute("INSERT INTO operator (canonical_name, country) VALUES (%s, %s)",
+                        (name, code))
+    enrich_operators.enrich(conn, operator_seed_path=seed_yml, satcat_codes_path=satcat_yml)
+    with conn.cursor() as cur:
+        cur.execute("SELECT canonical_name, country FROM operator WHERE canonical_name = ANY(%s)",
+                    ([*stored, SEED_OP],))
+        assert dict(cur.fetchall()) == {
+            "OEI Kaisha": "Japan", "OEI Agency": "Europe", SEED_OP: "United States",
+            # A code the table does not know stays readable as GCAT's own.
+            "OEI Unlisted": "XQZ", "OEI Blank": None}
 
 
 def test_non_ascii_name_uses_ename_and_maps_academic(synthetic):
@@ -150,6 +175,35 @@ def test_non_ascii_name_uses_ename_and_maps_academic(synthetic):
     with conn.cursor() as cur:
         cur.execute("SELECT operator_class FROM operator WHERE operator_id = %s", (op_id,))
         assert cur.fetchone()[0] == "academic"  # class A -> academic
+
+
+def test_an_operator_name_has_accents_and_not_tex_marks(synthetic):
+    """The owner of SwissCube was headed "Ecole Polytechnique F\\'ed\\'erale de Lausanne"."""
+    conn, _seed, seed_yml, satcat_yml = synthetic
+    enrich_operators.enrich(conn, operator_seed_path=seed_yml, satcat_codes_path=satcat_yml)
+    op_id = _op_id(conn, PLAIN_NAME)
+    assert op_id is not None
+    assert _alias_op(conn, "ZTX", "gcat_orgs") == op_id
+    assert _alias_op(conn, RAW_NAME, "gcat_orgs") == op_id  # GCAT's spelling still finds it
+
+
+def test_an_operator_stored_with_tex_marks_is_renamed_in_place(synthetic):
+    conn, _seed, seed_yml, satcat_yml = synthetic
+    with conn.cursor() as cur:
+        cur.execute("INSERT INTO operator (canonical_name) VALUES (%s), ('OEI Taken'), "
+                    "('OEI Taken,') RETURNING operator_id", (RAW_NAME,))
+        stored, taken, comma = [r[0] for r in cur.fetchall()]
+        cur.execute("INSERT INTO operator_alias (operator_id, alias, source) "
+                    "VALUES (%s, 'ZTX', 'gcat_orgs')", (stored,))
+    for _night in range(2):
+        enrich_operators.enrich(conn, operator_seed_path=seed_yml, satcat_codes_path=satcat_yml)
+        with conn.cursor() as cur:
+            cur.execute("SELECT operator_id, canonical_name FROM operator "
+                        "WHERE operator_id = ANY(%s)", ([stored, taken, comma],))
+            assert dict(cur.fetchall()) == {
+                # Two operators cannot share a name, so the second keeps the one it has.
+                stored: PLAIN_NAME, taken: "OEI Taken", comma: "OEI Taken,"}
+        assert _alias_op(conn, RAW_NAME, "gcat_orgs") == stored
 
 
 def test_canonical_name_collision_is_disambiguated_not_crashed(synthetic):

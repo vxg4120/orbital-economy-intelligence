@@ -47,6 +47,7 @@ DATA_DIR = Path("data/gcat")
 MISSING_MARKERS = {"", "-"}
 # Every key in GCAT's S catalog files: S00001 to S99999 padded, S100000 onward unpadded.
 _S_NUMBER = re.compile(r"S[0-9]{5,}")
+_LAST_PADDED = "S99999"
 
 # GCAT header name (normalized: lowercased, alnum-only) -> raw_gcat_satcat column
 _SATCAT_FIELD_MAP = {
@@ -340,8 +341,8 @@ def _save_raw_file(name: str, text: str) -> Path:
 def _land_and_finish(conn, parts, land_fn) -> int:
     """Land rows, close the run 'ok', then best-effort save each part's raw file.
 
-    `land_fn` parses and lands, so a parse failure closes the run as 'error' just like a landing
-    failure (never an orphaned open row). The raw-file saves run only AFTER the run is finished
+    `land_fn` parses, checks and lands, so a refused file closes the run as 'error' just like a
+    landing failure (never an orphaned open row). The raw-file saves run only AFTER the run is finished
     'ok', so a disk/permission failure there cannot orphan a run whose data already committed.
     Each part is saved under its own file name (satcat-DATE.tsv, satcat100k-DATE.tsv)."""
     run_id = parts[0].oei_run_id
@@ -364,9 +365,40 @@ def _land_and_finish(conn, parts, land_fn) -> int:
     return n
 
 
-def _pull(conn, endpoint: str, urls, land_rows, key: str = "jcat") -> int | None:
+def _check_whole(conn, endpoint: str, keys: list[str | None], s_catalog: str | None) -> None:
+    """Raise unless rows with these keys can be a whole catalog (runlog.check_snapshot).
+
+    In the S catalog, whose raw table is `s_catalog`, the numbers from S100000 on are compared on
+    their own as well: their file holds about one object in fifty, so a copy of it cut to a few
+    lines would hide in the total, and the claims pass would close every claim about the newest
+    satellites. The ledger keeps only the total, so the last good count of that range is taken
+    from the rows it landed.
+    """
+    runlog.check_snapshot(conn, SOURCE, endpoint, len(keys))
+    if s_catalog is None or runlog.accept_shrink:
+        return
+    with conn.cursor() as cur:
+        cur.execute(
+            f"SELECT count(*) FROM {s_catalog} WHERE length(jcat) > %s AND ingest_run_id = ("
+            "SELECT max(ingest_run_id) FROM ingest_run WHERE source = %s AND endpoint = %s "
+            "AND status = 'ok' AND rows_ingested > 0)",
+            (len(_LAST_PADDED), SOURCE, endpoint),
+        )
+        last = cur.fetchone()[0]
+    now = sum(len(key or "") > len(_LAST_PADDED) for key in keys)
+    if now < last * (1 - runlog.MAX_SHRINK):
+        raise ValueError(
+            f"{now} rows from S100000 on, against {last} in the last good pull. That looks like "
+            "a file cut short, so nothing was landed. If the catalog really did shrink, run "
+            "ingest_all.py with --source and --accept-shrink"
+        )
+
+
+def _pull(conn, endpoint: str, urls, process, land, s_catalog: str | None = None,
+          key: str = "jcat") -> int | None:
     """Fetch every file of one catalog under one run and land them together. Returns the row
-    count, or None when the endpoint is fresh. `key` names the key column (Code in orgs.tsv)."""
+    count, or None when the endpoint is fresh. `key` names the key column (Code in orgs.tsv) and
+    `s_catalog` the raw table of an S catalog (_check_whole)."""
     parts = runlog.polite_get_parts(conn, SOURCE, endpoint, urls, MIN_INTERVAL)
     if parts is None:
         return None
@@ -374,23 +406,27 @@ def _pull(conn, endpoint: str, urls, land_rows, key: str = "jcat") -> int | None
         part.oei_name = Path(url).stem  # satcat, satcat100k, psatcat, psatcat100k, orgs
     run_id = parts[0].oei_run_id
     texts, names = [p.text for p in parts], [p.oei_name for p in parts]
-    return _land_and_finish(
-        conn, parts, lambda: land_rows(conn, parse_parts(texts, key, names), run_id)
-    )
+
+    def check_and_land() -> int:
+        rows = process(parse_parts(texts, key, names))
+        _check_whole(conn, endpoint, [typed.get(key) for typed, _ in rows], s_catalog)
+        return land(conn, rows, run_id)
+
+    return _land_and_finish(conn, parts, check_and_land)
 
 
 def run(conn) -> dict:
     counts = {"satcat": 0, "psatcat": 0}
 
-    n = _pull(conn, SATCAT_ENDPOINT, SATCAT_URLS,
-              lambda c, rows, run_id: _land_satcat_rows(c, process_satcat_rows(rows), run_id))
+    n = _pull(conn, SATCAT_ENDPOINT, SATCAT_URLS, process_satcat_rows, _land_satcat_rows,
+              s_catalog="raw_gcat_satcat")
     if n is None:
         logger.info("gcat satcat: skipped, fresh run within %s", MIN_INTERVAL)
     else:
         counts["satcat"] = n
 
-    n = _pull(conn, PSATCAT_ENDPOINT, PSATCAT_URLS,
-              lambda c, rows, run_id: _land_psatcat_rows(c, process_psatcat_rows(rows), run_id))
+    n = _pull(conn, PSATCAT_ENDPOINT, PSATCAT_URLS, process_psatcat_rows, _land_psatcat_rows,
+              s_catalog="raw_gcat_psatcat")
     if n is None:
         logger.info("gcat psatcat: skipped, fresh run within %s", MIN_INTERVAL)
     else:
@@ -404,9 +440,7 @@ def run_orgs(conn) -> int:
     raw_gcat_orgs. Kept a separate entry point from run() so the operator-enrichment build can pull
     exactly this one endpoint without touching the satcat/psatcat freshness gates. Returns the row
     count (0 when a fresh run already exists within MIN_INTERVAL)."""
-    n = _pull(conn, ORGS_ENDPOINT, (ORGS_URL,),
-              lambda c, rows, run_id: _land_orgs_rows(c, process_orgs_rows(rows), run_id),
-              key="code")
+    n = _pull(conn, ORGS_ENDPOINT, (ORGS_URL,), process_orgs_rows, _land_orgs_rows, key="code")
     if n is None:
         logger.info("gcat orgs: skipped, fresh run within %s", MIN_INTERVAL)
         return 0

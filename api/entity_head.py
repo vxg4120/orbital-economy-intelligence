@@ -4,8 +4,9 @@ api/seo.py gives every path its route's generic head: /resolver/25544 and /resol
 "Resolver · Orbital Economy Terminal" to a crawler or a share card. For the two entity routes
 that carry most of the catalog, a satellite's Resolver card and an operator's page, this module
 reads the entity and writes a head of its own: a title with the name (and NORAD id), a
-description assembled from real fields (identifiers, type, launch date, owner, status, and the
-attributes the catalogs disagree on), a canonical URL and a small JSON-LD block.
+description assembled from real fields (identifiers, type, launch date, owner, other names, status,
+a predicted reentry, and the attributes the catalogs disagree on), a canonical URL, a small JSON-LD
+block and the share card drawn from the same row (api/share_card.py).
 
 Cost: one statement per lookup, by primary key, on its own short read-only connection (connect
 and statement both time-limited; a timeout is a database error, below), and
@@ -33,6 +34,7 @@ indexed read.
 
 from __future__ import annotations
 
+import datetime as dt
 import logging
 import threading
 import time
@@ -43,11 +45,22 @@ from typing import Any
 import psycopg
 from psycopg.rows import dict_row
 
-from api import cache, starlink_head
-from api.routers.satellites import _comparable_claims, _conflict_attributes
+from api import cache, share_card, starlink_head
+from api.operator_names import display_name
+from api.routers.satellites import (
+    JOINT_NOTE,
+    PREDICTION_JOIN,
+    _comparable_claims,
+    _conflict_attributes,
+    decay_precision,
+    gcat_phase,
+    other_names,
+    owner_note,
+)
 from api.seo import NOT_FOUND, EntityHead, Moved, _NotFound, jsonld_script
 from common.db import get_conn
 from identity.decay_claims import GCAT_DECAY_KEYS_SQL
+from identity.normalize import dates_disagree, released_from_iss
 
 log = logging.getLogger(__name__)
 
@@ -61,13 +74,19 @@ __all__ = ["NOT_FOUND", "EntityHead", "Moved", "jsonld_script", "lookup"]
 
 # ---- satellite ------------------------------------------------------------------------------
 
-# Everything the head needs in one statement: the resolved fields, the current owner, the latest
-# status (the Resolver card's own ordering), and what the conflict badge is computed from (each
-# source's current claim per attribute, the GCAT keys that ended in a decay, the status map).
+# Everything the head needs in one statement: the resolved fields, the predicted reentry, the
+# current owner, the latest status (the Resolver card's own ordering), and what the conflict badge
+# is computed from (each source's current claim per attribute, the GCAT keys that ended in a
+# decay, the status map).
 _SATELLITE_SQL = f"""
 SELECT s.satellite_id, s.norad_id, s.cospar_id, s.canonical_name, s.object_type,
-       s.launch_date, s.decay_date,
+       s.launch_date, s.decay_date, pr.predicted_date, pr.msg_epoch, op.operator_class,
        op.operator_id, op.operator_name,
+       (SELECT coalesce(array_agg(o.canonical_name ORDER BY o.canonical_name), '{{}}')
+          FROM satellite_operator so JOIN operator o ON o.operator_id = so.operator_id
+          WHERE so.satellite_id = s.satellite_id AND so.role = 'partner'
+            AND so.valid_to IS NULL) AS partners,
+       el.perigee_km, el.apogee_km, el.epoch AS elements_epoch,
        (SELECT ssh.canonical_status
           FROM satellite_status_history ssh
           WHERE ssh.satellite_id = s.satellite_id
@@ -81,13 +100,14 @@ SELECT s.satellite_id, s.norad_id, s.cospar_id, s.canonical_name, s.object_type,
        (SELECT coalesce(json_agg(json_build_array(source, source_value, canonical_status)),
                         '[]'::json)
           FROM status_mapping) AS status_map
-FROM satellite s
+FROM satellite s {PREDICTION_JOIN}
 LEFT JOIN LATERAL (
-    SELECT so.operator_id, o.canonical_name AS operator_name
+    SELECT so.operator_id, o.canonical_name AS operator_name, o.operator_class
     FROM satellite_operator so JOIN operator o ON o.operator_id = so.operator_id
     WHERE so.satellite_id = s.satellite_id AND so.role = 'owner' AND so.valid_to IS NULL
     ORDER BY so.valid_from DESC LIMIT 1
 ) op ON true
+LEFT JOIN mv_latest_gp_element el ON el.norad_id = s.norad_id
 WHERE s.satellite_id = %s
 """
 
@@ -133,6 +153,67 @@ def _join(words: list[str]) -> str:
     return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1]
 
 
+# SATCAT's owner codes that name nobody
+_NO_OWNER = ("To Be Determined", "Unknown")
+
+
+def _owner(row: dict, owned_by: str = "owned by ", short: bool = False) -> str | None:
+    """An owner without a class is one of SATCAT's owner codes, for a country or for nobody: the
+    United States does not own the James Webb Space Telescope, SATCAT files it under them."""
+    if not row.get("operator_name"):
+        return None
+    name = display_name(row["operator_name"])
+    if row.get("operator_class"):
+        partners = [display_name(p) for p in row.get("partners") or []]
+        note = owner_note(row.get("claims") or [], bool(partners))
+        if short and note == JOINT_NOTE:  # a share card's line holds the names or this
+            note = None
+        return (f"{owned_by}{name}" + (f" with {_join(partners)}" if partners else "")
+                + (f" ({note})" if note else ""))
+    return None if name in _NO_OWNER else f"cataloged under {name}"
+
+
+# What became of an object that is no longer in orbit, by GCAT's status for it (its "phases"
+# page). SATCAT's D and our DECAYED stand for all of it: a satellite that burned up, a capsule
+# that landed, a rover on Mars.
+_BROKE_UP = "broke up in orbit"
+_ENDINGS = {**dict.fromkeys(("R", "D", "S", "AS", "AR", "AR IN"), "reentered"),
+            **dict.fromkeys(("L", "AL", "AL IN"), "landed"),
+            **dict.fromkeys(("C", "E"), _BROKE_UP)}
+
+
+def _how_it_ended(row: dict) -> str | None:
+    """What became of a satellite that is no longer in orbit, as far as GCAT's status tells."""
+    gcat = {c["attribute"]: c["value"] for c in row.get("claims") or [] if c["source"] == "gcat"}
+    how = _ENDINGS.get(gcat_phase(gcat.get("status") or ""))
+    # GCAT dates the breakup itself, and what was left can have come down years later
+    if how == _BROKE_UP and dates_disagree([row.get("decay_date"), gcat.get("decay_date")]):
+        return None
+    return how
+
+
+def _ending(row: dict) -> str:
+    """How a satellite's time in orbit ended, no more exactly than a catalog gives the date."""
+    how, day = _how_it_ended(row), row.get("decay_date")
+    if day is None:
+        return f"It {how or 'is no longer in orbit'}."
+    known = decay_precision(day, row.get("claims") or [])
+    when = {"day": f"{day:%Y-%m-%d}", "month": f"{day:%B %Y}", "year": f"{day:%Y}"}[known]
+    if how is None:
+        return f"It is no longer in orbit ({when} in the catalogs)."
+    return f"It {how} {'on' if known == 'day' else 'in'} {when}."
+
+
+def _prediction(row: dict) -> str | None:
+    """web/src/views/Resolver.tsx reentryPrediction writes the same sentence on the card."""
+    day, issued = row.get("predicted_date"), row.get("msg_epoch")
+    if day is None:
+        return None
+    issued = issued and issued.astimezone(dt.UTC)
+    age = f" (prediction issued {issued:%B} {issued.day})" if issued else ""
+    return f"Space-Track predicts reentry on {day:%B} {day.day}, {day.year}{age}."
+
+
 # Result snippets show roughly the first 160 characters. The entity's own facts come first and
 # are never cut; the page's boilerplate follows only as far as it fits, in a short form if the
 # long one does not.
@@ -147,28 +228,35 @@ def _with_tail(facts: str, tail: str) -> str:
     return facts
 
 
-def satellite_description(row: dict, conflicts: list[str]) -> str:
+def satellite_description(row: dict, conflicts: list[str], names: list[str]) -> str:
     ids = [f"NORAD {row['norad_id']}" if row.get("norad_id") is not None else None,
            f"COSPAR {row['cospar_id']}" if row.get("cospar_id") else None]
     ids = [i for i in ids if i]
     subject = row["canonical_name"] + (f" ({', '.join(ids)})" if ids else "")
     kind = _TYPE_WORDS.get(row.get("object_type") or "", "object")
-    clauses = [f"launched on {row['launch_date']:%Y-%m-%d}" if row.get("launch_date") else None,
-               f"owned by {row['operator_name']}" if row.get("operator_name") else None]
+    if released_from_iss(row.get("cospar_id")):  # its launch date is the station's
+        since = "released from the International Space Station"
+    else:
+        since = f"launched on {row['launch_date']:%Y-%m-%d}" if row.get("launch_date") else None
+    clauses = [since, _owner(row)]
     clauses = [c for c in clauses if c]
     article = "an" if kind[0] in "aeiou" else "a"
     first = f"{subject} is {article} {kind}" + (f" {_join(clauses)}" if clauses else "") + "."
     sentences = [first]
+    if names:
+        sentences.append(f"Also cataloged as {_join(names)}.")
+        conflicts = [a for a in conflicts if a != "name"]
     status = (row.get("canonical_status") or "").upper()
     if status == "DECAYED":
-        when = f" on {row['decay_date']:%Y-%m-%d}" if row.get("decay_date") else ""
-        sentences.append(f"It has reentered{when}.")
-    elif status and status != "UNKNOWN":
-        sentences.append(f"Status: {status.lower()}.")
+        sentences.append(_ending(row))
+    else:
+        if status and status != "UNKNOWN":
+            sentences.append(f"Status: {status.lower()}.")
+        sentences.append(_prediction(row))
     if conflicts:
         words = [_ATTR_WORDS.get(a, a.replace("_", " ")) for a in conflicts]
         sentences.append(f"The catalogs disagree on its {_join(words)}.")
-    return _with_tail(" ".join(sentences),
+    return _with_tail(" ".join(filter(None, sentences)),
                       "Identifier crosswalk, ownership history and every source's claims, "
                       "resolved from SATCAT, GCAT and Space-Track.")
 
@@ -178,8 +266,9 @@ def satellite_head(row: dict, origin: str, site_name: str) -> EntityHead:
     claims = row.get("claims") or []
     conflicts = _conflict_attributes(
         _comparable_claims(claims, set(row.get("gcat_decay_keys") or [])), status_map)
+    names = other_names(row["canonical_name"], claims)
     title = satellite_title(row, site_name)
-    description = satellite_description(row, conflicts)
+    description = satellite_description(row, conflicts, names)
     path = f"/resolver/{row['satellite_id']}"
     url = origin + path
     identifiers = [{"@type": "PropertyValue", "propertyID": "NORAD", "value": str(row["norad_id"])}
@@ -189,6 +278,8 @@ def satellite_head(row: dict, origin: str, site_name: str) -> EntityHead:
                             "value": row["cospar_id"]})
     about: dict[str, Any] = {"@type": "Thing", "@id": f"{url}#object",
                              "name": row["canonical_name"]}
+    if names:
+        about["alternateName"] = names[0] if len(names) == 1 else names
     if identifiers:
         about["identifier"] = identifiers
     ld: dict[str, Any] = {
@@ -201,10 +292,13 @@ def satellite_head(row: dict, origin: str, site_name: str) -> EntityHead:
         "isPartOf": {"@id": f"{origin}/#website"},
         "about": about,
     }
-    if row.get("operator_id") is not None and row.get("operator_name"):
-        ld["mentions"] = {"@type": "Organization", "name": row["operator_name"],
+    if row.get("operator_class") and row.get("operator_name"):
+        ld["mentions"] = {"@type": "Organization", "name": display_name(row["operator_name"]),
                           "url": f"{origin}/operators/{row['operator_id']}"}
-    return EntityHead(title, description, path, ld)
+    card = share_card.satellite_card(
+        row, conflicts, owner=_owner(row, owned_by="", short=True), how=_how_it_ended(row),
+        known=decay_precision(row.get("decay_date"), claims))
+    return EntityHead(title, description, path, ld, card=card)
 
 
 # ---- operator -------------------------------------------------------------------------------
@@ -234,9 +328,20 @@ WHERE o.operator_id = %s
 """
 
 
+def _is_owner_code(row: dict) -> bool:
+    """An operator without a class is no organisation: it is one of SATCAT's owner codes for a
+    country, or a placeholder such as "To Be Determined", and holds the objects that could not be
+    matched to an operator."""
+    return row.get("operator_class") is None
+
+
 def operator_title(row: dict, site_name: str) -> str:
-    """'NAME · Satellite operator · Site'. web/src/seo.ts operatorTitle writes the same string."""
-    return f"{row['canonical_name']} · Satellite operator · {site_name}"
+    """'NAME · Satellite operator · Site', and 'NAME · Site' for an owner code. web/src/seo.ts
+    operatorTitle writes the same string."""
+    name = display_name(row["canonical_name"])
+    if _is_owner_code(row):
+        return f"{name} · {site_name}"
+    return f"{name} · Satellite operator · {site_name}"
 
 
 def _count(n: int, one: str, many: str) -> str:
@@ -244,20 +349,21 @@ def _count(n: int, one: str, many: str) -> str:
 
 
 def operator_description(row: dict) -> str:
-    name = row["canonical_name"]
-    facts = [row.get("country"), row.get("operator_class")]
-    facts = [f for f in facts if f]
-    subject = name + (f" ({', '.join(facts)})" if facts else "")
+    name = display_name(row["canonical_name"])
     total = row.get("fleet_total") or 0
-    if total:
-        first = (f"{subject} owns {_count(total, 'cataloged object', 'cataloged objects')}: "
-                 f"{row.get('fleet_active') or 0:,} active and "
-                 f"{row.get('fleet_on_orbit') or 0:,} still in orbit.")
-    else:
-        first = f"{subject} owns no cataloged object today."
-    sentences = [first]
+    state = (f"{row.get('fleet_active') or 0:,} active and "
+             f"{row.get('fleet_on_orbit') or 0:,} still in orbit.")
+    objects = _count(total, "cataloged object", "cataloged objects")
+    if _is_owner_code(row):
+        code = f"the SATCAT owner code {name}"
+        return (f"{objects} could be matched only to {code}, not to an operator: {state}"
+                if total else f"No cataloged object is matched only to {code} today.")
+    facts = [f for f in (row.get("country"), row["operator_class"]) if f]
+    subject = f"{name} ({', '.join(facts)})"
+    sentences = [f"{subject} owns {objects}: {state}" if total
+                 else f"{subject} owns no cataloged object today."]
     if row.get("parent_name"):
-        sentences.append(f"Part of {row['parent_name']}.")
+        sentences.append(f"Part of {display_name(row['parent_name'])}.")
     return _with_tail(" ".join(sentences),
                       "Fleet by status and orbital regime, ownership hierarchy and acquisition "
                       "history, resolved from SATCAT, GCAT and Space-Track.")
@@ -268,11 +374,7 @@ def operator_head(row: dict, origin: str, site_name: str) -> EntityHead:
     description = operator_description(row)
     path = f"/operators/{row['operator_id']}"
     url = origin + path
-    org: dict[str, Any] = {"@type": "Organization", "@id": f"{url}#organization",
-                           "name": row["canonical_name"]}
-    if row.get("parent_name"):
-        org["parentOrganization"] = {"@type": "Organization", "name": row["parent_name"]}
-    ld = {
+    ld: dict[str, Any] = {
         "@context": "https://schema.org",
         "@type": "WebPage",
         "@id": url,
@@ -280,9 +382,18 @@ def operator_head(row: dict, origin: str, site_name: str) -> EntityHead:
         "name": title,
         "description": description,
         "isPartOf": {"@id": f"{origin}/#website"},
-        "about": org,
     }
-    return EntityHead(title, description, path, ld)
+    if not _is_owner_code(row):
+        catalog_name = row["canonical_name"]
+        name = display_name(catalog_name)
+        org: dict[str, Any] = {"@type": "Organization", "@id": f"{url}#organization", "name": name}
+        if name != catalog_name:
+            org["alternateName"] = catalog_name
+        if row.get("parent_name"):
+            org["parentOrganization"] = {"@type": "Organization",
+                                         "name": display_name(row["parent_name"])}
+        ld["about"] = org
+    return EntityHead(title, description, path, ld, card=share_card.operator_card(row))
 
 
 # ---- lookup ---------------------------------------------------------------------------------

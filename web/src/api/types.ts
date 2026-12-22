@@ -32,6 +32,9 @@ export interface IngestRun {
 }
 
 export interface Stats {
+  // day of the newest successful catalog pull, null when there is none; optional while an older
+  // API is deployed
+  as_of?: string | null;
   satellites: number; // every cataloged object, reentered ones included
   // objects whose latest status is not DECAYED; optional while an older API is deployed
   in_orbit_objects?: number;
@@ -67,10 +70,20 @@ export interface SatelliteSummary {
   decay_date: string | null;
   operator_name: string | null;
   canonical_status: CanonicalStatus | string | null;
+  /** On a search row: the name that matched, when it is not the one shown; absent from an older
+      API. */
+  matched_name?: string | null;
+  /** On the card: how exactly decay_date is known (GCAT's "2023?" is kept as 2023-01-01); absent
+      from an older API. */
+  decay_precision?: "day" | "month" | "year" | null;
+  /** On the card: what GCAT leaves open about the owner it names; absent from an older API. */
+  owner_note?: string | null;
 }
 
 export interface SearchResponse {
   results: SatelliteSummary[];
+  /** more satellites match than there are rows; absent from an older API */
+  truncated?: boolean;
 }
 
 /* ---- GET /api/satellites/{id} ---- */
@@ -86,7 +99,7 @@ export interface Identifier {
 export interface OwnershipSegment {
   operator_id: number;
   operator_name: string;
-  role: string; // owner | operator | manufacturer
+  role: string; // owner | partner
   valid_from: string | null;
   valid_to: string | null;
   source: string;
@@ -129,8 +142,17 @@ export interface MergeEvent {
   details: Record<string, unknown> | null;
 }
 
+export interface ReentryPrediction {
+  predicted_date: string;
+  msg_epoch: string | null; // when Space-Track issued it
+}
+
 export interface SatelliteDetail {
   satellite: SatelliteSummary;
+  /** the names SATCAT and GCAT have for it besides the one shown; absent from an older API */
+  other_names?: string[];
+  /** null for an object that is down, or that nobody expects down; absent from an older API */
+  reentry_prediction?: ReentryPrediction | null;
   identifiers: Identifier[];
   ownership: OwnershipSegment[];
   status_history: StatusEvent[];
@@ -181,11 +203,14 @@ export interface OperatorRow {
   fleet_total: number;
   fleet_on_orbit: number;
   fleet_active: number;
+  /** Under a search: the other name or code that found the operator, null when one of the names
+      on the page did. Absent from an API that predates the search. */
+  matched_alias?: string | null;
 }
 
 export interface OperatorsResponse extends Paginated<OperatorRow> {
   // operators owning at least one cataloged object, reentered ones included; total counts
-  // every operator
+  // every operator, or every one a search found
   with_fleet?: number;
   // operators owning at least one object not recorded as decayed (the On-orbit column's rule)
   with_on_orbit?: number;
@@ -209,12 +234,8 @@ export interface Acquisition {
   valid_to: string | null;
 }
 
-/* Fleet-sample rows from GET /api/operators/{id}: a reduced satellite summary —
-   the API omits launch_date, decay_date and operator_name in this context. */
-export type FleetSatellite = Pick<
-  SatelliteSummary,
-  "satellite_id" | "norad_id" | "cospar_id" | "canonical_name" | "object_type" | "canonical_status"
->;
+/** An object of an operator's fleet: GET /api/operators/{id}/satellites. */
+export type FleetSatellite = Omit<SatelliteSummary, "operator_name">;
 
 export interface OperatorDetail {
   // The API returns the operator header plus its current fleet counts (the spec
@@ -230,13 +251,28 @@ export interface OperatorDetail {
   };
   parents: OperatorRef[];
   children: OperatorRef[];
+  /** The whole fleet, reentered objects included: adds up to fleet_total. */
   fleet_by_status: Record<string, number>;
+  /** Only what is still in orbit: LEO, MEO, GEO, HEO and NO_ELEMENTS add up to fleet_on_orbit. */
   fleet_by_regime: Record<string, number>;
   acquisitions: Acquisition[];
-  top_satellites: FleetSatellite[];
+  /** Twenty objects, for a page loaded before the fleet had its own endpoint. */
+  top_satellites: Omit<FleetSatellite, "launch_date" | "decay_date">[];
   /** Shared shells in the congestion field (docs/specs/congestion-exposure.md). Null when none
       of the operator's objects is in the field; absent from an API that predates it. */
   congestion?: OperatorCongestion | null;
+  /** Joint satellites that another operator owns, twelve of them at most: no count above includes
+      them. Absent from an API that predates it. */
+  partner_in?: { total: number; rows: JointSatellite[] };
+}
+
+export interface JointSatellite {
+  satellite_id: number;
+  norad_id: number | null;
+  canonical_name: string;
+  owner_id: number | null;
+  owner_name: string | null;
+  canonical_status: string;
 }
 
 /** Averages are per object of the operator's in the field: how many other tracked objects share
@@ -291,6 +327,7 @@ export interface KuiperMilestone {
   at_shell: number;
   raising: number;
   deorbited: number;
+  other?: number; // above the shell or without an orbit yet, so the parts add up; absent from an older API
   deployed_total: number;
   deployed_last_30d: number; // trailing-30-day deployment rate (feeds the FE deadline projection)
   deployed_by_deadline?: number; // launched on or before the deadline: settles the obligation
@@ -307,7 +344,7 @@ export interface LingeringRow {
 export interface AuditSummary {
   kuiper_milestone: KuiperMilestone;
   lingering_leaderboard: LingeringRow[];
-  active_but_decaying: number; // catalog says ACTIVE, physics says decaying
+  active_but_decaying: number; // ACTIVE, 15 km below its early orbit, falling over 0.25 km a fortnight
 }
 
 /* ---- GET /api/congestion ---- */
@@ -317,8 +354,18 @@ export interface CongestionBin {
   object_count: number;
 }
 
+/** One of the five shells that hold the most, with the operator that has the most objects in it:
+    null when none of them has an owner on record. */
+export interface FullShell extends CongestionBin {
+  operator_id: number | null;
+  operator_name: string | null;
+  operator_objects: number | null;
+}
+
 export interface CongestionResponse {
   bins: CongestionBin[];
+  /** Absent from an API that predates it. */
+  fullest?: FullShell[];
 }
 
 /* =============================================================================
@@ -960,6 +1007,8 @@ export interface ReachabilityResponse {
   observer: ReachabilityObserver;
   computed_at: string;
   candidates_screened: number;
+  // everything above the floor, of which `visible` holds the highest; absent from an older API
+  visible_total?: number;
   visible: VisibleSatellite[];
   attribution: string;
 }
@@ -974,6 +1023,11 @@ export interface SatellitePass {
   set: string;
   set_azimuth_deg: number;
   duration_s: number;
+  // The flags are absent from an older API, whose first pass began at the request.
+  in_progress?: boolean; // up now, so the rise and maybe the peak lie in the past
+  always_up?: boolean; // never below the floor: rise and set are the edges of the window
+  up_at_start?: boolean; // up since before the scan began: `rise` is the start of the scan
+  up_at_end?: boolean; // still up when the scan ended: `set` is the end of the scan
 }
 
 export interface ReachabilityPassesResponse {
@@ -1028,6 +1082,7 @@ export interface UpcomingReentry {
   name: string | null;
   object_type: string | null; // PAYLOAD, ROCKET_BODY, DEBRIS, UNKNOWN; null when unmatched
   owner: string | null;
+  owner_id?: number | null; // the owner's operator id; absent from an older API
   predicted_date: string;
   msg_epoch: string | null; // when Space-Track issued the prediction
 }
@@ -1080,6 +1135,43 @@ export interface StoriesResponse {
     other: number;
   };
   storms: { day: string; level: string; kp_max: number }[]; // newest first
+}
+
+/* ---- GET /api/changes (docs/specs/nightly-changes.md) ----
+   What the newest catalog reads changed on this site, against the reads before them. */
+export interface ChangesFeed {
+  source: "satcat" | "gcat" | "spacetrack_decay";
+  as_of: string; // the UTC day of its newest read
+  since: string | null; // the day of the read before it; null when no value was replaced
+  opened: number; // values it had not given before
+  left_out: "bulk" | "other_night" | null; // why the groups hold nothing from it; null: they do
+}
+
+export interface ChangedObject {
+  satellite_id: number;
+  name: string;
+  cospar_id: string | null;
+  object_type: string; // PAYLOAD, ROCKET_BODY, DEBRIS, UNKNOWN
+}
+
+export interface ChangesGroup<T extends ChangedObject> {
+  total: number;
+  payloads: number;
+  rows: T[]; // at most ten, payloads first
+}
+
+export type CatalogedObject = ChangedObject & { launched: string | null };
+export type RenamedObject = ChangedObject & { was: string };
+export type StatusChange = ChangedObject & { status: string; was: string | null };
+export type ReenteredObject = ChangedObject & { date: string };
+
+export interface ChangesResponse {
+  as_of: string | null; // null before the first catalog read
+  feeds: ChangesFeed[];
+  cataloged: ChangesGroup<CatalogedObject>; // no catalog listed them before
+  renamed: ChangesGroup<RenamedObject>;
+  status: ChangesGroup<StatusChange>;
+  reentered: ChangesGroup<ReenteredObject>;
 }
 
 /* ---- GET /api/starlink (api/routers/starlink.py) ----

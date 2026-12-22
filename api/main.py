@@ -15,6 +15,7 @@ from api import cache
 from api.routers import (
     audit,
     buses,
+    changes,
     conflicts,
     congestion,
     environment,
@@ -24,6 +25,7 @@ from api.routers import (
     reentries,
     review,
     satellites,
+    share,
     sitemap,
     starlink,
     stats,
@@ -63,6 +65,31 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+class HeadAsGet:
+    """Answer HEAD on /api/ as GET would be answered, without the body.
+
+    The API routes accept only GET, so HEAD fell through to the SPA's catch-all below, which 404s
+    every /api/ path: an uptime monitor that probes /api/health with HEAD, as many do, saw a site
+    that was down. The route runs as for GET and the server drops the body, because the scope it
+    holds still says HEAD.
+    """
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if (
+            scope["type"] == "http"
+            and scope["method"] == "HEAD"
+            and scope["path"].startswith("/api/")
+        ):
+            scope = {**scope, "method": "GET"}
+        await self.app(scope, receive, send)
+
+
+app.add_middleware(HeadAsGet)
+
 app.include_router(stats.router, prefix="/api")
 app.include_router(satellites.router, prefix="/api")
 app.include_router(conflicts.router, prefix="/api")
@@ -75,11 +102,13 @@ app.include_router(reachability.router, prefix="/api")
 app.include_router(filings.router, prefix="/api")
 app.include_router(environment.router, prefix="/api")
 app.include_router(stories.router, prefix="/api")
+app.include_router(changes.router, prefix="/api")
 app.include_router(starlink.router, prefix="/api")
 app.include_router(reentries.router, prefix="/api")
 # /sitemap.xml at the root, before the SPA's catch-all below (the XML is built from the route
-# table's origin, so a domain move cannot leave stale <loc>s behind)
+# table's origin, so a domain move cannot leave stale <loc>s behind), and the pages' share cards
 app.include_router(sitemap.router)
+app.include_router(share.router)
 
 
 @app.get("/api/health", tags=["health"])

@@ -42,11 +42,12 @@ CASE = LANDING / "work/mattress-central-shopify/index.html"
 ARTICLE = LANDING / "blog/shopify-ga4-discrepancy/index.html"
 SHOPPING = LANDING / "blog/google-shopping-free-listings/index.html"
 MIGRATION = LANDING / "blog/move-to-shopify-without-losing-google-traffic/index.html"
+WRITING = LANDING / "blog/index.html"
 CHECKUP = LANDING / "checkup/index.html"
 TRACKING = LANDING / "tracking/index.html"
 CHATGPT = LANDING / "chatgpt/index.html"
 OFFER_PAGES = (CHECKUP, TRACKING, CHATGPT)
-PAGES = (HOME, CASE, ARTICLE, SHOPPING, MIGRATION, *OFFER_PAGES)
+PAGES = (HOME, CASE, ARTICLE, SHOPPING, MIGRATION, WRITING, *OFFER_PAGES)
 CASE_PATH = "/work/mattress-central-shopify/"
 OLD_CASE_PATH = "/work/la-mattress-store-shopify/"
 STORE_URL = "https://mattresscentralstores.com/"
@@ -192,7 +193,8 @@ def test_link_fragments_point_at_an_id_that_exists():
 def test_sitemap_lists_the_consulting_pages():
     sitemap = (LANDING / "sitemap.xml").read_text(encoding="utf-8")
     for loc in ("https://vibcreates.com/", f"https://vibcreates.com{CASE_PATH}",
-                "https://vibcreates.com/blog/shopify-ga4-discrepancy/", "https://vibcreates.com/lab/",
+                "https://vibcreates.com/blog/", "https://vibcreates.com/blog/shopify-ga4-discrepancy/",
+                "https://vibcreates.com/lab/",
                 "https://vibcreates.com/blog/google-shopping-free-listings/",
                 "https://vibcreates.com/blog/move-to-shopify-without-losing-google-traffic/",
                 "https://vibcreates.com/checkup/", "https://vibcreates.com/tracking/",
@@ -237,8 +239,9 @@ def test_head_snippets_follow_the_headline_rule(page):
             assert "Oct 30 to Dec 11, 2026" in snippet and "season" in snippet
 
 
-@pytest.mark.parametrize("path", (CASE, ARTICLE, SHOPPING, MIGRATION, *OFFER_PAGES),
-                         ids=("case", "article", "shopping", "migration", "checkup", "tracking", "chatgpt"))
+@pytest.mark.parametrize("path", (CASE, ARTICLE, SHOPPING, MIGRATION, WRITING, *OFFER_PAGES),
+                         ids=("case", "article", "shopping", "migration", "writing", "checkup", "tracking",
+                              "chatgpt"))
 def test_meta_description_fits_a_search_snippet(path):
     """Google cuts snippets off at about 155 to 160 characters."""
     assert len(_meta(path.read_text(encoding="utf-8"), "name", "description")) <= 160
@@ -735,6 +738,32 @@ def test_shopping_article_is_linked_from_the_related_pages():
     case = CASE.read_text(encoding="utf-8")
     line = next(li for li in re.findall(r"<li>.*?</li>", case, re.S) if SHOPPING_PATH in li)
     assert not re.findall(FIGURE, line), line
+
+
+# ---- the page that lists the articles -------------------------------------------------------------
+
+
+def test_writing_page_lists_every_article_newest_first():
+    """The footers' "Writing" opens /blog/, so an article missing there is one few readers find. An
+    article has the same title, date and description there as in its own head."""
+    listed = re.findall(r'<li>\s*<h2><a href="([^"]+)">([^<]+)</a></h2>\s*<p>([^<]+)</p>.*?<time '
+                        r'datetime="([^"]+)">([^<]+)</time>', WRITING.read_text(encoding="utf-8"), re.S)
+    articles = []
+    for path in (LANDING / "blog").glob("*/index.html"):
+        html = path.read_text(encoding="utf-8")
+        shown = re.search(r'<time datetime="([^"]+)">([^<]+)</time>', html).groups()
+        assert _ld(html)["datePublished"] == shown[0]
+        articles.append((f"/blog/{path.parent.name}/", _ld(html)["headline"],
+                         _meta(html, "name", "description"), *shown))
+    assert sorted(listed) == sorted(articles)
+    dates = [published for *_, published, _ in listed]
+    assert dates == sorted(dates, reverse=True)
+
+
+def test_every_page_with_a_footer_leads_to_the_writing_page(page):
+    html, _ = page
+    if '<link rel="canonical" href="https://vibcreates.com/blog/"' not in html:
+        assert '<a href="/blog/">Writing</a>' in html[html.index("<footer>"):]
 
 
 # ---- the moving-to-Shopify article ----------------------------------------------------------------

@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import {
   getAuditSummary,
+  getChanges,
   getCongestion,
   getEnvironment,
   getStats,
@@ -26,6 +27,7 @@ import {
   LatestLaunches,
   LaunchTempo,
   ReenteringSoon,
+  WhatChanged,
   weatherLead,
 } from "../components/Stories";
 import { Async, Loading } from "../components/States";
@@ -37,6 +39,7 @@ export function Overview() {
   const congestion = useApi(() => getCongestion(), []);
   const env = useApi(() => getEnvironment(60), []);
   const upcoming = useApi(() => getUpcomingReentries(), []);
+  const changes = useApi(() => getChanges(), []);
   const s = stories.data;
 
   return (
@@ -130,6 +133,9 @@ export function Overview() {
                 <ComingDown s={st} />
               </div>
 
+              {/* left out until a catalog has been read, and while it fails to load */}
+              {changes.data?.as_of ? <WhatChanged c={changes.data} /> : null}
+
               {/* Space-Track's weekly predictions; left out until the first weekly pull has
                   landed, and while they fail to load */}
               {upcoming.data?.pulled_at ? <ReenteringSoon r={upcoming.data} /> : null}
@@ -162,7 +168,7 @@ export function Overview() {
         <p className="underhood__desc">
           A read-only window on the identity graph: one resolved object per physical satellite,
           stitched from SATCAT, GCAT and Space-Track decay messages. These are its coverage and the
-          disagreements the resolver had to adjudicate.
+          disagreements the resolver had to settle.
         </p>
       </header>
 
@@ -176,7 +182,7 @@ export function Overview() {
       >
         <Async state={congestion} loadingLabel="Loading congestion field">
           {(c) => (
-            <CongestionHeatmap bins={c.bins} maxAltKm={1250} cellW={12} cellH={8} />
+            <CongestionHeatmap bins={c.bins} fullest={c.fullest} maxAltKm={1250} cellW={12} cellH={8} />
           )}
         </Async>
         <p className="hint">
@@ -184,7 +190,7 @@ export function Overview() {
           the latest element set of each one. The element feed is mostly CelesTrak&apos;s list of
           active satellites, so debris and spent rocket bodies are almost entirely missing from it.
           The full field from 0 to 2000 km is on the <Link to="/operators">Operators</Link> view.
-          Hover a shell to read its count.
+          Point at a shell, or tap it, to read its count.
         </p>
       </Panel>
     </div>
@@ -217,11 +223,7 @@ export function UnderTheHood({ s }: { s: Stats }) {
         <StatTile
           label="Operators"
           n={s.operators}
-          sub={
-            <>
-              crosswalk rows <span className="num">{fmtInt(s.identifier_rows)}</span>
-            </>
-          }
+          sub="These are the owners on record, from companies and agencies to whole countries, and their parent companies."
         />
         <StatTile
           label="Element sets"
@@ -243,9 +245,9 @@ export function UnderTheHood({ s }: { s: Stats }) {
             foot="Country-level and placeholder owners count as resolved."
           />
           <CoverageMeter
-            label="Non-UNKNOWN status"
+            label="Known status"
             pct={s.coverage.status_pct}
-            foot="mapped to canonical taxonomy"
+            foot="The status of the others is UNKNOWN."
           />
           {bothCatalogs !== undefined ? (
             <CoverageMeter

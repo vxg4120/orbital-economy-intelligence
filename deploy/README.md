@@ -6,7 +6,7 @@ laptop's network drops).
 
 ```
                         Internet
-                           │  (A records: orbital.DOMAIN, exo.DOMAIN)
+                           │  (A records: DOMAIN, www., orbital., exo.)
                      ┌─────▼─────┐   ports 80/443
                      │   Caddy   │   automatic Let's Encrypt TLS
                      └──┬─────┬──┘
@@ -66,21 +66,25 @@ subdomains `orbital.` and `exo.`.
 
 ### 2. Create the Hetzner box
 Hetzner Cloud → new project → **Add Server**:
-- Location: pick one near you (e.g. Ashburn/Hillsboro for US, Falkenstein for EU).
+- Location: Falkenstein, Nuremberg or Helsinki. The CX types are sold only there; Ashburn and
+  Hillsboro have AMD types, at other prices.
 - Image: **Ubuntu 24.04**.
-- Type: **Arm64 → CAX11** (2 vCPU / 4 GB / 40 GB, ≈ €4.5/mo).
+- Type: **x86 → CX33** (4 vCPU / 8 GB / 80 GB; the price is under **Cost** above).
 - SSH key: add yours (`cat ~/.ssh/id_ed25519.pub`; create with `ssh-keygen -t ed25519` if needed).
 - Create. Note the public **IPv4**.
 
 ### 3. Point DNS
-At your registrar (or Cloudflare DNS), add two **A records** → the box IPv4:
+At your registrar (or Cloudflare DNS), add four **A records** → the box IPv4. The landing is on
+the bare domain (many registrars write that as `@`) and `www`, the apps on the other two:
 
 ```
+<yourdomain>           A   <box-ip>
+www.<yourdomain>       A   <box-ip>
 orbital.<yourdomain>   A   <box-ip>
 exo.<yourdomain>       A   <box-ip>
 ```
 
-If you use Cloudflare, set these two records to **DNS only (grey cloud)** for the first
+If you use Cloudflare, set all four records to **DNS only (grey cloud)** for the first
 boot so Caddy can complete the Let's Encrypt HTTP challenge; you can enable the proxy
 (orange cloud) later.
 
@@ -106,6 +110,8 @@ cd ~/apps/space/deploy
 docker compose up -d --build db      # start just the DB
 ./seed/restore-remote.sh             # restores oei (Timescale) + exo
 ```
+Go on only after it prints `OK`. A line that starts with `!!` means that a dump was cut off on the
+way or a step failed; the head of the script says how to start over.
 
 ### 6. Go live
 ```bash
@@ -139,8 +145,29 @@ about 126 requests of 100 NORAD ids, and lands them in `gp_elements` as
 Requests are spaced 3 s apart and capped at 250 an hour, under Space-Track's 30 a minute and
 300 an hour. With blank credentials the step prints one line and exits 0. `deploy/` is
 bind-mounted but `scripts/` and `ingest/` are baked into the image, so the step needs
-`docker compose up -d --build oei-api` and migration 0027 before it can run; until then it
-soft-fails as `!! oei spacetrack top-up failed`. Spec: `docs/specs/spacetrack-topup.md`.
+`docker compose up -d --build oei-api`, which also applies migration 0027, before it can run;
+until then it soft-fails as `!! oei spacetrack top-up failed`. Spec:
+`docs/specs/spacetrack-topup.md`.
+
+**A refused catalog.** SATCAT, GCAT, the GP set, SatNOGS and the space weather are landed only when
+the file has the expected shape and is no more than 5% smaller than the last good one. The build
+takes back what the newest catalog no longer says, so a file cut short would wipe owners and decay
+dates from the satellite pages. A refused file lands nothing and the site keeps the last good one,
+and a space weather file must also reach at least as far as that did. The alert reads
+`!! oei ingest_all failed`, as for any source that could not be pulled, the lines above it in
+`refresh.log` say what was wrong, and the next nightly asks again. If the catalog really did shrink
+that much, accept it once by hand (`--source gcat`, `gcat_orgs`, `gp`, `satnogs` or `sw` for the
+others; the GP set no sooner than two hours after the refused pull, because CelesTrak answers an
+earlier one with 403):
+
+```bash
+docker compose exec -T oei-api python scripts/ingest_all.py --source satcat --accept-shrink
+```
+
+The two FCC steps (`!! oei filing documents failed`, `!! oei schedule S specs failed`) fail in the
+same way when more than half of the filings could not be fetched, or when the FCC hangs: after ten
+minutes of requests that failed, the step gives up on the rest, so it cannot hold the nightly. They
+are then due again at the next nightly, not six days later.
 
 ### 8. Retire the laptop demo
 Once the box is verified, stop the laptop's tunnels/watchdog and repoint any shared links
@@ -150,12 +177,46 @@ to the new domains. The GitHub repos stay the durable code home.
 
 ## Operations
 
-**Update after a git push:**
+**Update after a git push**, outside the 07:10 and 19:10 UTC windows (the nightly runs inside
+the containers, so replacing one stops it halfway). A nightly can take more than an hour. The last
+one is over when `grep ===== refresh.log | tail -1`, run in `deploy/`, says `done`:
 ```bash
 cd ~/apps/space && git pull
 cd ~/apps/exodossier && git pull
 cd ~/apps/space/deploy && docker compose up -d --build
+docker compose logs --since 10m oei-api | grep -E 'apply |wait |!!|Uvicorn running'
 ```
+
+Repeat the last line until it shows `Uvicorn running`. Until then the container is still migrating
+and the orbital site is down. Each new migration has an `apply` line; without one there was none.
+
+The orbital container brings the schema up to date itself: on start it applies the new files in
+`db/migrations` (`scripts/migrate.py --wait 60`) and then serves. One migration runs at a time, so
+a second container or a run by hand never applies the same file twice. Stopping the container in
+the middle of a file is safe too: the database undoes the file, and the next start runs it again.
+
+- **`!! the database was not migrated`** in that log means the new code is serving the old schema.
+  The lines above it say why, usually a table that stayed in use for the whole minute. The
+  container tries again every five minutes until it works, and needs no restart then. When the
+  same reason comes back each time, run it by hand with more patience:
+  `docker compose exec -T oei-api python scripts/migrate.py --wait 900`
+- **A slow migration** keeps the site down while it runs, because the old container has stopped by
+  then. Apply such a one while the old version still serves, then run the `up` line above:
+  `docker compose build oei-api && docker compose run --rm oei-api python scripts/migrate.py --wait 900`
+- **`deploy/caddy/`** is read when Caddy starts, and the `up` line leaves a running Caddy alone.
+  After a pull that changes that folder, run the checked sequence under "Caddy configuration
+  updates" below.
+- **The views in `metrics/`** are not migrations, and the image does not apply them. After a pull
+  that changes that folder, run
+  `docker compose exec -T oei-api python scripts/apply_metrics.py`. It replaces the plain views;
+  a materialized one that already exists has to be dropped by hand first. The two files behind the
+  bus pages (`benchmark_views.sql`, `bus_benchmarks.sql`) are installed by `scripts/build_bus.py`
+  at every refresh. Until the next one the pages explain the new rules above figures that follow
+  the old ones, so after a pull that changes either file run it once by hand, a minute or two:
+  `docker compose exec -T oei-api python scripts/build_bus.py`
+- **Rolling back:** `git revert` the change and run the `up` line again. Migrations only go
+  forward. What one added stays, and the older code does not look at it; what one dropped or
+  rewrote has to come back from a backup image or a dump.
 
 **Logs:** `docker compose logs -f oei-api` (or `exo-api`, `caddy`, `db`).
 
@@ -421,14 +482,14 @@ cancel it in the same Search Console screen before rolling back.
 
 ### Landing snapshot numbers
 
-`landing/index.html` carries hardcoded copies of the numbers its own script fetches from
+`landing/lab/index.html` carries hardcoded copies of the numbers its own script fetches from
 `/live/orbital` and `/live/exo`. They are what the first paint, scrapers and a no-JS reader
 see, and what a tile keeps when its platform is down. Nothing refreshes them automatically,
 so re-bake them before any landing deploy and commit the result, from the repository root:
 
 ```bash
 deploy/landing-snapshot.sh            # against https://$BASE_DOMAIN, or https://vibcreates.com
-git add deploy/landing/index.html && git commit -m "Landing: snapshot $(date -u +%F)"
+git add deploy/landing/lab/index.html && git commit -m "Landing: snapshot $(date -u +%F)"
 ```
 
 It bakes whatever the live endpoints serve at that moment, so a deploy that itself changes
@@ -465,8 +526,9 @@ hcloud server delete restore-rehearsal                    # leave the account's 
 Counts should match the nightly that ran just before the image's creation time (Hetzner
 timestamps backups in the account's timezone). A real disaster recovery differs in
 three ways: keep the crontab and ALERT_URL (the new box IS production now), leave Caddy
-running, and repoint the two DNS A records to the new IP; the old server's certificates are
-in the image, so TLS resumes without a new issuance.
+running, and repoint every DNS A record to the new IP: the bare domain, `www`, `orbital` and
+`exo`, plus the new domain of an app that has moved (`ORBITAL_DOMAIN` and `EXO_DOMAIN` in `.env`).
+The old server's certificates are in the image, so TLS resumes without a new issuance.
 
 **TLS not issuing?** Check DNS resolves to the box (`dig orbital.<domain>`), ports 80/443
 are open (Hetzner firewall off by default), and `docker compose logs caddy`.

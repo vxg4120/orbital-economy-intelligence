@@ -1,5 +1,7 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { visitorMessage } from "../components/States";
+import { ErrorState, visitorMessage } from "../components/States";
 
 /** The raw error strings come from api/client.ts (realGet) and the browser; a visitor reads a
     sentence, and the raw line stays in the title for whoever debugs. */
@@ -31,5 +33,20 @@ describe("visitorMessage", () => {
   });
   it("leaves an unknown message alone", () => {
     expect(visitorMessage("something else entirely")).toBeNull();
+  });
+});
+
+describe("ErrorState", () => {
+  const show = (message: string) =>
+    renderToStaticMarkup(createElement(ErrorState, { message, onRetry: () => {} }));
+
+  it("says that an unknown object is not found, and does not offer to look again", () => {
+    const html = show("404 satellite not found for /satellites/999999");
+    expect(html).toContain("Not found");
+    expect(html).toContain("Nothing in the catalog answers to that address.");
+    expect(html).not.toMatch(/Signal lost|state--error|Retry/);
+  });
+  it("keeps the alarm and the Retry for an API that failed", () => {
+    expect(show("500 Internal Server Error for /stats")).toMatch(/state--error.*Signal lost.*Retry/);
   });
 });

@@ -11,7 +11,7 @@
 <meta property="og:title" content="Vibhav &quot;Vib&quot; Gupta · the fun file" />
 <meta property="og:url" content="https://vibcreates.com/fun/" />
 <meta property="og:description" content="Assorted personal data on Vibhav Gupta, lovingly catalogued: what he's watching, reading, and playing, plus Chicago sports loyalty that survived the move to LA." />
-<meta property="og:image" content="https://vibcreates.com/og.png" />
+<meta property="og:image" content="https://vibcreates.com/og-lab.png" />
 <meta property="og:image:width" content="1200" />
 <meta property="og:image:height" content="630" />
 <meta name="twitter:card" content="summary_large_image" />
@@ -28,9 +28,10 @@
     font-weight:300 700; font-style:italic; font-display:swap;
   }
   :root{
-    --paper:#FBF7EC; --plate:#FFFDF6; --ink:#1E2A48; --muted:#475678; --faint:#8A91A6;
+    --paper:#FBF7EC; --plate:#FFFDF6; --ink:#1E2A48; --muted:#475678; --faint:#666E87;
     --line:#DFD8C2; --line-2:#BFB79D;
-    --gold:#B8860B;
+    /* The same gold, dark enough for small text; --gold is for stars and rules. */
+    --gold:#B8860B; --gold-ink:#8C6508;
     --retail:#B03A74; --orbit:#D2691E; --deep:#0E8DA0; --base:#7A9410;
     --serif:'Fraunces',Georgia,'Times New Roman',serif;
     --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
@@ -50,7 +51,7 @@
   }
   .wrap{max-width:var(--w); margin:0 auto; padding:0 28px; position:relative; z-index:2}
   a{color:inherit}
-  ::selection{background:var(--gold); color:var(--paper)}
+  ::selection{background:var(--gold-ink); color:var(--paper)}
   .k{font-family:var(--mono); font-size:.72rem; letter-spacing:.16em; text-transform:uppercase}
   .star{color:var(--gold); font-style:normal}
 
@@ -58,7 +59,7 @@
   .top .brand{font-family:var(--serif); font-weight:600; font-size:1.05rem; text-decoration:none}
   .top .brand .star{margin-right:8px}
   .top a.back{font-family:var(--mono); font-size:.72rem; letter-spacing:.1em; text-transform:uppercase; color:var(--muted); text-decoration:none; border-bottom:1.5px solid var(--gold); padding-bottom:2px}
-  .top a.back:hover{color:var(--gold)}
+  .top a.back:hover{color:var(--gold-ink)}
 
   header.head{padding-top:8vh}
   h1{font-family:var(--serif); font-weight:380; font-variation-settings:"opsz" 144;
@@ -70,11 +71,11 @@
   .file{margin-top:54px; border-top:2px solid var(--ink); position:relative; padding-bottom:90px}
   .file::after{content:""; position:absolute; top:4px; left:0; right:0; height:1px; background:var(--line-2)}
   .qrow{display:grid; grid-template-columns:168px minmax(0,1fr); gap:0 26px; padding:20px 0; border-bottom:1px dotted var(--line-2); align-items:baseline}
-  .qrow .q{font-family:var(--mono); font-size:.7rem; letter-spacing:.1em; text-transform:uppercase; color:var(--gold); line-height:1.6}
+  .qrow .q{font-family:var(--mono); font-size:.7rem; letter-spacing:.1em; text-transform:uppercase; color:var(--gold-ink); line-height:1.6}
   .qrow .a{font-family:var(--serif); font-weight:420; font-variation-settings:"opsz" 30; font-size:1.08rem; line-height:1.55}
   .qrow .a em{font-style:italic}
   .qrow .a a{text-decoration:none; border-bottom:1px dotted var(--line-2)}
-  .qrow .a a:hover{color:var(--gold); border-color:var(--gold)}
+  .qrow .a a:hover{color:var(--gold-ink); border-color:var(--gold)}
   .pending{margin-top:44px; font-family:var(--mono); font-size:.78rem; color:var(--faint); line-height:1.8; max-width:60ch}
   .pending .star{margin-right:6px}
 

@@ -4,7 +4,7 @@ import { runStatusMeta } from "../lib/status";
 import { SourceBadge } from "./SourceBadge";
 
 /** Ingestion ledger — politeness made visible: last run per source/endpoint,
-    with ok/skipped_fresh/error/running state as a colored dot + label. Every cell renders
+    with its state (ok, not due yet, error, running) as a colored dot + label. Every cell renders
     null-safely (in-flight rows carry a null status and no finished_at / rows yet). */
 export function LedgerTable({ runs }: { runs: IngestRun[] }) {
   return (

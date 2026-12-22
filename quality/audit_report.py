@@ -541,6 +541,7 @@ def _accountability(cur, period_start, period_end):
                count(*) FILTER (WHERE COALESCE(ls.canonical_status, '') <> 'DECAYED')
                    AS on_orbit
         FROM latest_satcat_owner lso
+        JOIN satellite s ON s.satellite_id = lso.satellite_id
         JOIN operator_alias oa ON oa.source = 'satcat' AND lower(oa.alias) = lower(lso.owner_raw)
         JOIN operator o_child ON o_child.operator_id = oa.operator_id
         JOIN operator_relationship orl
@@ -548,6 +549,8 @@ def _accountability(cur, period_start, period_end):
            AND orl.relationship IN ('acquired_by', 'merged_into')
            AND orl.valid_from <= current_date
            AND (orl.valid_to IS NULL OR orl.valid_to > current_date)
+           -- As in quality/report.py: gone before the deal, never the buyer's.
+           AND (s.decay_date IS NULL OR s.decay_date >= orl.valid_from)
         JOIN operator o_parent ON o_parent.operator_id = orl.parent_id
         LEFT JOIN ls ON ls.satellite_id = lso.satellite_id
         GROUP BY 1, 2, 3 ORDER BY attributed_objects DESC, acquirer
@@ -604,7 +607,7 @@ def _catalog_integrity(cur):
             ORDER BY a.satellite_id, a.source_key),
         gc AS (SELECT DISTINCT ON (a.satellite_id) a.satellite_id, m.canonical_status
             FROM v_current_claim a JOIN status_mapping m
-                ON m.source = 'gcat' AND m.source_value = a.value
+                ON m.source = 'gcat' AND m.source_value = btrim(rtrim(a.value, '?'))
             WHERE a.source = 'gcat' AND a.attribute = 'status'
             ORDER BY a.satellite_id, a.source_key)
         SELECT count(*) FROM sc JOIN gc USING (satellite_id)

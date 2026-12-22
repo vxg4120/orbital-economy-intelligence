@@ -1,10 +1,22 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useMemo, type RefObject } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { getSatellite, getSatelliteTrack, searchSatellites } from "../api/client";
-import type { Assertion, Identifier, SatelliteDetail } from "../api/types";
+import { MOCK, getSatellite, getSatelliteTrack, searchSatellites } from "../api/client";
+import type {
+  Assertion,
+  Identifier,
+  OwnershipSegment,
+  SatelliteDetail,
+  SatelliteSummary,
+  SearchResponse,
+  StatusEvent,
+} from "../api/types";
 import { useApi } from "../hooks/useApi";
+import { useListParams } from "../hooks/useListParams";
+import { useRevealDetail } from "../hooks/useRevealDetail";
+import { useSearchBox } from "../hooks/useSearchBox";
 import { satelliteTitle, useDocumentTitle } from "../seo";
-import { fmtDate, fmtDateTime, fmtInt, fmtNum } from "../lib/format";
+import { fmtDate, fmtDateTime, fmtNum, fmtYear } from "../lib/format";
+import { longDate, monthYear, operatorName, plural } from "../lib/stories";
 import { Panel } from "../components/Panel";
 import { StatusBadge } from "../components/StatusBadge";
 import { SourceBadge } from "../components/SourceBadge";
@@ -13,11 +25,65 @@ import { LifeTrack } from "../components/LifeTrack";
 import { Async, EmptyState, ErrorState, Loading } from "../components/States";
 
 const EXAMPLES = [
-  { id: 45440, label: "OneWeb L3-015 · SCD2 transfer" },
+  { id: 45440, label: "OneWeb L3-015 · changed owner in 2023" },
   { id: 23728, label: "Enhanced CRYSTAL 2105 · status conflict" },
   { id: 25544, label: "ISS (ZARYA)" },
-  { id: 900001, label: "Analyst object · no NORAD" },
+  { id: 10321, label: "Voyager 1 · two names, one object" },
+  // the catalog has no object without a NORAD number left; the offline data has
+  ...(MOCK ? [{ id: 900001, label: "Analyst object · no NORAD" }] : []),
 ];
+
+/** The search is all that this list keeps in the address. */
+const HITS = { limit: 20 } as const;
+
+/** What the results panel holds. The API stops at a page of hits, so the length of a list that was
+    cut says nothing about the catalog. */
+export function hitsLabel(found: SearchResponse | null): string {
+  if (!found) return "";
+  const n = found.results.length;
+  return found.truncated ? `${n}+ hits, showing the first ${n}` : plural(n, "hit");
+}
+
+/** The catalogs number a satellite that left the station as a piece of the station's own launch and
+    give it that date (released_from_iss in identity/normalize.py). */
+export function releasedFromIss(cospar: string | null): boolean {
+  return (cospar ?? "").startsWith("1998-067") && cospar !== "1998-067A";
+}
+
+/** A decay date as exactly as a catalog gives it: "June 1966", "2023". */
+export function decayDate(s: Pick<SatelliteSummary, "decay_date" | "decay_precision">): string {
+  if (s.decay_date && s.decay_precision === "month") return monthYear(s.decay_date);
+  return s.decay_precision === "year" ? fmtYear(s.decay_date) : fmtDate(s.decay_date);
+}
+
+/** When Space-Track expects the object down, and how old that prediction is, in the words of the
+    page head (_prediction in api/entity_head.py). A date that has passed predicts nothing. */
+export function reentryPrediction(
+  p: SatelliteDetail["reentry_prediction"],
+  today = new Date().toISOString().slice(0, 10),
+): string | null {
+  if (!p || p.predicted_date < today) return null;
+  const issued = p.msg_epoch && longDate(new Date(p.msg_epoch).toISOString());
+  const age = issued ? ` (prediction issued ${issued})` : "";
+  return `Space-Track predicts reentry on ${longDate(p.predicted_date)}, ${fmtYear(p.predicted_date)}${age}.`;
+}
+
+/** The status is written down again every night, changed or not, so the nights that say the same
+    become one entry. Its dates are the first and the last time it was seen, not the days on which
+    the status began and ended. */
+export function collapseStatusHistory(
+  rows: StatusEvent[],
+): { status: string; source: string; first: string; last: string }[] {
+  const spans: ReturnType<typeof collapseStatusHistory> = [];
+  // from the newest night back
+  for (const h of [...rows].sort((a, b) => b.observed_at.localeCompare(a.observed_at))) {
+    const day = fmtDate(h.observed_at);
+    const span = spans[spans.length - 1];
+    if (span?.status === h.canonical_status && span.source === h.source) span.first = day;
+    else spans.push({ status: h.canonical_status, source: h.source, first: day, last: day });
+  }
+  return spans;
+}
 
 function groupBySource<T extends { source: string }>(items: T[]): [string, T[]][] {
   const map = new Map<string, T[]>();
@@ -43,16 +109,11 @@ export function Resolver() {
   const { satelliteId } = useParams<{ satelliteId: string }>();
   const navigate = useNavigate();
 
-  const [query, setQuery] = useState("");
-  const [debounced, setDebounced] = useState("");
-  useEffect(() => {
-    const t = setTimeout(() => setDebounced(query), 180);
-    return () => clearTimeout(t);
-  }, [query]);
-
-  const search = useApi(
-    () => (debounced.trim() ? searchSatellites(debounced) : Promise.resolve({ results: [] })),
-    [debounced],
+  const list = useListParams(HITS);
+  const box = useSearchBox(list.q, list.search, 180);
+  const search = useApi<SearchResponse | null>(
+    () => (list.q.trim() ? searchSatellites(list.q) : Promise.resolve(null)),
+    [list.q],
   );
 
   // A non-numeric param (e.g. /resolver/foo) must not fire GET /api/satellites/NaN; treat it as
@@ -65,9 +126,11 @@ export function Resolver() {
   );
   const sat = detail.data?.satellite;
   useDocumentTitle(sat ? satelliteTitle(sat.canonical_name, sat.norad_id, sat.cospar_id) : undefined);
+  // on a phone the card, or the word that there is none, opens under the results
+  const opened = useRevealDetail({ id: satelliteId, ready: !search.loading && !detail.loading });
 
   return (
-    <div className="view fadein">
+    <div className={`view fadein${idNum === null ? "" : " view--open"}`}>
       <header className="vhead">
         <div>
           <h1 className="vhead__title">Resolver</h1>
@@ -78,35 +141,39 @@ export function Resolver() {
         </div>
       </header>
 
-      <div className="searchbar">
+      <form
+        className="searchbar"
+        role="search"
+        onSubmit={(e) => {
+          e.preventDefault();
+          box.commit();
+        }}
+      >
         <span className="searchbar__prompt" aria-hidden="true">
           ⌕
         </span>
         <input
+          ref={box.ref}
           type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          value={box.draft}
+          onChange={(e) => box.setDraft(e.target.value)}
           placeholder="Search by name, NORAD id, or COSPAR (e.g. Starlink, 25544, 1998-067A)"
           aria-label="Search objects by name, NORAD or COSPAR"
           autoComplete="off"
           spellCheck={false}
         />
-      </div>
+      </form>
 
       <div className="resolver-grid">
-        <Panel
-          title="Results"
-          meta={search.data ? `${fmtInt(search.data.results.length)} hits` : ""}
-          flush
-        >
+        <Panel title="Results" meta={hitsLabel(search.data)} flush>
           <ResultsList
-            debounced={debounced}
+            debounced={list.q}
             loading={search.loading}
             error={search.error}
             reload={search.reload}
             results={search.data?.results ?? []}
             activeId={idNum}
-            onPick={(id) => navigate(`/resolver/${id}`)}
+            onPick={(id) => navigate(list.href(`/resolver/${id}`))}
           />
         </Panel>
 
@@ -117,15 +184,17 @@ export function Resolver() {
               message="Pick a search result to open its identity card."
             />
           ) : idNum === null ? (
-            <EmptyState title="Not found" message={`No object with id “${satelliteId}”.`} />
+            <div ref={opened}>
+              <EmptyState title="Not found" message={`No object with id “${satelliteId}”.`} />
+            </div>
           ) : detail.error ? (
-            <ErrorState message={detail.error} onRetry={detail.reload} />
-          ) : detail.loading && detail.data === null ? (
+            <div ref={opened}>
+              <ErrorState message={detail.error} onRetry={detail.reload} />
+            </div>
+          ) : detail.data === null ? (
             <Loading label="Resolving object" />
-          ) : detail.data ? (
-            <IdentityCard detail={detail.data} />
           ) : (
-            <EmptyState title="Not found" message={`No object with id ${idNum}.`} />
+            <IdentityCard detail={detail.data} heading={opened} />
           )}
         </div>
       </div>
@@ -162,7 +231,7 @@ export function ResultsList({
   loading: boolean;
   error: string | null;
   reload: () => void;
-  results: { satellite_id: number; norad_id: number | null; canonical_name: string; canonical_status: string | null; operator_name: string | null }[];
+  results: SatelliteSummary[];
   activeId: number | null;
   onPick: (id: number) => void;
 }) {
@@ -201,8 +270,11 @@ export function ResultsList({
           >
             <span className="result-row__name">{r.canonical_name}</span>
             <span className="result-row__meta">
+              {r.matched_name ? (
+                <span className="result-row__alias">also cataloged as {r.matched_name}</span>
+              ) : null}
               <span className="num">{r.norad_id !== null ? r.norad_id : "—"}</span>
-              <span className="muted"> · {r.operator_name ?? "unattributed"}</span>
+              <span className="muted"> · {r.operator_name ? operatorName(r.operator_name) : "unattributed"}</span>
             </span>
             <StatusBadge status={r.canonical_status} />
           </button>
@@ -230,9 +302,58 @@ export function AssertionLine({ a }: { a: Assertion }) {
   );
 }
 
-function IdentityCard({ detail }: { detail: SatelliteDetail }) {
+/** Who holds the satellite today: the owner, and the partners of a joint one, each with a link to
+    its fleet. */
+export function Holders({
+  segments,
+  name,
+  note,
+}: {
+  segments: OwnershipSegment[];
+  name: string | null;
+  /** what GCAT leaves open about them (owner_note in api/routers/satellites.py) */
+  note?: string | null;
+}) {
+  if (!name) return <span className="dash">—</span>;
+  const now = segments.filter((s) => s.valid_to === null);
+  const owner = now.find((s) => s.role === "owner" && s.operator_name === name);
+  const partners = now.filter((s) => s.role === "partner");
+  const link = (s: OwnershipSegment) => (
+    <Link to={`/operators/${s.operator_id}`}>{operatorName(s.operator_name)}</Link>
+  );
+  return (
+    <>
+      {owner ? link(owner) : operatorName(name)}
+      {partners.length > 0 ? (
+        <span className="kv__more">
+          with{" "}
+          {partners.map((p, i) => (
+            <Fragment key={p.operator_id}>
+              {i === 0 ? null : i === partners.length - 1 ? " and " : ", "}
+              {link(p)}
+            </Fragment>
+          ))}
+        </span>
+      ) : null}
+      {note ? <span className="kv__more">{note}</span> : null}
+    </>
+  );
+}
+
+function IdentityCard({
+  detail,
+  heading,
+}: {
+  detail: SatelliteDetail;
+  /** the ref of useRevealDetail */
+  heading: RefObject<HTMLHeadingElement>;
+}) {
   const s = detail.satellite;
   const conflicts = new Set(detail.conflicts);
+  const names = detail.other_names ?? [];
+  const prediction = reentryPrediction(detail.reentry_prediction);
+  // passes are computed from an element set: most debris has none, and Voyager 1 passes over nobody
+  const passes = s.canonical_status !== "DECAYED" && s.decay_date === null && detail.latest_elements !== null;
   const crosswalk = useMemo(() => groupBySource<Identifier>(detail.identifiers), [detail.identifiers]);
   const assertionGroups = useMemo(() => groupByAttribute(detail.assertions), [detail.assertions]);
 
@@ -240,7 +361,12 @@ function IdentityCard({ detail }: { detail: SatelliteDetail }) {
     <div className="idcard stack">
       <div className="idhead">
         <div>
-          <h2 className="idhead__name">{s.canonical_name}</h2>
+          <h2 ref={heading} className="idhead__name">
+            {s.canonical_name}
+          </h2>
+          {names.length > 0 ? (
+            <p className="idhead__aka">Also cataloged as {names.join(" and ")}</p>
+          ) : null}
           <div className="idhead__badges">
             <StatusBadge status={s.canonical_status} />
             <span className="badge">{s.object_type}</span>
@@ -251,6 +377,12 @@ function IdentityCard({ detail }: { detail: SatelliteDetail }) {
               </span>
             ) : null}
           </div>
+          {prediction ? <p className="idhead__note">{prediction}</p> : null}
+          {passes && s.norad_id !== null ? (
+            <p className="idhead__note">
+              <Link to={`/reachability?norad=${s.norad_id}`}>See when it passes over you</Link>
+            </p>
+          ) : null}
         </div>
         <div className="kv">
           <div className="kv__item">
@@ -263,15 +395,22 @@ function IdentityCard({ detail }: { detail: SatelliteDetail }) {
           </div>
           <div className="kv__item">
             <span className="kv__k">Operator</span>
-            <span className="kv__v">{s.operator_name ?? <span className="dash">—</span>}</span>
+            <span className="kv__v">
+              <Holders segments={detail.ownership} name={s.operator_name} note={s.owner_note} />
+            </span>
           </div>
           <div className="kv__item">
             <span className="kv__k">Launch</span>
-            <span className="kv__v">{fmtDate(s.launch_date)}</span>
+            <span className="kv__v">
+              {fmtDate(s.launch_date)}
+              {releasedFromIss(s.cospar_id) ? (
+                <span className="kv__more">of the ISS, which released it later</span>
+              ) : null}
+            </span>
           </div>
           <div className="kv__item">
             <span className="kv__k">Decay</span>
-            <span className="kv__v">{fmtDate(s.decay_date)}</span>
+            <span className="kv__v">{decayDate(s)}</span>
           </div>
           <div className="kv__item">
             <span className="kv__k">Object id</span>
@@ -308,16 +447,16 @@ function IdentityCard({ detail }: { detail: SatelliteDetail }) {
         )}
       </Panel>
 
-      <Panel title="Ownership timeline" meta="SCD type-2 · role segments">
+      <Panel title="Ownership timeline" meta="who has owned it, and since when">
         <OwnershipTimeline segments={detail.ownership} />
       </Panel>
 
-      <Panel title="Life track" meta="daily orbit history · sma + perigee/apogee">
+      <Panel title="Life track" meta="its altitude, day by day">
         <LifeTrackSection satelliteId={s.satellite_id} />
       </Panel>
 
       <div className="grid grid--2">
-        <Panel title="Source assertions" meta="raw claims, pre-resolution" flush>
+        <Panel title="Source assertions" meta="what each catalog says" flush>
           {assertionGroups.length === 0 ? (
             <EmptyState title="No assertions" />
           ) : (
@@ -350,12 +489,13 @@ function IdentityCard({ detail }: { detail: SatelliteDetail }) {
             <EmptyState title="No status history" />
           ) : (
             <div className="assert-list">
-              {[...detail.status_history]
-                .sort((a, b) => (b.observed_at ?? "").localeCompare(a.observed_at ?? ""))
-                .map((h, i) => (
-                <div className="assert-line" key={`${h.source}-${i}`}>
-                  <StatusBadge status={h.canonical_status} />
-                  <span className="assert-val muted">{fmtDateTime(h.observed_at)}</span>
+              {collapseStatusHistory(detail.status_history).map((h, i) => (
+                <div className="assert-line" key={i}>
+                  <StatusBadge status={h.status} />
+                  <span className="assert-val muted">
+                    observed <span className="num">{h.first}</span>
+                    {h.last === h.first ? null : <> to <span className="num">{h.last}</span></>}
+                  </span>
                   <SourceBadge source={h.source} />
                 </div>
               ))}
@@ -364,21 +504,28 @@ function IdentityCard({ detail }: { detail: SatelliteDetail }) {
         </Panel>
       </div>
 
-      <Panel title="Latest orbit" meta="most recent GP element set">
+      <Panel
+        title="Latest orbit"
+        meta={
+          detail.latest_elements
+            ? `element set of ${fmtDateTime(detail.latest_elements.epoch)}`
+            : undefined
+        }
+      >
         {detail.latest_elements ? (
+          // six cells, so that rows of three and of two both come out full
           <div className="orbit">
-            <OrbitCell k="Epoch" v={fmtDateTime(detail.latest_elements.epoch)} />
-            <OrbitCell k="SMA (km)" v={fmtNum(detail.latest_elements.semi_major_axis_km, 1)} />
-            <OrbitCell k="Apogee (km)" v={fmtNum(detail.latest_elements.apogee_km, 1)} />
             <OrbitCell k="Perigee (km)" v={fmtNum(detail.latest_elements.perigee_km, 1)} />
+            <OrbitCell k="Apogee (km)" v={fmtNum(detail.latest_elements.apogee_km, 1)} />
             <OrbitCell k="Inclination" v={`${fmtNum(detail.latest_elements.inclination, 3)}°`} />
-            <OrbitCell k="Ecc" v={fmtNum(detail.latest_elements.eccentricity, 5)} />
-            <OrbitCell k="Mean motion" v={fmtNum(detail.latest_elements.mean_motion, 4)} />
+            <OrbitCell k="Orbits per day" v={fmtNum(detail.latest_elements.mean_motion, 4)} />
+            <OrbitCell k="Eccentricity" v={fmtNum(detail.latest_elements.eccentricity, 5)} />
+            <OrbitCell k="Semi-major axis (km)" v={fmtNum(detail.latest_elements.semi_major_axis_km, 1)} />
           </div>
         ) : (
           <EmptyState
             title="No element set"
-            message="No GP elements on record. Element sets come from CelesTrak's list of active satellites and from Space-Track history since mid-2025 for eight operator fleets, so debris, rocket bodies, most inactive or reentered satellites and classified objects whose elements are not published have none."
+            message="No GP elements on record. Element sets come from CelesTrak's list of active satellites and from Space-Track history since mid-2025 for eight operator fleets, so debris, rocket bodies, most inactive or reentered satellites, spacecraft that have left Earth orbit and classified objects whose elements are not published have none."
           />
         )}
       </Panel>
@@ -389,21 +536,41 @@ function IdentityCard({ detail }: { detail: SatelliteDetail }) {
         ) : (
           <div className="stack stack--sm">
             {detail.merge_events.map((m, i) => (
-              <div className="footnote" key={i}>
-                Rule <span className="mono-hi">{m.rule_fired}</span>
-                {m.score !== null ? (
-                  <>
-                    {" "}
-                    · score <span className="num">{fmtNum(m.score, 3)}</span>
-                  </>
-                ) : null}{" "}
-                · <span className="num">{fmtDateTime(m.merged_at)}</span>
-                {m.details ? <MergeDetails details={m.details} /> : null}
-              </div>
+              <MergeLine key={i} event={m} />
             ))}
           </div>
         )}
       </Panel>
+    </div>
+  );
+}
+
+/** One line of the merge audit. The details of nearly every event are the identifier that it tied
+    to this object, so the line opens with it: folded away, all of a satellite's lines read the
+    same but for the rule. Whatever else the resolver recorded stays behind the toggle. */
+export function MergeLine({ event }: { event: SatelliteDetail["merge_events"][number] }) {
+  const { source, id_type, id_value, ...rest } = event.details ?? {};
+  const linked = [source, id_type, id_value].every((v) => typeof v === "string");
+  return (
+    <div className="footnote">
+      {linked ? (
+        <>
+          <span className="mono-hi">{String(id_value)}</span> ({String(id_type)}, {String(source)}) ·
+          rule {event.rule_fired}
+        </>
+      ) : (
+        <>
+          Rule <span className="mono-hi">{event.rule_fired}</span>
+        </>
+      )}
+      {event.score !== null ? (
+        <>
+          {" "}
+          · score <span className="num">{fmtNum(event.score, 3)}</span>
+        </>
+      ) : null}{" "}
+      · <span className="num">{fmtDateTime(event.merged_at)}</span>
+      <MergeDetails details={linked ? rest : (event.details ?? {})} />
     </div>
   );
 }

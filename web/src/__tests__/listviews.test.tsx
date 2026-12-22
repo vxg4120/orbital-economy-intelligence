@@ -1,0 +1,282 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { MemoryRouter, Route, Routes, useLocation, useNavigate, type NavigateFunction } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import busDetail from "../api/fixtures/bus_detail.json";
+import busBoard from "../api/fixtures/buses.json";
+import { CONFLICT_TABS } from "../lib/conflicts";
+import { Buses } from "../views/Buses";
+import { Conflicts } from "../views/Conflicts";
+import { Filings } from "../views/Filings";
+import { Review } from "../views/Review";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+/** What the bus page asked the API for: boards by group, sort and offset, details by slug and kind. */
+const asked = vi.hoisted(() => ({ boards: [] as unknown[][], details: [] as unknown[][] }));
+
+// Lists of the live site's length, one numbered row at a time.
+vi.mock("../api/client", async (original) => {
+  const never = () => new Promise(() => {});
+  const page = (total: number, row: (n: number) => object, limit: number, offset: number) => ({
+    total,
+    rows: Array.from({ length: Math.max(0, Math.min(limit, total - offset)) }, (_, i) => row(offset + i + 1)),
+  });
+  const list = (total: number, row: (n: number) => object) => async (limit: number, offset: number) =>
+    page(total, row, limit, offset);
+  const conflict = (n: number) => ({
+    satellite_id: n,
+    norad_id: n,
+    canonical_name: `object ${n}`,
+    sources_and_dates: "gcat: 1958 Jan 4?; satcat: 1958-01-03",
+  });
+  const filings = list(1435, (n) => ({
+    filing_key: n,
+    file_number: `SAT-${n}`,
+    documents_n: 0,
+    applicant_slug: n === 1 ? "ffly" : null,
+  }));
+  const cases = list(400, (n) => ({ case_id: n, case_type: "status_conflict", subject_ref: `norad:${n}` }));
+  const real = await original<typeof import("../api/client")>();
+  const { ApiError } = real;
+  return {
+    ...real,
+    getStats: never,
+    getConflictsStatus: list(34, conflict),
+    getConflictsDecay: list(3554, conflict),
+    getConflictsStale: list(170, conflict),
+    getFilingsMethodology: never,
+    getPendingFilings: (_q: string, _slug: string, limit: number, offset: number) => filings(limit, offset),
+    getReviewStats: never,
+    getReviewCases: (_type: string, _only: string, limit: number, offset: number) => cases(limit, offset),
+    getBuses: async (group: "manufacturer" | "bus", sort: string, minN: number, limit: number, offset: number, q?: string, dir?: string) => {
+      asked.boards.push([group, sort, dir, minN, q, offset]);
+      const first = busBoard[group].rows[0];
+      const rows = page(382, (n) => ({ ...first, slug: `cohort-${n}`, name: `cohort ${n}` }), limit, offset);
+      return { ...busBoard[group], ...rows };
+    },
+    getBus: async (slug: string, kind?: string) => {
+      asked.details.push([slug, kind]);
+      if (slug === "none-such") throw new ApiError("404 no such cohort for /buses/none-such", 404);
+      return Object.values(busDetail as Record<string, object>)[0];
+    },
+    getBusMethodology: never,
+    getBusHistory: never,
+    getBusProvenance: never,
+  };
+});
+
+let host: HTMLDivElement;
+let root: Root;
+let go: NavigateFunction;
+let address: string;
+function Shell() {
+  go = useNavigate();
+  const at = useLocation();
+  address = at.pathname + at.search;
+  return (
+    <Routes>
+      <Route path="/conflicts" element={<Conflicts />} />
+      <Route path="/filings" element={<Filings />} />
+      <Route path="/review" element={<Review />} />
+      <Route path="/buses" element={<Buses />} />
+      <Route path="/buses/:slug" element={<Buses />} />
+      <Route path="*" element={<p>elsewhere</p>} />
+    </Routes>
+  );
+}
+const open = async (at: string) => {
+  root = createRoot(host);
+  await act(async () => root.render(<MemoryRouter initialEntries={[at]}><Shell /></MemoryRouter>));
+};
+const navigate = (to: string | number) => act(async () => (typeof to === "number" ? go(to) : go(to)));
+const press = (text: string) =>
+  act(async () => [...host.querySelectorAll("button")].find((b) => b.textContent!.includes(text))!.click());
+const range = () => host.querySelector(".pager .num")?.textContent;
+
+beforeEach(() => {
+  host = document.createElement("div");
+  document.body.append(host);
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove();
+});
+
+/** Working through a list means opening one row after another, so the page has to be there again
+    after Back, after a reload, and for whoever is sent the link. */
+describe("a list's page", () => {
+  it.each([
+    ["/conflicts?tab=decay", "51–100 of 3,554"],
+    ["/filings?q=starlink", "101–200 of 1,435"],
+    ["/review?only=all", "51–100 of 400"],
+    ["/buses?kind=bus&sort=name", "51–100 of 382"],
+  ])("survives Back and a reload on %s", async (at, second) => {
+    await open(at);
+    await press("Next");
+    expect(range()).toBe(second);
+    await navigate("/resolver/45876");
+    await navigate(-1);
+    expect(range()).toBe(second);
+    const link = address;
+    await act(async () => root.unmount());
+    await open(link);
+    expect(range()).toBe(second);
+  });
+
+  it("goes back to the last page with rows from a page number far past the end", async () => {
+    await open("/conflicts?page=90");
+    expect(range()).toBe("nothing on this page · 34 total");
+    await press("Prev");
+    expect(range()).toBe("1–34 of 34");
+  });
+
+  it("starts over when the filter changes", async () => {
+    await open("/review?only=all&page=3");
+    await press("Labeled");
+    expect(address).toBe("/review?only=labeled");
+    expect(range()).toBe("1–50 of 400");
+  });
+});
+
+/** On a phone the third tab starts past the edge, and a link that opened it showed two others. */
+describe("the open conflict tab", () => {
+  it("stands in the middle of a strip that is wider than the screen", async () => {
+    // jsdom has no layout: every tab is 150px wide, one beside the other, on a phone of 360
+    const layout = [
+      vi.spyOn(HTMLElement.prototype, "offsetLeft", "get").mockImplementation(function (this: HTMLElement) {
+        return [...(this.parentElement?.children ?? [])].indexOf(this) * 150;
+      }),
+      vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(150),
+      vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(360),
+    ];
+    try {
+      await open("/conflicts?tab=stale");
+      const strip = host.querySelector(".tabs")!;
+      expect(strip.scrollLeft).toBe(300 - 105);
+      await press("Status");
+      expect(strip.scrollLeft).toBe(-105); // a browser stops at the start of the strip
+    } finally {
+      layout.forEach((spy) => spy.mockRestore());
+    }
+  });
+});
+
+/** The link to the applicant's own satellites said "FFLY". */
+it("a filing says where the link beside its applicant leads", async () => {
+  await open("/filings");
+  const links = [...host.querySelectorAll(".filing-row a.chip")];
+  expect(links.map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["bus benchmarks", "/buses/ffly"]]);
+});
+
+/** Each conflict tab goes back to the page it was left on. */
+it("the conflict tabs say what they hold in words a visitor knows", async () => {
+  await open("/conflicts?tab=stale");
+  expect(host.querySelector(".conflict-headline")!.textContent).toBe(
+    "Objects that SATCAT still lists under a company that has since been bought. The graph files them under the buyer.",
+  );
+  const all = CONFLICT_TABS.map((t) => [t.cardLabel, t.cardSub, t.headline].join(" ")).join(" ");
+  expect(all).not.toMatch(/canonical|parsed|M&A|child|\u2014/);
+});
+
+it("a line of the decay dates breaks between two catalogs, not inside a date", async () => {
+  await open("/conflicts?tab=decay");
+  const cell = host.querySelector(".wrap-cell")!;
+  expect(cell.textContent).toBe("gcat: 1958 Jan 4?; satcat: 1958-01-03");
+  expect([...cell.children].map((c) => c.textContent)).toEqual(["gcat: 1958 Jan 4?;", "satcat: 1958-01-03"]);
+});
+
+describe("the pages of the conflict tabs", () => {
+  it("are kept through a tab change, and through a visit to a satellite", async () => {
+    await open("/conflicts?tab=decay");
+    await press("Next");
+    await press("Next");
+    await press("Stale owners");
+    expect(range()).toBe("1–50 of 170");
+    await press("Next");
+    await act(async () => host.querySelector<HTMLElement>("tr.is-link")!.click());
+    expect(address).toBe("/resolver/51");
+    await navigate(-1);
+    expect(range()).toBe("51–100 of 170");
+    await press("Decay dates");
+    expect(range()).toBe("101–150 of 3,554");
+    expect(address).toBe("/conflicts?tab=decay&page=3");
+  });
+
+  it("open at the first tab for an address without one, or with one that does not exist", async () => {
+    await open("/conflicts?tab=nonsense");
+    expect(range()).toBe("1–34 of 34");
+    expect(host.querySelector(".tab.is-active")!.textContent).toBe("Status");
+  });
+});
+
+describe("a row of the review queue", () => {
+  it("takes the filter and the page along, so the case can lead back to them", async () => {
+    await open("/review?type=status_conflict&only=all");
+    await press("Next");
+    await act(async () => host.querySelector<HTMLElement>(".case-row")!.click());
+    expect(address).toBe("/review/51?type=status_conflict&only=all&page=2");
+  });
+});
+
+/** The board and the cohort opened from it are one page, so they share an address. */
+describe("the bus leaderboard", () => {
+  beforeEach(() => {
+    asked.boards = [];
+    asked.details = [];
+    window.scrollTo = () => {};
+    window.matchMedia = (() => ({ matches: true })) as unknown as typeof window.matchMedia;
+  });
+  const lastBoard = () => asked.boards[asked.boards.length - 1];
+  const pick = () => act(async () => host.querySelector<HTMLElement>("tr.is-link")!.click());
+
+  it("stays where it was when a row is opened, and shows the row's cohort", async () => {
+    await open("/buses");
+    await press("Decayed");
+    await press("Next");
+    await pick();
+    expect(address).toBe("/buses/cohort-51?sort=decayed_share&page=2&kind=manufacturer");
+    expect(asked.details).toContainEqual(["cohort-51", "manufacturer"]);
+    expect(range()).toBe("51–100 of 382");
+    expect(document.activeElement).toBe(host.querySelector(".idhead__name"));
+  });
+
+  it("shows the word that a cohort was not found, which stands under the whole board", async () => {
+    await open("/buses/none-such");
+    const word = host.querySelector("[role=alert]")!;
+    expect(word.textContent).toContain("Not found");
+    expect(document.activeElement).toBe(word.parentElement);
+  });
+
+  it("closes the open cohort with its board: the slug may name nothing on the other one", async () => {
+    await open("/buses/cohort-51?kind=manufacturer&sort=decayed_share&page=2&min=25");
+    await press("Bus models");
+    expect(address).toBe("/buses?kind=bus&min=25");
+    expect(lastBoard()).toEqual(["bus", "fleet", "desc", 25, undefined, 0]);
+    expect(host.querySelector(".idhead")).toBeNull();
+    await navigate(-1);
+    expect(range()).toBe("51–100 of 382");
+    expect(host.querySelector(".idhead")).not.toBeNull();
+  });
+
+  it("opens the board of the kind the address names, and any kind for an address without one", async () => {
+    await open("/buses/a2100?kind=bus");
+    expect(lastBoard()?.[0]).toBe("bus");
+    expect(asked.details).toEqual([["a2100", "bus"]]);
+    await navigate("/buses/a2100");
+    expect(asked.details[asked.details.length - 1]).toEqual(["a2100", undefined]);
+    await press("Next");
+    expect(asked.details[asked.details.length - 1]).toEqual(["a2100", undefined]);
+  });
+
+  it("starts a column in its own direction and turns it around on the second click", async () => {
+    await open("/buses");
+    await press("TTO days");
+    expect(lastBoard()).toEqual(["manufacturer", "tto", "asc", 5, undefined, 0]);
+    await press("TTO days");
+    expect(address).toBe("/buses?sort=tto&dir=desc");
+    await press("Fleet");
+    expect(address).toBe("/buses");
+  });
+});

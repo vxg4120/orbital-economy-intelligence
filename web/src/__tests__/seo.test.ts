@@ -26,6 +26,8 @@ describe("route table", () => {
       "/buses/:slug?",
       "/reachability",
       "/filings",
+      "/starlink",
+      "/reentries",
       "*",
     ]) {
       expect(patterns).toContain(p);
@@ -105,8 +107,16 @@ describe("entity titles", () => {
     );
     expect(satelliteTitle("NAMELESS", null, null)).toBe("NAMELESS · Orbital Economy Terminal");
   });
-  it("names an operator as a satellite operator", () => {
-    expect(operatorTitle("SpaceX")).toBe("SpaceX · Satellite operator · Orbital Economy Terminal");
+  it("names an operator as a satellite operator, in English where the page does", () => {
+    expect(operatorTitle("SpaceX", "commercial")).toBe(
+      "SpaceX · Satellite operator · Orbital Economy Terminal",
+    );
+    expect(operatorTitle("Zhongguo Weixing Wangluo Jituan YG", "civil")).toBe(
+      "China Satellite Network Group · Satellite operator · Orbital Economy Terminal",
+    );
+  });
+  it("does not call an owner code a satellite operator", () => {
+    expect(operatorTitle("United States", null)).toBe("United States · Orbital Economy Terminal");
   });
 });
 
@@ -163,6 +173,10 @@ describe("applyRouteMeta over a server-written entity head", () => {
     'meta[property="og:description"]': { content: "entity" },
     'meta[name="twitter:title"]': { content: "entity" },
     'meta[name="twitter:description"]': { content: "entity" },
+    'meta[property="og:image"]': { content: "entity" },
+    'meta[property="og:image:alt"]': { content: "entity" },
+    'meta[name="twitter:image"]': { content: "entity" },
+    'meta[name="twitter:image:alt"]': { content: "entity" },
     'link[rel="canonical"]': { href: `${SITE_ORIGIN}/resolver/25544`, "data-entity": marker },
     'meta[property="og:url"]': { content: `${SITE_ORIGIN}/resolver/25544` },
     'script[type="application/ld+json"][data-entity]': { "data-entity": "" },

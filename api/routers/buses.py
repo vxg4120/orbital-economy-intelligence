@@ -101,7 +101,8 @@ _PROVENANCE_METRICS = {
     "tto": (
         "days_to_operational",
         "days_to_operational IS NOT NULL AND tto_shell_n >= 3",
-        "converging LEO payloads in shells with >= 3 members; value is days from launch",
+        "LEO payloads tracked from launch to arrival and for at least 90 days, in shells with >= 3 "
+        "members; value is days from launch",
     ),
     "station_keeping": (
         "sk_median_stddev_km", "sk_median_stddev_km IS NOT NULL",
@@ -113,7 +114,7 @@ _PROVENANCE_METRICS = {
     ),
     "compliance": (
         "disposal_compliant", "disposal_compliant IS NOT NULL",
-        "retired payloads with a decidable 5-year disposal verdict",
+        "retired payloads last seen ACTIVE at least 5 years ago",
     ),
     "coverage": (
         "gp_days", "gp_days > 0",
@@ -183,9 +184,13 @@ METHODOLOGY = {
         {
             "key": "tto",
             "label": "Median time to operational",
-            "definition": "Days from launch to the first 7-consecutive-day streak within 15 km "
-                          "of the constellation shell median sma, per v_time_to_operational; "
-                          "cohort restricted to shells with at least 3 members.",
+            "definition": "Days from launch to the first of 7 observed days in a row within 15 km "
+                          "of the constellation shell median sma, per v_time_to_operational. Only "
+                          "satellites first seen at most 14 days after launch, tracked for at "
+                          "least 90 days and seen in the week before they arrived count, each "
+                          "measured to the highest orbit it has held for 30 days; cohort "
+                          "restricted to shells with at least 3 members. A group with no value "
+                          "has no satellite that qualifies.",
             "source": "v_time_to_operational (SPEC 7.2), rolled up per group",
         },
         {
@@ -208,16 +213,20 @@ METHODOLOGY = {
             "label": "Decayed share and median lifetime",
             "definition": "Share of the attributed fleet whose latest status is DECAYED, and "
                           "the median launch-to-decay lifetime (years) over decayed payloads "
-                          "with both dates. Survivors are censored, not counted as zero.",
+                          "with both dates. Survivors are censored, not counted as zero. "
+                          "Satellites released from the ISS are left out, because the catalogs "
+                          "give them the station's launch date.",
             "source": "satellite + satellite_status_history via v_bus_sat",
         },
         {
             "key": "compliance",
             "label": "Post-mission disposal (5-year rule)",
-            "definition": "Share of retired payloads with a decidable verdict that re-entered "
-                          "within 5 years of last observed ACTIVE status (the FCC-style rule "
-                          "in v_deorbit_compliance). Sparse until decay-history backfill "
-                          "deepens; n is always reported.",
+            "definition": "Share of retired payloads in low Earth orbit that reentered within "
+                          "5 years of last observed ACTIVE status (the FCC-style rule in "
+                          "v_deorbit_compliance). "
+                          "A satellite is judged only once those 5 years are over, and the "
+                          "status history starts in July 2026, so no group has a value before "
+                          "July 2031; n is always reported.",
             "source": "v_deorbit_compliance (SPEC 7.3)",
         },
         {
@@ -239,6 +248,12 @@ METHODOLOGY = {
         "genuinely distinct variants.",
         "Generic form-factor entries (Cubesat 3U and similar) aggregate many unrelated "
         "vehicles and are labeled by their most common manufacturer.",
+        "Time to operational needs the whole climb on record. The orbital history starts in July "
+        "2026 for most fleets and a year earlier for eight of them, so satellites launched before "
+        "that have no value. One that is raised again later is measured to the higher orbit.",
+        "The monthly snapshots of July to November 2026 leave out satellites cataloged from "
+        "number 100000 on, because GCAT lists those in a second file that was not loaded here "
+        "until 14 November 2026. Frozen months are not rewritten.",
     ],
     "provenance_guarantee": (
         "Every number is traceable to source rows: each attribution carries (source, "
@@ -555,7 +570,8 @@ def detail_payload(db, slug: str, kind: str | None = None) -> dict:
             "station_keeping": {"n": benchmark["sk_n"], "of": total},
             "time_to_operational": {"n": benchmark["tto_n"], "of": total},
             "lifetime": {"n": benchmark["lifetime_n"], "of": benchmark["decayed_count"]},
-            "disposal": {"n": benchmark["disposal_n"], "of": benchmark["decayed_count"]},
+            # Of the whole fleet: a satellite that died in orbit gets a verdict too.
+            "disposal": {"n": benchmark["disposal_n"], "of": total},
         },
         "receipts": f"/api/buses/{slug}/provenance?metric=fleet",
     }

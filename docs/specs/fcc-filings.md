@@ -271,6 +271,19 @@ cost approval); AMD-to-parent attribution (needs amendment text; belongs to the 
 - 2026-08-24 (Codex-verify, applied) — a scoped extraction run (--file-number/--limit) is
   ledgered under schedule_s_specs_partial and confers no weekly freshness, because a one-filing
   run satisfying the full-sweep gate would silently skip the sweep for a week.
+- 2026-12-22 (Claude, applied): the harvest follows the same rule, so a scoped harvest is ledgered
+  under icfs_documents_partial. The extraction is due after six days, and also once a full harvest
+  has ended since it last began: after a night with the portal down it would otherwise read every
+  later harvest days late. Both steps now end as an error with exit code 1 when more than half
+  of a run's requests failed (for the extraction only `fetch_failed` counts, since the other
+  outcomes come back every week), and so does a full harvest that finds no document at all. Before,
+  a portal that refused everything was recorded ok, sent no alert and was not asked again for six
+  days.
+- 2026-12-22 (Claude, applied): both steps give up on a portal that hangs, once the requests that
+  failed have taken ten minutes together (`runlog.MAX_LOST_S`), and end as an error. At 90 seconds
+  a filing and twice 120 a document they could hold the nightly, and the ExoDossier refresh that
+  runs after them, for three and a half hours. A portal that refuses at once costs no time, so it
+  is still asked about every filing.
 - 2026-08-24 (Codex-verify, applied) — mock fixtures must preserve domain invariants: null
   callsign means null docket fields, and every row sharing a callsign carries the same docket
   summary. A fixture that violates the model it mocks tests the wrong product.

@@ -48,6 +48,10 @@ def _to_int(value) -> int | None:
     return None if value in (None, "") else int(value)
 
 
+def _is_stub(row: dict) -> bool:
+    return not row.get("NORAD_CAT_ID") or not row.get("EPOCH")
+
+
 def land_gp_rows(conn, rows: list[dict], source: str) -> int:
     """INSERT OMM rows into gp_elements tagged with `source`. Duplicates (same norad/epoch/
     source) are silently skipped via ON CONFLICT DO NOTHING — re-running the same pull is safe.
@@ -60,7 +64,7 @@ def land_gp_rows(conn, rows: list[dict], source: str) -> int:
     skipped = 0
     with conn.cursor() as cur:
         for row in rows:
-            if not row.get("NORAD_CAT_ID") or not row.get("EPOCH"):
+            if _is_stub(row):
                 skipped += 1
                 continue
             landed += 1
@@ -87,6 +91,20 @@ def land_gp_rows(conn, rows: list[dict], source: str) -> int:
     return landed
 
 
+def _read_rows(resp) -> list[dict]:
+    """The rows of a GP answer. Raises ValueError for anything but a JSON list of objects."""
+    try:
+        rows = resp.json()
+    except ValueError:
+        rows = None
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        raise ValueError(
+            f"not a JSON list of element sets. It starts {resp.content[:80]!r} and ends "
+            f"{resp.content[-40:]!r}"
+        )
+    return rows
+
+
 def run(conn, group: str = DEFAULT_GROUP) -> int:
     """Pull one GP group (default and normally only `active`) and land it into gp_elements
     with source='celestrak_gp'. Never requests any other group implicitly."""
@@ -97,7 +115,18 @@ def run(conn, group: str = DEFAULT_GROUP) -> int:
         logger.info("gp(%s): skipped, fresh run within %s", group, MIN_INTERVAL)
         return 0
 
-    rows = resp.json()
-    n = land_gp_rows(conn, rows, source="celestrak_gp")
+    try:
+        rows = _read_rows(resp)
+        # rows_ingested counts what landed, so the stubs that will be skipped are left out here too.
+        runlog.check_snapshot(conn, SOURCE, endpoint, sum(not _is_stub(row) for row in rows))
+        n = land_gp_rows(conn, rows, source="celestrak_gp")
+    except Exception as exc:
+        # As in celestrak_satcat.run: a refused answer or a failed landing closes the run.
+        conn.rollback()
+        runlog.finish_run(
+            conn, resp.oei_run_id, rows=0, bytes_dl=resp.oei_bytes, status="error",
+            notes=str(exc)[:2000],
+        )
+        raise
     runlog.finish_run(conn, resp.oei_run_id, rows=n, bytes_dl=resp.oei_bytes, status="ok")
     return n

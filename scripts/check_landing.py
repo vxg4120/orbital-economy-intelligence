@@ -20,7 +20,11 @@ def check_landing(base_url: str) -> None:
     missing = f"/__landing_smoke_{uuid.uuid4().hex}"
     for path, expected, styled in [
         ("/", 200, False),
+        ("/lab/", 200, False),
+        ("/css/site.css", 200, False),
         ("/img/portrait.jpg", 200, False),
+        ("/og.png", 200, False),
+        ("/og-lab.png", 200, False),
         ("/404.html", 200, True),
         (missing, 404, True),
         (missing + "/", 404, True),

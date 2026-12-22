@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState, type RefObject } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   getBus,
@@ -11,13 +11,17 @@ import type {
   BusDetail,
   BusGroup,
   BusMethodology,
+  BusReceiptRow,
   BusRow,
-  BusSort,
+  BusSnapshot,
 } from "../api/types";
 import { useApi } from "../hooks/useApi";
+import { useListParams, writeList } from "../hooks/useListParams";
+import { useRevealDetail } from "../hooks/useRevealDetail";
+import { useSearchBox } from "../hooks/useSearchBox";
 import { SITE_NAME, useDocumentTitle } from "../seo";
 import { fmtDate, fmtInt, fmtNum, fmtPct } from "../lib/format";
-import { naturalDir, type SortDir } from "../lib/busSort";
+import { naturalDir } from "../lib/busSort";
 import { Panel } from "../components/Panel";
 import { Cell, DataTable, Pager, pastTheEnd, type Column, type SortSpec } from "../components/DataTable";
 import { StatTile } from "../components/StatTile";
@@ -34,7 +38,24 @@ function metricNum(v: number | string | null | undefined): number | null {
 }
 
 const LIMIT = 50;
-const MIN_N_OPTIONS = [1, 5, 25, 100];
+const MIN_N_OPTIONS = ["1", "5", "25", "100"] as const;
+
+/** What the leaderboard's address holds, the defaults first (useListParams). `kind` picks the
+    board, and says which kind an open cohort's slug is. */
+const BOARD = {
+  limit: LIMIT,
+  sorts: [
+    "fleet", "on_orbit", "tto", "sk_share", "station_keeping", "decayed_share", "lifetime",
+    "compliance", "coverage", "name",
+  ],
+  naturalDir,
+  reversible: true,
+  filters: { kind: ["manufacturer", "bus"], min: ["5", "1", "25", "100"] },
+} as const;
+
+/** Why no cohort has a disposal rate (methodology 5.6). */
+const NO_DISPOSAL_VERDICT =
+  "No disposal verdict before July 2031: a satellite is judged once five years have passed since it was last seen active, and the status history here starts in July 2026";
 
 /** "n of m observed" caption for a behavior metric, so no number hides its denominator. */
 function nOf(n: number, of: number): string {
@@ -46,70 +67,48 @@ export function Buses() {
   const [search] = useSearchParams();
   const navigate = useNavigate();
 
-  const kindParam = search.get("kind");
-  const kind: BusGroup | undefined =
-    kindParam === "manufacturer" || kindParam === "bus" ? kindParam : undefined;
-  // a /buses/<slug>?kind=bus deep link opens the matching leaderboard tab, not Manufacturers
-  const [group, setGroup] = useState<BusGroup>(kind ?? "manufacturer");
-  const [sort, setSort] = useState<BusSort>("fleet");
-  const [dir, setDir] = useState<SortDir>("desc");
-  const [minN, setMinN] = useState(5);
-  const [offset, setOffset] = useState(0);
-
-  const [query, setQuery] = useState("");
-  const [debounced, setDebounced] = useState("");
-  useEffect(() => {
-    const t = setTimeout(() => {
-      setDebounced(query);
-      setOffset(0);
-    }, 180);
-    return () => clearTimeout(t);
-  }, [query]);
+  const list = useListParams(BOARD);
+  const { sort, dir, offset, q } = list;
+  const group: BusGroup = list.filters.kind;
+  const box = useSearchBox(q, list.search);
 
   // While searching, drop the cohort floor to 1 so small or young fleets are findable.
-  const searching = debounced.trim() !== "";
+  const searching = q.trim() !== "";
+  const minN = Number(list.filters.min);
   const effMinN = searching ? 1 : minN;
 
   // keep: a sort, page, floor or search change dims the board in place instead of unmounting it;
   // keyed by the group, so the other leaderboard opens with the loader, not this one's rows
   const board = useApi(
-    () => getBuses(group, sort, effMinN, LIMIT, offset, searching ? debounced : undefined, dir),
-    [group, sort, dir, effMinN, offset, debounced],
+    () => getBuses(group, sort, effMinN, LIMIT, offset, searching ? q : undefined, dir),
+    [group, sort, dir, effMinN, offset, q],
     { keep: true, keepKey: group },
   );
   const methodology = useApi(() => getBusMethodology(), []);
 
+  // an address without a kind (a link from the filings) opens whichever kind the slug names
+  const kind = search.get("kind") === null ? undefined : group;
   const detail = useApi<BusDetail | null>(
     () => (slug ? getBus(slug, kind) : Promise.resolve(null)),
     [slug, kind],
   );
+  const heading = useRevealDetail({
+    id: slug ? `${kind}/${slug}` : null,
+    ready: !board.loading && !detail.loading,
+  });
   const cohortName = detail.data?.benchmark.name;
   useDocumentTitle(cohortName ? `${cohortName} · Bus benchmarks · ${SITE_NAME}` : undefined);
 
   const sortSpec: SortSpec = { key: `sort:${sort}`, dir };
-  // A second click on the active column reverses it; a new column starts in its natural
-  // direction. The caret in the header reads from the same state, so it cannot drift.
-  const onSort = (key: string) => {
-    const next = key.replace("sort:", "") as BusSort;
-    if (next === sort) {
-      setDir(dir === "asc" ? "desc" : "asc");
-    } else {
-      setSort(next);
-      setDir(naturalDir(next));
-    }
-    setOffset(0);
-  };
+  const onSort = (key: string) => list.sortBy(key.replace("sort:", "") as typeof sort);
+  // The other board, from its first page in its natural order. An open cohort belongs to the board
+  // it was picked from (its slug may name nothing on the other), so it closes; Back opens it again.
   const pickGroup = (g: BusGroup) => {
-    setGroup(g);
-    setSort("fleet");
-    setDir("desc");
-    setOffset(0);
+    if (g === group) return;
+    const filters = { ...list.filters, kind: g };
+    const at = writeList({ page: 1, sort: "fleet", dir: "desc", q, filters }, BOARD).toString();
+    navigate(at ? `/buses?${at}` : "/buses");
   };
-  // A kind flip that arrives by URL (a constituent link, Back/Forward across one) switches the
-  // leaderboard the same way a click on the toggle does: page one, natural sort.
-  useEffect(() => {
-    if (kind && kind !== group) pickGroup(kind);
-  }, [kind]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The columns read the group from the board itself (BusesResponse.group), not from the toggle,
   // so the header, the sub-label and the receipt links always describe the rows they sit on
@@ -123,10 +122,16 @@ export function Buses() {
         <span>
           <span className="mono-hi">{r.name}</span>
           {g === "manufacturer" && r.manufacturer_country ? (
-            <span className="muted"> · {r.manufacturer_country}</span>
+            <span className="name-note muted">
+              <span className="name-note__dot"> · </span>
+              {r.manufacturer_country}
+            </span>
           ) : null}
           {g === "bus" && r.primary_manufacturer ? (
-            <span className="muted"> · {r.primary_manufacturer}</span>
+            <span className="name-note muted">
+              <span className="name-note__dot"> · </span>
+              {r.primary_manufacturer}
+            </span>
           ) : null}
         </span>
       ),
@@ -153,7 +158,7 @@ export function Buses() {
     {
       key: "sort:tto",
       header: "TTO days",
-      title: "Sort by median time to operational (days from launch)",
+      title: "Sort by median time to operational (days from launch, over satellites tracked since launch)",
       num: true,
       sortable: true,
       render: (r) => <Cell>{r.median_days_to_operational !== null ? fmtNum(r.median_days_to_operational, 0) : null}</Cell>,
@@ -189,20 +194,20 @@ export function Buses() {
       render: (r) => <Cell>{r.median_lifetime_years !== null ? fmtNum(r.median_lifetime_years, 1) : null}</Cell>,
     },
     {
-      // Post-mission disposal, the 5-year rule (methodology 5.6). Sparse by construction until
-      // the decay-history backfill deepens, so most cohorts show a dash; the title says why and
-      // reports n, which the definition promises for every metric.
+      // Post-mission disposal, the 5-year rule (methodology 5.6). A dash for every cohort until
+      // July 2031; the title says why, and reports n once there is one, which the definition
+      // promises for every metric.
       key: "sort:compliance",
       header: "PMD 5y",
-      title: "Sort by post-mission disposal within 5 years",
+      title: "Sort by post-mission disposal (from low Earth orbit within 5 years of last seen active)",
       num: true,
       sortable: true,
       render: (r) => (
         <span
           title={
             r.disposal_n > 0
-              ? `n ${fmtInt(r.disposal_n)} decidable disposal verdicts of ${fmtInt(r.decayed_count)} decayed`
-              : "No decidable disposal verdict yet: decay-history backfill pending"
+              ? `n ${fmtInt(r.disposal_n)} retired satellites last seen active at least 5 years ago`
+              : NO_DISPOSAL_VERDICT
           }
         >
           <Cell>{r.disposal_compliance_pct !== null ? fmtPct(r.disposal_compliance_pct) : null}</Cell>
@@ -220,7 +225,7 @@ export function Buses() {
   ];
 
   return (
-    <div className="view fadein">
+    <div className={`view fadein${slug ? " view--open" : ""}`}>
       <header className="vhead">
         <div>
           <h1 className="vhead__title">Bus benchmarks</h1>
@@ -269,8 +274,12 @@ export function Buses() {
             </span>
             <input
               type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              ref={box.ref}
+              value={box.draft}
+              onChange={(e) => box.setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") box.commit();
+              }}
               placeholder={group === "manufacturer" ? "Search manufacturers (e.g. Apex, Airbus)" : "Search bus models (e.g. Aries, LEOStar)"}
               aria-label={group === "manufacturer" ? "Search manufacturers" : "Search bus models"}
               autoComplete="off"
@@ -282,14 +291,11 @@ export function Buses() {
               <button
                 key={n}
                 type="button"
-                className={`tab${minN === n ? " is-active" : ""}`}
-                aria-pressed={minN === n}
+                className={`tab${list.filters.min === n ? " is-active" : ""}`}
+                aria-pressed={list.filters.min === n}
                 disabled={searching}
                 title={searching ? "Search matches all cohort sizes" : undefined}
-                onClick={() => {
-                  setMinN(n);
-                  setOffset(0);
-                }}
+                onClick={() => list.set({ filters: { min: n } })}
               >
                 n≥{n}
               </button>
@@ -311,7 +317,7 @@ export function Buses() {
                   title={
                     searching ? (
                       <>
-                        No cohorts match <q className="state__q">{debounced.trim()}</q>
+                        No cohorts match <q className="state__q">{q.trim()}</q>
                       </>
                     ) : (
                       "No cohorts at this floor"
@@ -328,7 +334,7 @@ export function Buses() {
                   columns={columnsFor(data.group)}
                   rows={data.rows}
                   rowKey={(r) => r.slug}
-                  onRowClick={(r) => navigate(`/buses/${r.slug}?kind=${data.group}`)}
+                  onRowClick={(r) => navigate(list.href(`/buses/${r.slug}`, { kind: data.group }))}
                   sort={sortSpec}
                   onSort={onSort}
                   zebra
@@ -341,7 +347,7 @@ export function Buses() {
                   limit={LIMIT}
                   total={data.total}
                   shown={board.loading ? undefined : data.rows.length}
-                  onOffset={setOffset}
+                  onOffset={list.setOffset}
                 />
               ) : null}
             </>
@@ -350,11 +356,13 @@ export function Buses() {
       </Panel>
 
       {slug === undefined ? null : detail.error ? (
-        <ErrorState message={detail.error} onRetry={detail.reload} />
+        <div ref={heading}>
+          <ErrorState message={detail.error} onRetry={detail.reload} />
+        </div>
       ) : detail.loading && detail.data === null ? (
         <Loading label="Loading benchmark detail" />
       ) : detail.data ? (
-        <BusDetailPanel detail={detail.data} slug={slug} />
+        <BusDetailPanel detail={detail.data} slug={slug} heading={heading} />
       ) : null}
 
       <Async state={methodology} loadingLabel="Loading methodology">
@@ -364,7 +372,15 @@ export function Buses() {
   );
 }
 
-function BusDetailPanel({ detail, slug }: { detail: BusDetail; slug: string }) {
+function BusDetailPanel({
+  detail,
+  slug,
+  heading,
+}: {
+  detail: BusDetail;
+  slug: string;
+  heading: RefObject<HTMLHeadingElement>;
+}) {
   const b = detail.benchmark;
   // A retired cohort has no live provenance: it is served from its archived snapshot, so every
   // section that reads live receipts is skipped rather than rendered against nothing.
@@ -395,7 +411,9 @@ function BusDetailPanel({ detail, slug }: { detail: BusDetail; slug: string }) {
       ) : null}
       <div className="idhead">
         <div>
-          <h2 className="idhead__name">{b.name}</h2>
+          <h2 ref={heading} className="idhead__name">
+            {b.name}
+          </h2>
           <div className="idhead__badges">
             <span className="badge">{detail.kind === "manufacturer" ? "manufacturer" : "bus model"}</span>
             {retired ? <span className="badge badge--conflict">retired</span> : null}
@@ -616,8 +634,10 @@ function BusDetailPanel({ detail, slug }: { detail: BusDetail; slug: string }) {
             foot={nOf(cv("time_to_operational").n, b.fleet_total)}
           />
           <p className="hint">
-            Disposal verdicts: {fmtInt(cv("disposal").n)} decidable of {fmtInt(cv("disposal").of)}{" "}
-            decayed. Uncertain attributions: {fmtInt(detail.provenance?.uncertain_attributions ?? 0)}.
+            {cv("disposal").n > 0
+              ? `Disposal verdicts: ${fmtInt(cv("disposal").n)}.`
+              : `${NO_DISPOSAL_VERDICT}.`}{" "}
+            Uncertain attributions: {fmtInt(detail.provenance?.uncertain_attributions ?? 0)}.
             Attribution built {fmtDate(detail.provenance?.built_at ?? null)}.
           </p>
           <p className="hint">
@@ -634,32 +654,7 @@ function BusDetailPanel({ detail, slug }: { detail: BusDetail; slug: string }) {
               h.snapshots.length === 0 ? (
                 <EmptyState title="No snapshots yet" message="Captured on the first refresh of each month." />
               ) : (
-                <div className="table-wrap">
-                  <table className="dtable">
-                    <thead>
-                      <tr>
-                        <th>Month</th>
-                        <th className="is-num">Fleet</th>
-                        <th className="is-num">On-orbit</th>
-                        <th className="is-num">SK share</th>
-                        <th>Methodology</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {h.snapshots.map((s) => (
-                        <tr key={s.snapshot_month}>
-                          <td className="num">{fmtDate(s.snapshot_month)}</td>
-                          <td className="is-num">{fmtInt(metricNum(s.metrics.fleet_total))}</td>
-                          <td className="is-num">{fmtInt(metricNum(s.metrics.fleet_on_orbit))}</td>
-                          <td className="is-num">
-                            <Cell>{fmtPct(metricNum(s.metrics.station_keeping_share_pct))}</Cell>
-                          </td>
-                          <td>v{s.methodology_version}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                <MonthlyRecord snapshots={h.snapshots} />
               )
             }
           </Async>
@@ -671,13 +666,123 @@ function BusDetailPanel({ detail, slug }: { detail: BusDetail; slug: string }) {
   );
 }
 
-const RECEIPT_METRICS: { key: string; label: string }[] = [
+/** GCAT keeps the satellites cataloged from number 100000 on in a second file, which was not
+    loaded here until 14 November 2026, so these months were frozen without them (methodology
+    section 7). A frozen month is never rewritten, so the table marks it instead. */
+const isShortMonth = (month: string) => month >= "2026-07" && month < "2026-12";
+
+/** One cohort's frozen months. */
+export function MonthlyRecord({ snapshots }: { snapshots: BusSnapshot[] }) {
+  return (
+    <>
+      <div className="table-wrap">
+        <table className="dtable">
+          <thead>
+            <tr>
+              <th>Month</th>
+              <th className="is-num">Fleet</th>
+              <th className="is-num">On-orbit</th>
+              <th className="is-num">SK share</th>
+              <th>Methodology</th>
+            </tr>
+          </thead>
+          <tbody>
+            {snapshots.map((s) => (
+              <tr key={s.snapshot_month}>
+                <td className="num">
+                  {fmtDate(s.snapshot_month)}
+                  {isShortMonth(s.snapshot_month) ? "*" : null}
+                </td>
+                <td className="is-num">{fmtInt(metricNum(s.metrics.fleet_total))}</td>
+                <td className="is-num">{fmtInt(metricNum(s.metrics.fleet_on_orbit))}</td>
+                <td className="is-num">
+                  <Cell>{fmtPct(metricNum(s.metrics.station_keeping_share_pct))}</Cell>
+                </td>
+                <td>v{s.methodology_version}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {snapshots.some((s) => isShortMonth(s.snapshot_month)) ? (
+        <p className="hint">
+          * July to November 2026 leave out satellites cataloged from number 100000 on, because
+          GCAT lists those in a second file that was not loaded here until 14 November 2026.
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+/** `value` heads the column of each satellite's own figure. The fleet's is the status, which has a
+    column already. */
+const RECEIPT_METRICS: { key: string; label: string; value?: string }[] = [
   { key: "fleet", label: "Fleet" },
-  { key: "station_keeping", label: "Station-keeping" },
-  { key: "tto", label: "Time to operational" },
-  { key: "lifetime", label: "Lifetime" },
-  { key: "coverage", label: "GP coverage" },
+  { key: "station_keeping", label: "Station-keeping", value: "Altitude spread, km" },
+  { key: "tto", label: "Time to operational", value: "Days from launch" },
+  { key: "lifetime", label: "Lifetime", value: "Days in orbit" },
+  { key: "coverage", label: "GP coverage", value: "Days with data" },
 ];
+
+/** Under a receipts table: which satellites the metric counts, and that this group has none when
+    the table is empty. Most groups have no time to operational (methodology 5.2). */
+export function ReceiptsCohort({ total, cohort }: { total: number; cohort: string }) {
+  return (
+    <>
+      {total === 0 ? <EmptyState title="No satellites in this cohort" /> : null}
+      <div className="panel__body" style={{ paddingTop: 8, paddingBottom: 8 }}>
+        <span className="hint">Cohort: {cohort}.</span>
+      </div>
+    </>
+  );
+}
+
+export function ReceiptsTable({ metric, rows }: { metric: string; rows: BusReceiptRow[] }) {
+  const value = RECEIPT_METRICS.find((m) => m.key === metric)?.value;
+  return (
+    <div className="table-wrap">
+      <table className="dtable dtable--zebra">
+        <thead>
+          <tr>
+            <th>Satellite</th>
+            <th className="is-num">NORAD</th>
+            <th>Status</th>
+            {value ? <th className="is-num">{value}</th> : null}
+            <th>Source row</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.satellite_id}>
+              <td>
+                <Link className="mono-hi" to={`/resolver/${r.satellite_id}`}>
+                  {r.canonical_name}
+                </Link>
+              </td>
+              <td className="is-num">
+                <Cell>{r.norad_id}</Cell>
+              </td>
+              <td>
+                <StatusBadge status={r.canonical_status} />
+              </td>
+              {value ? (
+                <td className="is-num">
+                  <Cell>{r.value === null ? null : String(r.value)}</Cell>
+                </td>
+              ) : null}
+              <td>
+                <span className="hint">
+                  {r.source} {r.source_key} · run #{r.ingest_run_id}
+                  {r.bus_uncertain || r.manufacturer_uncertain ? " · uncertain" : ""}
+                </span>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
 
 /** The receipts: per-satellite rows behind one headline metric, straight from the API. */
 function ReceiptsPanel({ slug, kind }: { slug: string; kind: BusGroup }) {
@@ -716,48 +821,8 @@ function ReceiptsPanel({ slug, kind }: { slug: string; kind: BusGroup }) {
       <Async state={receipts} loadingLabel="Loading receipts">
         {(data) => (
           <>
-            <div className="table-wrap">
-              <table className="dtable dtable--zebra">
-                <thead>
-                  <tr>
-                    <th>Satellite</th>
-                    <th className="is-num">NORAD</th>
-                    <th>Status</th>
-                    <th className="is-num">Value</th>
-                    <th>Source row</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.rows.map((r) => (
-                    <tr key={r.satellite_id}>
-                      <td>
-                        <Link className="mono-hi" to={`/resolver/${r.satellite_id}`}>
-                          {r.canonical_name}
-                        </Link>
-                      </td>
-                      <td className="is-num">
-                        <Cell>{r.norad_id}</Cell>
-                      </td>
-                      <td>
-                        <StatusBadge status={r.canonical_status} />
-                      </td>
-                      <td className="is-num">
-                        <Cell>{r.value === null ? null : String(r.value)}</Cell>
-                      </td>
-                      <td>
-                        <span className="hint">
-                          {r.source} {r.source_key} · run #{r.ingest_run_id}
-                          {r.bus_uncertain || r.manufacturer_uncertain ? " · uncertain" : ""}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <div className="panel__body" style={{ paddingTop: 8, paddingBottom: 8 }}>
-              <span className="hint">Cohort: {data.cohort}.</span>
-            </div>
+            <ReceiptsTable metric={data.metric} rows={data.rows} />
+            <ReceiptsCohort total={data.total} cohort={data.cohort} />
             <Pager offset={offset} limit={limit} total={data.total} shown={data.rows.length} onOffset={setOffset} />
           </>
         )}
@@ -766,9 +831,10 @@ function ReceiptsPanel({ slug, kind }: { slug: string; kind: BusGroup }) {
   );
 }
 
-function MethodologyPanel({ m }: { m: BusMethodology }) {
+export function MethodologyPanel({ m }: { m: BusMethodology }) {
   return (
     <Panel
+      className="panel--keep"
       title="Methodology"
       meta={
         <a href={m.doc_url} target="_blank" rel="noreferrer">
@@ -781,7 +847,7 @@ function MethodologyPanel({ m }: { m: BusMethodology }) {
       <div className="grid grid--2">
         <div>
           <span className="label">Metric definitions</span>
-          <ul className="results" style={{ marginTop: 6 }}>
+          <ul className="results results--whole" style={{ marginTop: 6 }}>
             {m.metrics.map((x) => (
               <li key={x.key} style={{ padding: "6px 0", borderBottom: "1px solid var(--rule)" }}>
                 <span className="mono-hi">{x.label}</span>
@@ -792,7 +858,7 @@ function MethodologyPanel({ m }: { m: BusMethodology }) {
         </div>
         <div>
           <span className="label">Known limitations</span>
-          <ul className="results" style={{ marginTop: 6 }}>
+          <ul className="results results--whole" style={{ marginTop: 6 }}>
             {m.limitations.map((x, i) => (
               <li key={i} style={{ padding: "6px 0", borderBottom: "1px solid var(--rule)" }}>
                 <span className="hint">{x}</span>

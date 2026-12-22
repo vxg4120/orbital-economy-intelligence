@@ -15,7 +15,12 @@ from pathlib import Path
 import yaml
 
 from identity.decay_claims import tracked_after
-from identity.normalize import canonical_object_type, has_day, parse_date_loose
+from identity.normalize import (
+    canonical_object_type,
+    gcat_owner_codes,
+    has_day,
+    parse_date_loose,
+)
 
 _PRECEDENCE_DEFAULT = Path(__file__).with_name("precedence.yml")
 _DISPLAY_NAMES_DEFAULT = Path(__file__).with_name("display_names.yml")
@@ -265,9 +270,38 @@ def _canonical(mapping: dict, src: str, value: str) -> str | None:
     return canonical
 
 
+# Readers take the newest row of satellite_status_history, so a status no source gives any more has
+# to be followed by a row that says so, or the old one stands: a satellite SATCAT had stopped
+# calling operational stayed in the active fleet, and an object GCAT had put back in orbit stayed
+# reentered. The row carries the source of the status it takes back and the time that feed was last
+# read. When the feed has not run since (a retired link took the claim away), that is the old
+# row's own time, and the old row is corrected. A satellite with no history gets no row.
+_WITHDRAWN_STATUS_SQL = """
+INSERT INTO satellite_status_history (satellite_id, canonical_status, observed_at, source)
+SELECT s.satellite_id, 'UNKNOWN', greatest(p.observed_at, newest.observed_at), newest.source
+FROM satellite s
+CROSS JOIN LATERAL (
+    SELECT h.canonical_status, h.observed_at, h.source
+    FROM satellite_status_history h
+    WHERE h.satellite_id = s.satellite_id
+    ORDER BY h.observed_at DESC, h.source
+    LIMIT 1
+) newest
+JOIN claim_progress p ON p.source = newest.source
+WHERE newest.canonical_status <> 'UNKNOWN'
+  AND NOT EXISTS (SELECT 1 FROM unnest(%s::bigint[]) AS resolved(satellite_id)
+                  WHERE resolved.satellite_id = s.satellite_id)
+ON CONFLICT (satellite_id, observed_at, source)
+DO UPDATE SET canonical_status = EXCLUDED.canonical_status
+RETURNING satellite_id
+"""
+
+
 def _resolve_status(conn, order, stats, decay_set_aside=None) -> None:
     """Resolve canonical status, falling through UNKNOWN so GCAT's physical phase yields to
-    SATCAT's operational code; unmapped source values resolve to UNKNOWN and are counted.
+    SATCAT's operational code; unmapped source values resolve to UNKNOWN and are counted. A
+    satellite whose sources all fell through gets an UNKNOWN row if an earlier night gave it a
+    status (_WITHDRAWN_STATUS_SQL).
 
     decay_set_aside is _resolve_decay_date's return: a source whose decay date was set aside
     because the object is still tracked does not vote DECAYED, and the status falls through to
@@ -283,7 +317,7 @@ def _resolve_status(conn, order, stats, decay_set_aside=None) -> None:
     mapping = _status_mapping(conn)
     data = _assertions(conn, "status")
     unmapped = set()
-    resolved = 0
+    resolved = []
     with conn.cursor() as cur:
         for sat_id, by_source in data.items():
             winner = None
@@ -302,37 +336,111 @@ def _resolve_status(conn, order, stats, decay_set_aside=None) -> None:
                 winner = (canonical, src, observed)
                 break
             if winner is None:
-                continue  # everything UNKNOWN/unmapped -> leave status unresolved
+                continue  # everything UNKNOWN/unmapped -> nothing to write but a withdrawal
             canonical, src, observed = winner
+            # A row for this read of the feed can be there already, and wrong: the withdrawal an
+            # earlier build wrote for a code that has a mapping since, or a link that is back.
             cur.execute(
-                "INSERT INTO satellite_status_history (satellite_id, canonical_status, "
-                "observed_at, source) VALUES (%s, %s, %s, %s) ON CONFLICT DO NOTHING",
+                "INSERT INTO satellite_status_history AS h (satellite_id, canonical_status, "
+                "observed_at, source) VALUES (%s, %s, %s, %s) "
+                "ON CONFLICT (satellite_id, observed_at, source) DO UPDATE "
+                "SET canonical_status = EXCLUDED.canonical_status "
+                "WHERE h.canonical_status <> EXCLUDED.canonical_status",
                 (sat_id, canonical, observed, src),
             )
-            resolved += 1
+            resolved.append(sat_id)
         for sat_id, sources in decay_set_aside.items():
             cur.execute(
                 "DELETE FROM satellite_status_history WHERE satellite_id = %s "
                 "AND source = ANY(%s) AND canonical_status = 'DECAYED'",
                 (sat_id, sorted(sources)),
             )
+    # Last, because it reads what the two loops leave, and on a cursor of its own: in the build's
+    # pipeline a cursor that still has writes queued returns the reply to one of those. The rows
+    # are counted as they come back, because rowcount reads -1 there.
+    with conn.cursor() as cur:
+        cur.execute(_WITHDRAWN_STATUS_SQL, (resolved,))
+        stats["status_withdrawn"] = len(cur.fetchall())
     stats["unmapped_status"] = sorted(unmapped)
-    stats["status_resolved"] = resolved
+    stats["status_resolved"] = len(resolved)
 
 
 # --- owner -> operator (SCD2) -------------------------------------------------
 
 
-def _alias_map(conn) -> dict[str, int]:
-    out: dict[str, int] = {}
+# The operator_alias sources that hold each catalog's own owner codes, the curated ones
+# (operator_seed.yml) before those identity/enrich_operators.py files from the catalogs' own lists.
+_OWN_CODES = {"gcat": ("gcat", "gcat_orgs"), "satcat": ("satcat", "satcat_sources")}
+
+
+def _owner_lookups(conn) -> dict[str | None, list[tuple[dict, dict]]]:
+    """Where each catalog's owner values are looked up, in order: its own codes, then operator
+    names (canonical names and the seed's free-text aliases). Each step is a pair of maps to
+    operator_id, by exact spelling and by casefolded spelling.
+
+    One table for every name and code, names first, credited ten US Missile Defense Agency
+    satellites (GCAT code MDA) to a Canadian company from the night a satellite of the company,
+    whose name is MDA, appeared. The other catalog's codes are never tried: the two use the same
+    letters for different owners (SATCAT's SKOR is South Korea). A source that writes names rather
+    than codes (UCS; the key None) is looked up among the names, then among GCAT's spellings."""
+    aliases: dict[str, list[tuple[str, int]]] = defaultdict(list)
     with conn.cursor() as cur:
-        cur.execute("SELECT canonical_name, operator_id FROM operator")
-        for name, oid in cur.fetchall():
-            out[name.casefold()] = oid
-        cur.execute("SELECT alias, operator_id FROM operator_alias")
-        for alias, oid in cur.fetchall():
-            out.setdefault(alias.casefold(), oid)
+        cur.execute(
+            "SELECT 'name', canonical_name, operator_id FROM operator "
+            "UNION ALL SELECT source, alias, operator_id FROM operator_alias ORDER BY 1, 3, 2"
+        )
+        for source, alias, oid in cur.fetchall():
+            aliases[source].append((alias, oid))
+
+    def step(*sources) -> tuple[dict, dict]:
+        exact: dict[str, int] = {}
+        folded: dict[str, int] = {}
+        for source in sources:
+            for alias, oid in aliases[source]:
+                exact.setdefault(alias, oid)
+                folded.setdefault(alias.casefold(), oid)
+        return exact, folded
+
+    names = step("name", "seed")
+    out: dict[str | None, list[tuple[dict, dict]]] = {
+        catalog: [step(*sources), names] for catalog, sources in _OWN_CODES.items()}
+    out[None] = [names, step("gcat_orgs")]
     return out
+
+
+def _find_operator(steps, value: str) -> int | None:
+    value = value.strip()
+    for exact, folded in steps:
+        oid = exact.get(value, folded.get(value.casefold()))
+        if oid is not None:
+            return oid
+    return None
+
+
+def _owner_operators(lookups, source: str, value: str) -> list[int]:
+    """The operators an owner claim names, the one that gets the credit first; empty when it
+    matches none.
+
+    GCAT gives some satellites two owners ("GSFC/ESA" for JWST) or a doubtful one ("NROC?"). Such
+    a value matches nothing as a whole, so it is taken apart and the first code that matches an
+    operator gets the credit. Crediting the first-listed organisation is a convention of ours, as
+    in identity/bus.py: GCAT does not document what the order means. The others are its partners.
+    The claim itself is left as GCAT wrote it, and the satellite's card shows it."""
+    steps = lookups.get(source, lookups[None])
+    whole = _find_operator(steps, value)
+    if whole is not None:
+        return [whole]
+    codes = gcat_owner_codes(value) if source == "gcat" else []
+    found = (_find_operator(steps, code) for code in codes)
+    return list(dict.fromkeys(oid for oid in found if oid is not None))
+
+
+def _country_level_operators(conn) -> set[int]:
+    """The operators with no class: a SATCAT owner code for a country or a placeholder, not an
+    organisation (api/routers/stories.py reads a null class the same way)."""
+    with conn.cursor() as cur:
+        cur.execute("SELECT operator_id FROM operator WHERE operator_class IS NULL")
+        return {row[0] for row in cur.fetchall()}
 
 
 def _relationship_map(conn) -> dict[int, tuple[int, object]]:
@@ -348,69 +456,96 @@ def _relationship_map(conn) -> dict[int, tuple[int, object]]:
     return out
 
 
-def _launch_dates(conn) -> dict[int, object]:
+def _lifetimes(conn) -> dict[int, tuple]:
+    """satellite_id -> (launch_date, decay_date), the decay date as this run resolved it."""
     with conn.cursor() as cur:
-        cur.execute("SELECT satellite_id, launch_date FROM satellite")
-        return {sid: ld for sid, ld in cur.fetchall()}
+        cur.execute("SELECT satellite_id, launch_date, decay_date FROM satellite")
+        return {sid: (launch, decay) for sid, launch, decay in cur.fetchall()}
 
 
 def _resolve_owner(conn, order, stats) -> None:
-    aliases = _alias_map(conn)
+    """Resolve each satellite's owner by source precedence and write its ownership periods, and the
+    partners of a joint satellite beside them.
+
+    A GCAT owner that matches no operator falls through to SATCAT's code, usually a country.
+    Those satellites are counted with their GCAT values, because the card then names a country
+    although GCAT knows the owner, and coverage still reads as complete."""
+    lookups = _owner_lookups(conn)
+    country_level = _country_level_operators(conn)
     rel = _relationship_map(conn)
-    launches = _launch_dates(conn)
+    lifetimes = _lifetimes(conn)
     data = _assertions(conn, "owner")
     unmatched = set()
+    fell_to_country = []
     resolved = 0
+    joint = 0
     with conn.cursor() as cur:
         for sat_id, by_source in data.items():
-            operator_id = None
-            fallback_value = None
+            named = []
+            missed = {}
             for src in order:
                 if src not in by_source:
                     continue
                 value = by_source[src][0]
-                if fallback_value is None:
-                    fallback_value = value
-                oid = aliases.get(value.strip().casefold())
-                if oid is not None:
-                    operator_id = oid
+                named = _owner_operators(lookups, src, value)
+                if named:
                     break
-            if operator_id is None:
-                if fallback_value is not None:
-                    unmatched.add(fallback_value)
+                missed[src] = value
+            if not named:
+                unmatched.update(list(missed.values())[:1])  # the most trusted source's value
                 continue
-            if _write_owner(cur, sat_id, operator_id, launches.get(sat_id), rel):
+            operator_id, *others = named
+            if "gcat" in missed and operator_id in country_level:
+                fell_to_country.append(missed["gcat"])
+            partners = [other for other in others if other not in country_level]
+            if _write_owner(cur, sat_id, operator_id, partners, *lifetimes[sat_id], rel):
                 resolved += 1
+                joint += bool(partners)
     stats["unmatched_owners"] = sorted(unmatched)
+    stats["gcat_owner_fell_to_country"] = {
+        "satellites": len(fell_to_country), "values": sorted(set(fell_to_country))}
     stats["operator_resolved"] = resolved
+    stats["joint_satellites"] = joint
 
 
-def _write_owner(cur, sat_id, operator_id, launch, rel) -> bool:
+def _write_owner(cur, sat_id, operator_id, partners, launch, decay, rel) -> bool:
+    """Write the satellite's ownership periods: its owner from launch on and, when that owner was
+    taken over, the buyer from the day the deal closed. A satellite that had come down by then
+    never belonged to the buyer (INTELSAT V F9 reentered in 1984, SES bought Intelsat in 2025),
+    so it keeps the one period. api/routers/conflicts.py and the two reports in quality/ draw the
+    line for a stale owner at the same place.
+
+    A partner gets a row of its own, role 'partner', from launch on. Every count on the site reads
+    the role 'owner', so a joint satellite is still counted once. A partner that buys the owner is
+    the owner from that day and no partner any more."""
     cur.execute(
         "DELETE FROM satellite_operator WHERE satellite_id = %s AND source = 'resolve' "
-        "AND role = 'owner'",
+        "AND role IN ('owner', 'partner')",
         (sat_id,),
     )
     if launch is None:
         return False  # cannot time-bound ownership without a launch date
-    if operator_id in rel and launch < rel[operator_id][1]:
-        parent_id, split = rel[operator_id]
-        _insert_owner(cur, sat_id, operator_id, launch, split)
-        _insert_owner(cur, sat_id, parent_id, split, None)
-    else:
-        _insert_owner(cur, sat_id, operator_id, launch, None)
+    parent_id, split = rel.get(operator_id, (None, None))
+    if not (split and launch < split and (decay is None or decay >= split)):
+        parent_id = split = None
+    _insert_role(cur, sat_id, operator_id, "owner", launch, split)
+    if split:
+        _insert_role(cur, sat_id, parent_id, "owner", split, None)
+    for partner_id in partners:
+        _insert_role(cur, sat_id, partner_id, "partner", launch,
+                     split if partner_id == parent_id else None)
     return True
 
 
-def _insert_owner(cur, sat_id, operator_id, valid_from, valid_to) -> None:
+def _insert_role(cur, sat_id, operator_id, role, valid_from, valid_to) -> None:
     cur.execute(
         """
         INSERT INTO satellite_operator
             (satellite_id, operator_id, role, valid_from, valid_to, source, confidence)
-        VALUES (%s, %s, 'owner', %s, %s, 'resolve', 1.00)
+        VALUES (%s, %s, %s, %s, %s, 'resolve', 1.00)
         ON CONFLICT (satellite_id, operator_id, role, valid_from) DO NOTHING
         """,
-        (sat_id, operator_id, valid_from, valid_to),
+        (sat_id, operator_id, role, valid_from, valid_to),
     )
 
 

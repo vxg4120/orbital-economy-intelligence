@@ -1,68 +1,80 @@
 {
   "3": {
-    "operator": { "operator_id": 3, "canonical_name": "Eutelsat", "country": "FR", "operator_class": "commercial" },
+    "operator": { "operator_id": 3, "canonical_name": "Eutelsat", "country": "France", "operator_class": "commercial", "fleet_total": 740, "fleet_on_orbit": 740, "fleet_active": 704 },
     "parents": [],
     "children": [
-      { "operator_id": 2, "canonical_name": "OneWeb", "relationship": "acquired_by", "valid_from": "2023-09-28", "valid_to": null }
+      { "operator_id": 2, "canonical_name": "OneWeb", "relationship": "merged_into", "valid_from": "2023-09-28", "valid_to": null }
     ],
-    "fleet_by_status": { "ACTIVE": 634, "SPARE": 9, "INACTIVE": 33, "DECAYED": 12 },
-    "fleet_by_regime": { "LEO": 620, "MEO": 0, "GEO": 60, "HEO": 8 },
+    "fleet_by_status": { "ACTIVE": 704, "INACTIVE": 33, "PARTIAL": 3 },
+    "fleet_by_regime": { "LEO": 686, "GEO": 52, "NO_ELEMENTS": 2 },
     "acquisitions": [
-      { "child": "OneWeb", "relationship": "acquired_by", "valid_from": "2023-09-28", "valid_to": null }
+      { "child": "OneWeb", "parent": "Eutelsat", "relationship": "merged_into", "valid_from": "2023-09-28", "valid_to": null }
     ],
     "top_satellites": [
-      { "satellite_id": 45440, "norad_id": 45440, "cospar_id": "2020-020S", "canonical_name": "OneWeb L3-015", "object_type": "PAYLOAD", "launch_date": "2020-03-21", "decay_date": null, "operator_name": "Eutelsat", "canonical_status": "ACTIVE" },
-      { "satellite_id": 45123, "norad_id": 45123, "cospar_id": "2020-008E", "canonical_name": "OneWeb L2-002", "object_type": "PAYLOAD", "launch_date": "2020-02-06", "decay_date": null, "operator_name": "Eutelsat", "canonical_status": "ACTIVE" },
-      { "satellite_id": 40128, "norad_id": 40128, "cospar_id": "2014-050A", "canonical_name": "EUTELSAT 3B", "object_type": "PAYLOAD", "launch_date": "2014-05-26", "decay_date": null, "operator_name": "Eutelsat", "canonical_status": "ACTIVE" }
+      { "satellite_id": 45440, "norad_id": 45440, "cospar_id": "2020-020S", "canonical_name": "OneWeb L3-015", "object_type": "PAYLOAD", "canonical_status": "ACTIVE" },
+      { "satellite_id": 49184, "norad_id": 49186, "cospar_id": "2021-083A", "canonical_name": "OneWeb L10-009", "object_type": "PAYLOAD", "canonical_status": "ACTIVE" },
+      { "satellite_id": 54226, "norad_id": 54259, "cospar_id": "2022-157A", "canonical_name": "Eutelsat 10B", "object_type": "PAYLOAD", "canonical_status": "ACTIVE" },
+      { "satellite_id": 59297, "norad_id": 59346, "cospar_id": "2024-059A", "canonical_name": "Eutelsat 36D", "object_type": "PAYLOAD", "canonical_status": "ACTIVE" },
+      { "satellite_id": 23537, "norad_id": 23537, "cospar_id": "1995-016B", "canonical_name": "Eutelsat HB1", "object_type": "PAYLOAD", "canonical_status": "INACTIVE" },
+      { "satellite_id": 28946, "norad_id": 28946, "cospar_id": "2006-007B", "canonical_name": "Hot Bird 7A", "object_type": "PAYLOAD", "canonical_status": "INACTIVE" },
+      { "satellite_id": 44624, "norad_id": 44624, "cospar_id": "2019-067A", "canonical_name": "EUTELSAT 5 West B", "object_type": "PAYLOAD", "canonical_status": "PARTIAL" }
     ],
     "congestion": {"fleet_in_field": 708, "shells": 25, "neighbours_per_satellite": 340.6, "own_per_satellite": 297.6, "others_per_satellite": 43.0, "unattributed_per_satellite": 0.0, "top_neighbours": [{"operator_id": 9004, "canonical_name": "Zhongguo Weixing Wangluo Jituan YG", "per_satellite": 27.1}, {"operator_id": 10, "canonical_name": "SES", "per_satellite": 2.4}, {"operator_id": 9005, "canonical_name": "Indian Space Research Organization", "per_satellite": 0.7}], "main_shell": {"alt_km_from": 1200, "alt_km_to": 1250, "inc_deg_from": 85, "inc_deg_to": 90, "operator_objects": 334, "objects": 335, "tied_shells": 1, "tied_crowded_shells": 1}, "exposure_score": 0.0201, "field_objects": 16997}
   },
   "10": {
-    "operator": { "operator_id": 10, "canonical_name": "SES", "country": "LU", "operator_class": "commercial" },
+    "operator": { "operator_id": 10, "canonical_name": "SES", "country": "Luxembourg", "operator_class": "commercial", "fleet_total": 428, "fleet_on_orbit": 402, "fleet_active": 366 },
     "parents": [],
     "children": [
       { "operator_id": 11, "canonical_name": "Intelsat", "relationship": "acquired_by", "valid_from": "2025-07-17", "valid_to": null }
     ],
-    "fleet_by_status": { "ACTIVE": 366, "SPARE": 12, "INACTIVE": 34, "GRAVEYARD": 16 },
-    "fleet_by_regime": { "LEO": 0, "MEO": 26, "GEO": 372, "HEO": 30 },
+    "fleet_by_status": { "ACTIVE": 366, "DECAYED": 26, "GRAVEYARD": 16, "SPARE": 12, "INACTIVE": 8 },
+    "fleet_by_regime": { "GEO": 374, "MEO": 26, "NO_ELEMENTS": 2 },
     "acquisitions": [
-      { "child": "Intelsat", "relationship": "acquired_by", "valid_from": "2025-07-17", "valid_to": null }
+      { "child": "Intelsat", "parent": "SES", "relationship": "acquired_by", "valid_from": "2025-07-17", "valid_to": null }
     ],
     "top_satellites": [
-      { "satellite_id": 23528, "norad_id": 23528, "cospar_id": "1995-023A", "canonical_name": "INTELSAT 701", "object_type": "PAYLOAD", "launch_date": "1995-05-17", "decay_date": null, "operator_name": "SES", "canonical_status": "GRAVEYARD" },
-      { "satellite_id": 40128, "norad_id": 40128, "cospar_id": "2014-050A", "canonical_name": "O3B FM9", "object_type": "PAYLOAD", "launch_date": "2014-07-10", "decay_date": null, "operator_name": "SES", "canonical_status": "SPARE" },
-      { "satellite_id": 1317, "norad_id": 1317, "cospar_id": "1965-028A", "canonical_name": "INTELSAT I (EARLY BIRD)", "object_type": "PAYLOAD", "launch_date": "1965-04-06", "decay_date": null, "operator_name": "SES", "canonical_status": "INACTIVE" }
+      { "satellite_id": 28358, "norad_id": 28358, "cospar_id": "2004-022A", "canonical_name": "INTELSAT 10-02", "object_type": "PAYLOAD", "canonical_status": "ACTIVE" },
+      { "satellite_id": 37775, "norad_id": 37775, "cospar_id": "2011-041A", "canonical_name": "Astra 1N", "object_type": "PAYLOAD", "canonical_status": "ACTIVE" },
+      { "satellite_id": 43231, "norad_id": 43231, "cospar_id": "2018-024A", "canonical_name": "O3b 15", "object_type": "PAYLOAD", "canonical_status": "ACTIVE" },
+      { "satellite_id": 1317, "norad_id": 1317, "cospar_id": "1965-028A", "canonical_name": "INTELSAT I (EARLY BIRD)", "object_type": "PAYLOAD", "canonical_status": "INACTIVE" },
+      { "satellite_id": 23528, "norad_id": 23528, "cospar_id": "1995-023A", "canonical_name": "INTELSAT 701", "object_type": "PAYLOAD", "canonical_status": "GRAVEYARD" },
+      { "satellite_id": 23842, "norad_id": 23842, "cospar_id": "1996-021A", "canonical_name": "Astra 1F", "object_type": "PAYLOAD", "canonical_status": "INACTIVE" },
+      { "satellite_id": 27557, "norad_id": 27557, "cospar_id": "2002-053A", "canonical_name": "Astra 1K", "object_type": "PAYLOAD", "canonical_status": "DECAYED" },
+      { "satellite_id": 40128, "norad_id": 40128, "cospar_id": "2014-050A", "canonical_name": "O3B FM9", "object_type": "PAYLOAD", "canonical_status": "SPARE" }
     ],
     "congestion": {"fleet_in_field": 111, "shells": 7, "neighbours_per_satellite": 306.2, "own_per_satellite": 52.8, "others_per_satellite": 253.4, "unattributed_per_satellite": 0.0, "top_neighbours": [{"operator_id": 3, "canonical_name": "Eutelsat", "per_satellite": 15.4}, {"operator_id": 9005, "canonical_name": "Indian Space Research Organization", "per_satellite": 12.9}, {"operator_id": 9006, "canonical_name": "ZRJ Zhanlue Zhichi Budui", "per_satellite": 10.9}], "main_shell": {"alt_km_from": 35750, "alt_km_to": 35800, "inc_deg_from": 0, "inc_deg_to": 5, "operator_objects": 71, "objects": 464, "tied_shells": 1, "tied_crowded_shells": 1}, "exposure_score": 0.0181, "field_objects": 16997}
   },
   "1": {
-    "operator": { "operator_id": 1, "canonical_name": "SpaceX", "country": "US", "operator_class": "commercial" },
+    "operator": { "operator_id": 1, "canonical_name": "SpaceX", "country": "United States", "operator_class": "commercial", "fleet_total": 13675, "fleet_on_orbit": 11219, "fleet_active": 10851 },
     "parents": [],
     "children": [],
-    "fleet_by_status": { "ACTIVE": 7681, "SPARE": 41, "INACTIVE": 120, "DECAYED": 5169 },
-    "fleet_by_regime": { "LEO": 7842, "MEO": 0, "GEO": 0, "HEO": 0 },
+    "fleet_by_status": { "ACTIVE": 10851, "DECAYED": 2456, "PARTIAL": 368 },
+    "fleet_by_regime": { "LEO": 10600, "HEO": 22, "NO_ELEMENTS": 597 },
     "acquisitions": [],
     "top_satellites": [
-      { "satellite_id": 44713, "norad_id": 44713, "cospar_id": "2019-074A", "canonical_name": "STARLINK-1007", "object_type": "PAYLOAD", "launch_date": "2019-11-11", "decay_date": null, "operator_name": "SpaceX", "canonical_status": "ACTIVE" },
-      { "satellite_id": 44219, "norad_id": 44219, "cospar_id": "2019-029A", "canonical_name": "STARLINK-44", "object_type": "PAYLOAD", "launch_date": "2019-05-24", "decay_date": "2020-10-27", "operator_name": "SpaceX", "canonical_status": "DECAYED" },
-      { "satellite_id": 48120, "norad_id": 48120, "cospar_id": "2021-024A", "canonical_name": "STARLINK-1855", "object_type": "PAYLOAD", "launch_date": "2021-03-14", "decay_date": null, "operator_name": "SpaceX", "canonical_status": "ACTIVE" }
+      { "satellite_id": 44713, "norad_id": 44713, "cospar_id": "2019-074A", "canonical_name": "STARLINK-1007", "object_type": "PAYLOAD", "canonical_status": "ACTIVE" },
+      { "satellite_id": 59967, "norad_id": 60016, "cospar_id": "2024-111A", "canonical_name": "Starlink Group 10-1-01", "object_type": "PAYLOAD", "canonical_status": "ACTIVE" },
+      { "satellite_id": 59968, "norad_id": 60017, "cospar_id": "2024-111B", "canonical_name": "Starlink Group 10-1-02", "object_type": "PAYLOAD", "canonical_status": "ACTIVE" },
+      { "satellite_id": 37244, "norad_id": 37244, "cospar_id": "2010-066A", "canonical_name": "Dragon C101", "object_type": "PAYLOAD", "canonical_status": "DECAYED" },
+      { "satellite_id": 39272, "norad_id": 39272, "cospar_id": "2013-055H", "canonical_name": "Falcon 9 insulation", "object_type": "DEBRIS", "canonical_status": "DECAYED" },
+      { "satellite_id": 44242, "norad_id": 44242, "cospar_id": "2019-029H", "canonical_name": "Starlink V0.9-08", "object_type": "PAYLOAD", "canonical_status": "DECAYED" },
+      { "satellite_id": 48120, "norad_id": 48120, "cospar_id": "2021-027AE", "canonical_name": "Starlink V1.0-L23-29", "object_type": "PAYLOAD", "canonical_status": "PARTIAL" },
+      { "satellite_id": 59976, "norad_id": 60025, "cospar_id": "2024-111K", "canonical_name": "Starlink Group 10-1-10", "object_type": "PAYLOAD", "canonical_status": "DECAYED" }
     ],
-    "congestion": {"fleet_in_field": 10622, "shells": 35, "neighbours_per_satellite": 2893.7, "own_per_satellite": 2755.3, "others_per_satellite": 138.3, "unattributed_per_satellite": 0.0, "top_neighbours": [{"operator_id": 9001, "canonical_name": "United States", "per_satellite": 66.7}, {"operator_id": 9002, "canonical_name": "Planet Labs", "per_satellite": 6.9}, {"operator_id": 9003, "canonical_name": "People's Republic of China", "per_satellite": 3.8}], "main_shell": {"alt_km_from": 450, "alt_km_to": 500, "inc_deg_from": 50, "inc_deg_to": 55, "operator_objects": 4057, "objects": 4177, "tied_shells": 1, "tied_crowded_shells": 1}, "exposure_score": 0.1703, "field_objects": 16997}
+    "congestion": {"fleet_in_field": 10622, "shells": 35, "neighbours_per_satellite": 2893.7, "own_per_satellite": 2755.3, "others_per_satellite": 138.3, "unattributed_per_satellite": 0.0, "top_neighbours": [{"operator_id": 9001, "canonical_name": "United States", "per_satellite": 66.7}, {"operator_id": 20, "canonical_name": "Planet Labs", "per_satellite": 6.9}, {"operator_id": 9003, "canonical_name": "People's Republic of China", "per_satellite": 3.8}], "main_shell": {"alt_km_from": 450, "alt_km_to": 500, "inc_deg_from": 50, "inc_deg_to": 55, "operator_objects": 4057, "objects": 4177, "tied_shells": 1, "tied_crowded_shells": 1}, "exposure_score": 0.1703, "field_objects": 16997}
   },
   "2": {
-    "operator": { "operator_id": 2, "canonical_name": "OneWeb", "country": "UK", "operator_class": "commercial" },
+    "operator": { "operator_id": 2, "canonical_name": "OneWeb", "country": "United Kingdom", "operator_class": "commercial", "fleet_total": 0, "fleet_on_orbit": 0, "fleet_active": 0 },
     "parents": [
-      { "operator_id": 3, "canonical_name": "Eutelsat", "relationship": "acquired_by", "valid_from": "2023-09-28", "valid_to": null }
+      { "operator_id": 3, "canonical_name": "Eutelsat", "relationship": "merged_into", "valid_from": "2023-09-28", "valid_to": null }
     ],
     "children": [],
-    "fleet_by_status": { "ACTIVE": 612, "SPARE": 8, "INACTIVE": 10, "DECAYED": 4 },
-    "fleet_by_regime": { "LEO": 634, "MEO": 0, "GEO": 0, "HEO": 0 },
+    "fleet_by_status": {},
+    "fleet_by_regime": {},
     "acquisitions": [
-      { "parent": "Eutelsat", "relationship": "acquired_by", "valid_from": "2023-09-28", "valid_to": null }
+      { "child": "OneWeb", "parent": "Eutelsat", "relationship": "merged_into", "valid_from": "2023-09-28", "valid_to": null }
     ],
-    "top_satellites": [
-      { "satellite_id": 45440, "norad_id": 45440, "cospar_id": "2020-020S", "canonical_name": "OneWeb L3-015", "object_type": "PAYLOAD", "launch_date": "2020-03-21", "decay_date": null, "operator_name": "Eutelsat", "canonical_status": "ACTIVE" }
-    ],
+    "top_satellites": [],
     "congestion": null
   }
 }

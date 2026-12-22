@@ -514,7 +514,7 @@ backups nightly (newest 2026-11-11 02:43 UTC). Containers rebuilt 20:51 UTC.
   /api/reentries/upcoming and the "Reentering soon" panel; Codex verify pass and a review
   workflow applied (spec decision log). Deployed d98a45d at 04:53 UTC on 2026-11-22, migration
   0029 applied; the panel stays hidden until the first pull lands.
-- [ ] After the Wednesday 2026-11-25 19:10 UTC nightly: one OK decay_60day run, the
+- [x] After the Wednesday 2026-11-25 19:10 UTC nightly: one OK decay_60day run, the
   "reentry predictions:" summary line without "!!", the Historical pull and the claims counts
   unchanged from the night before (baseline 2026-11-22: 315 actual-decay rows, 704 open
   spacetrack_decay claims), /api/reentries/upcoming 200 in under 1 s, and a real sample
@@ -695,7 +695,7 @@ Nothing is running: no workflow, no background job, no uncommitted change in eit
   - [x] Landing re-baked and live (space 544ec19): 71,397 satellites and 13.6M element sets.
         check_landing passes.
   - [x] Spec docs/specs/gcat-extended-catalog.md: production criterion ticked, status done.
-- [ ] After CelesTrak lists NORAD 101358 to 101384, confirm they stay one satellite each and
+- [x] After CelesTrak lists NORAD 101358 to 101384, confirm they stay one satellite each and
       the build exits 0. The upsert means this should need no action.
       2026-11-18 04:35 UTC: still unlisted. CelesTrak reaches 101410, but its new numbers are
       other objects (launches 2026-257 and 2026-258 and debris), and no COSPAR is held by two
@@ -825,3 +825,102 @@ Nothing is running: no workflow, no background job, no uncommitted change in eit
       corpus's total, so Next no longer lands on "Nothing on this page".
 - [x] CI's web job runs the Python tests that serve the built shell (they skipped in every
       Python job, which has no build); REQUIRE_WEB_DIST turns a missing build into a failure.
+
+# Share cards, the bus page's place and a page for the guides, 2026-12-22 (docs/specs/share-cards.md)
+
+- [x] A link to a satellite, an operator or a bus previews with its own picture: /og/{page}.png
+      (api/share_card.py) is drawn from the facts its page head uses, and og:image names it.
+      web/public/og.png is drawn by the same code and carries no number; a test fails when it was
+      drawn for another design or address.
+- [ ] After the deploy, paste a satellite link into one chat app and one social network and look.
+- [x] The heatmap's tooltip follows the pointer again. The page's fade-in kept a transform, and a
+      transform makes position: fixed relative to its own element.
+- [x] A GCAT file that was cut short is refused, an FCC portal that hangs is given up on, and the two
+      small feeds are checked for completeness.
+- [x] /buses keeps its board, page and search in the address, and a picked cohort is scrolled to.
+- [x] vibcreates.com/blog/ lists the guides, and the footers' "Writing" opens it. Until now it opened
+      the first guide, and /blog/ was a 404. A test fails when a guide is missing there.
+- [x] tests/test_landing_cards.py finds every landing page itself: share picture, card type, links
+      and anchors.
+
+Checked on the live site the same day:
+- [x] /api/reentries/upcoming: 200 in 0.7 to 0.9 s, 226 rows from the pull of Wednesday 2026-12-16.
+      The summary line and the claim counts are in the server's log, which was not read, and the
+      test fixture is still made up.
+- [x] NORAD 101358 to 101384 are listed by CelesTrak: 27 numbers, 27 satellites, no COSPAR id twice.
+- [x] 56915 carries no GCAT decay claim any more: GCAT corrected the row.
+- [ ] The live app is still the build of late November. Nothing merged on or after 2026-12-17 is on
+      it: a satellite page has the general title, an unknown id answers 200, and /sitemap.xml lists
+      only the sections. The items above about the first deploy, the head statement and the merge-log
+      read wait for that deploy.
+
+# One round over the whole app: truth, finding things, and a site that survives its nights, 2026-12-22
+
+Why: a review of everything added since November found owners, statuses and dates on the site that the
+catalogs contradict, lists that forgot where the reader was, and failures at night that nobody heard of.
+
+## Whose satellite it is, and what became of it
+- [x] A joint or doubtful GCAT owner ("GSFC/ESA", "NROC?") goes to the first organisation listed, as in
+      identity/bus.py, and no longer to the country in SATCAT. About 2,057 objects are credited to a country
+      today; most move at the first nightly. The page names the partners, and a partner's page lists the
+      satellites it takes part in.
+- [x] Each catalog's owner codes are looked up among its own codes first: ten US Missile Defense Agency
+      satellites leave the Canadian company MDA, thirteen Hughes satellites leave EchoStar (migration 0030).
+- [x] A satellite that was gone before a takeover stays with the owner it had.
+- [x] A status that no catalog gives any more becomes unknown. SATCAT corrects a stored COSPAR id and launch
+      date. Page heads and share pictures say reentered, landed, broke up or "no longer in orbit", and give a
+      day only when a catalog gave one.
+- [x] Countries and operators are written out. An owner code without an organisation behind it is called an
+      owner code, not a satellite operator, and leaves the sitemap.
+- [x] Amazon's network is called Amazon Leo, and a satellite that loses altitude is not called decaying: many
+      are lowered by their operator.
+
+## Finding things, and finding the way back
+- [x] Search finds a satellite by any catalog's name (migration 0033, pg_trgm) and an operator by any name,
+      code or alias. An operator's page lists its whole fleet, by status.
+- [x] Page, sort, filter and search of every list are in the address, a link opens at the top, Back returns to
+      the place that was left, and a picked row is brought into sight.
+- [x] /reentries: every predicted reentry, week by week. /reachability: any satellite's next passes, passes
+      under way with their real rise and set, and how many satellites are up in all.
+- [x] The Overview says what changed in the catalogs last night (GET /api/changes, docs/specs/nightly-changes.md).
+- [x] The congestion map names its five fullest shells and who owns most of each.
+- [x] Pages print as dark ink on white paper. With one satellite, operator or bus open, only that one prints.
+
+## Nights and restarts
+- [x] SATCAT, GP and GCAT files that are empty, malformed or cut short are refused and reported. A real shrink is
+      accepted by hand: `ingest_all.py --source satcat --accept-shrink`. A failed or hanging FCC harvest ends as an
+      error and is asked again the next night.
+- [x] The container migrates the database when it starts, serves either way, and tries a failed migration again
+      every five minutes. Pages held in memory are served while the database restarts.
+- [x] scripts/build_bus.py installs the bus views it ships with. Bus benchmarks are v1.11: time to operational
+      needs the whole climb on record, and there is no disposal rate before July 2031.
+- [x] restore-remote.sh stops on a bad dump. Landing: contrast, share pictures, cache rule, 404 links.
+
+## After the deploy (deploy/README.md, "Update after a git push")
+- [ ] **Deploy before the bus build of January, about 07:13 UTC on 2027-01-01.** That build freezes January's row
+      and a frozen row is never rewritten: under the old code it would keep the wrong time-to-operational figures.
+- [ ] Repeat the log check until `Uvicorn running`, reload Caddy, run scripts/check_landing.py, then
+      `docker compose exec -T oei-api python scripts/build_bus.py` so that the figures match v1.11 at once.
+- [ ] After the first nightly: read "GCAT owners credited to a country" and "status withdrawn" in refresh.log, look at
+      the new cohort sizes on /buses, refresh the stale-owner count in README.md, and check "What changed" on the
+      Overview against /api/changes.
+- [ ] `SELECT code, short_name, name, e_name FROM raw_gcat_orgs WHERE code IN ('HCG','HSES')`: if HCG is the old
+      Hughes, move its six satellites as migration 0030 did for HCI.
+- [ ] Time a few searches and the first sweep of /reachability on production; both were measured on planted data.
+- [ ] Retake the four pictures in docs/img from the live site; the ones in the README are of November.
+
+## Open
+- [ ] Decisions on the bus figures: is 14 days to the first element set too strict for shared launches (ICEYE has no
+      value), is 90 days long enough for a parking orbit, and does the 7-day rule stay.
+- [ ] GCAT's codes E and C (exploded, collided) carry the day of the breakup, and the site reads it as a reentry:
+      Fengyun-1C "reentered 2007-01-11" while its pieces are still up. A change is ready on branch fix/breakups; it
+      reverses a decision of 2026-10-16, so it waits for Vib.
+- [x] Caddy's access log kept the lat and lon of /reachability and its requests beside the client address. It
+      drops both now, from the address and from the Referer (22 tests against a real Caddy 2.11.9).
+- [ ] The log files from before that reload still hold places. They roll out by themselves at 25 MiB each; to be
+      rid of them at once: `docker compose exec caddy sh -c 'rm /data/access/orbital-*.log*'`.
+- [ ] satellite_status_history stores one row per satellite per night; only the display is folded.
+- [ ] scripts/build_gold_queue.py has its own owner map and joins on the raw GCAT status ("R?").
+- [ ] Only three operators have a curated English name (web/public/operator-names.json).
+- [ ] A decay date known only to the month reads as an exact day on /reachability.
+- [ ] Checked in Chromium only: no Safari, Firefox or real phone.

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { emptyCopy } from "../lib/filingsCopy";
 
 /** The empty-state copy for the pending-filings list is chosen from the filter the page answered
@@ -23,5 +23,23 @@ describe("emptyCopy", () => {
       message: "The pending queue is empty.",
       clearable: false,
     });
+  });
+});
+
+/** Offline, a page is cut out of the fixture the way the API cuts it out of the table. */
+describe("the offline list", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("comes in pages", async () => {
+    vi.stubEnv("VITE_API_MOCK", "1");
+    vi.resetModules();
+    const { getPendingFilings } = await import("../api/client");
+    const page = async (offset: number) => {
+      const { rows, total } = await getPendingFilings("", "", 10, offset);
+      return [rows.length, total];
+    };
+    expect(await page(0)).toEqual([10, 31]);
+    expect(await page(20)).toEqual([5, 31]); // the fixture holds 25 of the 31
+    expect(await page(800)).toEqual([0, 31]);
   });
 });

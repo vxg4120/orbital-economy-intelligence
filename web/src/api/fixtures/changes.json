@@ -1,0 +1,193 @@
+{
+  "as_of": "2026-10-16",
+  "feeds": [
+    {
+      "source": "satcat",
+      "as_of": "2026-10-16",
+      "since": "2026-10-15",
+      "opened": 171,
+      "left_out": null
+    },
+    {
+      "source": "gcat",
+      "as_of": "2026-10-16",
+      "since": "2026-10-15",
+      "opened": 24,
+      "left_out": null
+    },
+    {
+      "source": "spacetrack_decay",
+      "as_of": "2026-10-16",
+      "since": null,
+      "opened": 4,
+      "left_out": null
+    }
+  ],
+  "cataloged": {
+    "total": 38,
+    "payloads": 37,
+    "rows": [
+      {
+        "satellite_id": 26218015,
+        "name": "OBJECT A",
+        "cospar_id": "2026-234A",
+        "object_type": "PAYLOAD",
+        "launched": "2026-10-14"
+      },
+      {
+        "satellite_id": 26217959,
+        "name": "STARLINK-38435",
+        "cospar_id": "2026-232A",
+        "object_type": "PAYLOAD",
+        "launched": "2026-10-13"
+      },
+      {
+        "satellite_id": 26218016,
+        "name": "OBJECT B",
+        "cospar_id": "2026-234B",
+        "object_type": "PAYLOAD",
+        "launched": "2026-10-14"
+      },
+      {
+        "satellite_id": 26217960,
+        "name": "STARLINK-38436",
+        "cospar_id": "2026-232B",
+        "object_type": "PAYLOAD",
+        "launched": "2026-10-13"
+      },
+      {
+        "satellite_id": 26218017,
+        "name": "OBJECT C",
+        "cospar_id": "2026-234C",
+        "object_type": "PAYLOAD",
+        "launched": "2026-10-14"
+      },
+      {
+        "satellite_id": 26217961,
+        "name": "STARLINK-38437",
+        "cospar_id": "2026-232C",
+        "object_type": "PAYLOAD",
+        "launched": "2026-10-13"
+      },
+      {
+        "satellite_id": 26218018,
+        "name": "OBJECT D",
+        "cospar_id": "2026-234D",
+        "object_type": "PAYLOAD",
+        "launched": "2026-10-14"
+      },
+      {
+        "satellite_id": 26217962,
+        "name": "STARLINK-38438",
+        "cospar_id": "2026-232D",
+        "object_type": "PAYLOAD",
+        "launched": "2026-10-13"
+      },
+      {
+        "satellite_id": 26218019,
+        "name": "OBJECT E",
+        "cospar_id": "2026-234E",
+        "object_type": "PAYLOAD",
+        "launched": "2026-10-14"
+      },
+      {
+        "satellite_id": 26217963,
+        "name": "STARLINK-38439",
+        "cospar_id": "2026-232E",
+        "object_type": "PAYLOAD",
+        "launched": "2026-10-13"
+      }
+    ]
+  },
+  "renamed": {
+    "total": 3,
+    "payloads": 3,
+    "rows": [
+      {
+        "satellite_id": 25937012,
+        "name": "SDA-NG-T1TL-301",
+        "cospar_id": "2026-231A",
+        "object_type": "PAYLOAD",
+        "was": "OBJECT A"
+      },
+      {
+        "satellite_id": 24673298,
+        "name": "NEONSAT-02",
+        "cospar_id": "2026-229A",
+        "object_type": "PAYLOAD",
+        "was": "OBJECT A"
+      },
+      {
+        "satellite_id": 22989032,
+        "name": "USA 708",
+        "cospar_id": "2026-228A",
+        "object_type": "PAYLOAD",
+        "was": "OBJECT A"
+      }
+    ]
+  },
+  "status": {
+    "total": 3,
+    "payloads": 3,
+    "rows": [
+      {
+        "satellite_id": 22568117,
+        "name": "STARLINK-40083",
+        "cospar_id": "2026-225A",
+        "object_type": "PAYLOAD",
+        "status": "ACTIVE",
+        "was": null
+      },
+      {
+        "satellite_id": 44714,
+        "name": "Starlink V1.0-L1-2",
+        "cospar_id": "2019-074B",
+        "object_type": "PAYLOAD",
+        "status": "INACTIVE",
+        "was": "ACTIVE"
+      },
+      {
+        "satellite_id": 22568118,
+        "name": "STARLINK-40084",
+        "cospar_id": "2026-225B",
+        "object_type": "PAYLOAD",
+        "status": "ACTIVE",
+        "was": null
+      }
+    ]
+  },
+  "reentered": {
+    "total": 4,
+    "payloads": 3,
+    "rows": [
+      {
+        "satellite_id": 45100,
+        "name": "Starlink V1.0-L3-12",
+        "cospar_id": "2020-006M",
+        "object_type": "PAYLOAD",
+        "date": "2026-10-14"
+      },
+      {
+        "satellite_id": 51798,
+        "name": "Wenchang yi hao 01 xing",
+        "cospar_id": "2022-019F",
+        "object_type": "PAYLOAD",
+        "date": "2026-10-14"
+      },
+      {
+        "satellite_id": 61707,
+        "name": "SITRO-AIS-42",
+        "cospar_id": "2024-199AB",
+        "object_type": "PAYLOAD",
+        "date": "2026-10-13"
+      },
+      {
+        "satellite_id": 26217001,
+        "name": "Falcon 9 Stage 2",
+        "cospar_id": "2026-224B",
+        "object_type": "ROCKET_BODY",
+        "date": "2026-10-15"
+      }
+    ]
+  }
+}

@@ -5,7 +5,7 @@
       "manufacturer_slug": "spx",
       "manufacturer_name": "SpaceX",
       "manufacturer_group_code": "SPX",
-      "manufacturer_country": "US",
+      "manufacturer_country": "United States",
       "org_count": 3,
       "bus_model_count": 10,
       "fleet_total": 12835,
@@ -536,7 +536,7 @@
         },
         "disposal": {
           "n": 0,
-          "of": 1805
+          "of": 12835
         }
       },
       "receipts": "/api/buses/spx/provenance?metric=fleet"
@@ -570,7 +570,7 @@
       "manufacturer_slug": "onewus",
       "manufacturer_name": "One Web",
       "manufacturer_group_code": "ONEWUS",
-      "manufacturer_country": "US",
+      "manufacturer_country": "United States",
       "org_count": 1,
       "bus_model_count": 1,
       "fleet_total": 650,
@@ -1035,7 +1035,7 @@
         },
         "disposal": {
           "n": 0,
-          "of": 2
+          "of": 650
         }
       },
       "receipts": "/api/buses/onewus/provenance?metric=fleet"
@@ -1055,7 +1055,7 @@
       "manufacturer_slug": "plan",
       "manufacturer_name": "Planet",
       "manufacturer_group_code": "PLAN",
-      "manufacturer_country": "US",
+      "manufacturer_country": "United States",
       "org_count": 1,
       "bus_model_count": 3,
       "fleet_total": 551,
@@ -1532,7 +1532,7 @@
         },
         "disposal": {
           "n": 0,
-          "of": 422
+          "of": 551
         }
       },
       "receipts": "/api/buses/plan/provenance?metric=fleet"
@@ -2009,7 +2009,7 @@
         },
         "disposal": {
           "n": 0,
-          "of": 187
+          "of": 2760
         }
       },
       "receipts": "/api/buses/starlink-v2m/provenance?metric=fleet"
@@ -2487,7 +2487,7 @@
         },
         "disposal": {
           "n": 0,
-          "of": 2
+          "of": 666
         }
       },
       "receipts": "/api/buses/arrow/provenance?metric=fleet"

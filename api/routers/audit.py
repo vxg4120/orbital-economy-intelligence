@@ -6,14 +6,16 @@ thesis:
 
   a. kuiper_milestone   -- Amazon's Kuiper deployment vs the FCC 50%-by-2026-07-30 obligation
                            (1,616 satellites). Each bird is bucketed by its current orbit into
-                           at-shell / raising / deorbited so the "how close are they really" story is
-                           legible, not just a raw launched count.
+                           at-shell / raising / deorbited / other, which add up to the raw launched
+                           count, so the "how close are they really" story is legible.
   b. lingering_leaderboard -- per benchmark operator, INACTIVE LEO payloads still loitering with a
                            perigee above 500 km (i.e. parked high, not deorbiting) -- the objects a
                            responsible operator would have lowered by now.
   c. active_but_decaying -- objects the catalog still calls ACTIVE whose physics says otherwise:
-                           they have left their operational plateau and are still sinking. "Catalog
-                           says active, physics says decaying."
+                           their mean altitude is at least 15 km below their first 90 days on record
+                           and the mean of the last 14 days is more than 0.25 km below that of the 14
+                           days before. "Catalog says active, physics says decaying." The second test
+                           asks for a real fall because a held orbit wobbles by metres.
 
 All queries filter by NORAD / operator first and only touch the multi-million-row ``sat_daily`` for
 (c) and the Kuiper settle-check, so the endpoint stays a few-seconds live read rather than a scan.
@@ -22,7 +24,7 @@ All queries filter by NORAD / operator first and only touch the multi-million-ro
 from fastapi import APIRouter, Depends
 
 from api import cache
-from api.deps import get_db
+from api.deps import optional_db
 
 router = APIRouter(prefix="/audit", tags=["audit"])
 
@@ -41,7 +43,9 @@ BENCHMARK_OPERATORS = [
 # authorization that a missed milestone would trigger. Operational shell is a ~630 km circular
 # orbit; a bird is "at shell" when its mean altitude sits within +/-15 km of that band AND has
 # settled there (its trailing-14-day mean altitude is in-band too), mirroring the +/-15 km in-band
-# test v_time_to_operational uses for time-to-operational.
+# test v_time_to_operational uses for time-to-operational. In the band but not settled there is
+# still "raising"; "other" is above the band or without an element set (launched days ago), so the
+# parts add up to deployed_total.
 KUIPER_OPERATOR = "Amazon"
 KUIPER_REQUIRED = 1616
 KUIPER_DEADLINE = "2026-07-30"
@@ -104,7 +108,8 @@ SELECT
     ) AS at_shell,
     count(*) FILTER (
         WHERE COALESCE(ls.canonical_status, 'UNKNOWN') <> 'DECAYED'
-          AND le.alt IS NOT NULL AND le.alt < %(lo)s
+          AND (le.alt < %(lo)s
+               OR (le.alt <= %(hi)s AND t.trail_alt NOT BETWEEN %(lo)s AND %(hi)s))
     ) AS raising,
     count(*) FILTER (WHERE f.launch_date > current_date - interval '30 days') AS deployed_last_30d,
     count(*) FILTER (
@@ -171,9 +176,12 @@ LIMIT 6
 # ACTIVE-status objects in post-plateau decay. Operationalised over sat_daily per NORAD:
 #   * sma_first -- first-90-day mean sma -- the object's early / operational plateau baseline
 #   * sma_last  -- trailing-14-day mean sma is at least 15 km BELOW that baseline: left the plateau
-#   * still declining -- sma_last is below sma_prev, the immediately preceding 14-day window's mean,
-#                        so an object that has bottomed out / already re-entered (gone flat) does NOT
-#                        count.
+#   * still declining -- sma_last is more than 0.25 km below sma_prev, the immediately preceding
+#                        14-day window's mean, so an object that has bottomed out / already
+#                        re-entered (gone flat) does NOT count. Any fall at all used to pass, and
+#                        Starlinks that were lowered once and are held there passed or failed on
+#                        noise: on 2026-12-22 held orbits moved by up to 119 m between the two
+#                        windows, and the slowest real descents found by 770 m.
 # Restricted to objects whose latest canonical status is still ACTIVE: the catalog-vs-physics gap.
 # One pass over sat_daily: a windowed min/max day per NORAD feeds the three conditional-average
 # windows, so the multi-million-row aggregate is scanned once rather than per-window.
@@ -207,7 +215,7 @@ JOIN satellite s ON s.norad_id = agg.norad_id
 JOIN ls ON ls.satellite_id = s.satellite_id
 WHERE ls.canonical_status = 'ACTIVE'
   AND agg.sma_last <= agg.sma_first - 15
-  AND agg.sma_last < agg.sma_prev
+  AND agg.sma_last < agg.sma_prev - 0.25
 """
 
 
@@ -235,6 +243,7 @@ def _build_summary(db) -> dict:
             "at_shell": k["at_shell"],
             "raising": k["raising"],
             "deorbited": k["deorbited"],
+            "other": k["deployed_total"] - k["at_shell"] - k["raising"] - k["deorbited"],
             "deployed_total": k["deployed_total"],
             "deployed_last_30d": k["deployed_last_30d"],
             "deployed_by_deadline": k["deployed_by_deadline"],
@@ -250,5 +259,5 @@ _summary_cache = cache.register("audit_summary", _build_summary)
 
 
 @router.get("/summary")
-def audit_summary(db=Depends(get_db)):
+def audit_summary(db=Depends(optional_db)):
     return _summary_cache.get(db)

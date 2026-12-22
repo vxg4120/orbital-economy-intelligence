@@ -96,6 +96,11 @@
 	handle {
 		root * /srv/landing
 		header /fonts/* Cache-Control "public, max-age=31536000, immutable"
+		# Everything else changes under its own name. Left unsaid, a browser keeps a file for
+		# about a tenth of its age, and after a deploy shows the new page with the old
+		# stylesheet. With no-cache it asks first, and an unchanged file is a 304.
+		@revalidate not path /fonts/*
+		header @revalidate Cache-Control "no-cache"
 		file_server
 	}
 	# Unknown paths get the site's own 404 page instead of Caddy's bare status line.
@@ -108,6 +113,8 @@
 		handle @notfound {
 			root * /srv/landing
 			rewrite * /404.html
+			# a missing font would carry the year above, and stay missing once it is back
+			header Cache-Control "no-cache"
 			file_server
 		}
 	}
@@ -125,7 +132,22 @@ www.{$BASE_DOMAIN} {
 			roll_size 25MiB
 			roll_keep 5
 		}
-		format json
+		# The place a visitor asks about on /reachability is in the address of the page and of its
+		# requests. The log has the visitor's own address too, so it keeps each request without
+		# the place.
+		format filter {
+			wrap json
+			fields {
+				request>uri query {
+					delete lat
+					delete lon
+				}
+				request>headers>Referer query {
+					delete lat
+					delete lon
+				}
+			}
+		}
 	}
 	encode zstd gzip
 	header {
