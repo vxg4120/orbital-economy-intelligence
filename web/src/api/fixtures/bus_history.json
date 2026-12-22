@@ -31,6 +31,38 @@
       },
       "methodology_version": "1.0",
       "created_at": "2026-07-23T20:51:39.741300+00:00"
+    },
+    {
+      "snapshot_month": "2026-12-01",
+      "display_name": "SpaceX",
+      "metrics": {
+        "gp_n": 11928,
+        "sk_n": 10938,
+        "tto_n": 7273,
+        "org_count": 3,
+        "disposal_n": 39,
+        "lifetime_n": 2016,
+        "fleet_total": 13665,
+        "key_churn_n": 0,
+        "fleet_active": 11326,
+        "decayed_count": 2016,
+        "provisional_n": 0,
+        "fleet_on_orbit": 11649,
+        "bus_model_count": 12,
+        "gp_coverage_pct": 87.3,
+        "decayed_share_pct": 14.8,
+        "manufacturer_name": "SpaceX",
+        "manufacturer_slug": "spx",
+        "manufacturer_country": "US",
+        "median_lifetime_years": 3.42,
+        "p50_station_keeping_km": 0.0422,
+        "disposal_compliance_pct": 100.0,
+        "manufacturer_group_code": "SPX",
+        "station_keeping_share_pct": 85.9,
+        "median_days_to_operational": 73
+      },
+      "methodology_version": "1.10",
+      "created_at": "2026-12-01T07:13:19.482076+00:00"
     }
   ]
 }

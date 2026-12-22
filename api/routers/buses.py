@@ -246,6 +246,9 @@ METHODOLOGY = {
         "Time to operational needs the whole climb on record. The orbital history starts in July "
         "2026 for most fleets and a year earlier for eight of them, so satellites launched before "
         "that have no value. One that is raised again later is measured to the higher orbit.",
+        "The monthly snapshots of July to November 2026 leave out satellites cataloged from "
+        "number 100000 on, because GCAT lists those in a second file that was not loaded here "
+        "until 14 November 2026. Frozen months are not rewritten.",
     ],
     "provenance_guarantee": (
         "Every number is traceable to source rows: each attribution carries (source, "

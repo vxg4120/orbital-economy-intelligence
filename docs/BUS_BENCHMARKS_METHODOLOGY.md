@@ -364,6 +364,12 @@ old rule; from August 2026 onward each month is written exactly once.
 The version stored with a month names the rules that produced its figures. Since v1.11 each build
 first brings the benchmark views to the definitions of its own version, so the two cannot differ.
 
+**July to November 2026 are short.** These five months leave out the satellites cataloged from
+number 100000 on. GCAT lists those in a second file, which was not loaded here until 14 November
+2026, when 1,309 satellites had no bus or manufacturer for that reason. SpaceX's fleet reads
+12,835 in each of the five months and 13,665 in December 2026. The five months stay as they were
+frozen, and the site marks them in the monthly record.
+
 ### 7.1 Retired cohorts
 
 A cohort can stop resolving without merging into anything. The alias table cannot express that,
@@ -427,7 +433,7 @@ yet, and this section will describe it when it exists.
 
 ## Changelog
 
-* **v1.11 (2026-12-22).** Two metric definitions changed.
+* **v1.11 (2026-12-22).** Two metric definitions changed, and the monthly record gained a note.
   Time to operational (section 5.2) now counts only satellites whose climb is on record: first
   seen at most 14 days after launch, tracked for at least 90 days, and measured to the highest
   orbit they have held for 30 days. The v1.10 rule compared the launch date with the first day of
@@ -438,6 +444,8 @@ yet, and this section will describe it when it exists.
   Post-mission disposal (section 5.6) now judges a satellite only once five years have passed
   since it was last seen ACTIVE. Every published rate was 100%, and none can exist before July
   2031. The months frozen up to December 2026 keep the figures of the versions that froze them.
+  The note is on July to November 2026, which leave out satellites cataloged from number 100000 on
+  (section 7). No frozen row was changed.
 
 * **v1.10 (2026-11-13), a disclosure correction with no version change.** An audit of the published site against
   the running system found these, and no metric definitions changed, so the version stays 1.10.

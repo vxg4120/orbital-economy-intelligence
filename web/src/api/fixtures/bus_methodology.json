@@ -81,7 +81,8 @@
     "Survivorship effects: lifetime medians are computed over decayed objects only.",
     "Ambiguous bus variants exist; normalization collapses casing but never merges genuinely distinct variants.",
     "Generic form-factor entries (Cubesat 3U and similar) aggregate many unrelated vehicles and are labeled by their most common manufacturer.",
-    "Time to operational needs the whole climb on record. The orbital history starts in July 2026 for most fleets and a year earlier for eight of them, so satellites launched before that have no value. One that is raised again later is measured to the higher orbit."
+    "Time to operational needs the whole climb on record. The orbital history starts in July 2026 for most fleets and a year earlier for eight of them, so satellites launched before that have no value. One that is raised again later is measured to the higher orbit.",
+    "The monthly snapshots of July to November 2026 leave out satellites cataloged from number 100000 on, because GCAT lists those in a second file that was not loaded here until 14 November 2026. Frozen months are not rewritten."
   ],
   "provenance_guarantee": "Every number is traceable to source rows: each attribution carries (source, source_key = GCAT jcat, ingest_run_id) plus the claim table's records, and the per-metric provenance endpoint returns the exact constituent satellites behind any headline value.",
   "correction_channel": "Operators and manufacturers can confirm or dispute an attribution by emailing vibhavgupta2@gmail.com with the subject 'Bus attribution: {name}'. Every satellite's bus and manufacturer attribution shown here currently comes from GCAT, and no operator correction has been applied yet. A way to record an accepted correction so that it takes precedence over the catalogs has not been built yet.",

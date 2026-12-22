@@ -12,6 +12,7 @@ import type {
   BusGroup,
   BusMethodology,
   BusRow,
+  BusSnapshot,
   BusSort,
 } from "../api/types";
 import { useApi } from "../hooks/useApi";
@@ -640,32 +641,7 @@ function BusDetailPanel({ detail, slug }: { detail: BusDetail; slug: string }) {
               h.snapshots.length === 0 ? (
                 <EmptyState title="No snapshots yet" message="Captured on the first refresh of each month." />
               ) : (
-                <div className="table-wrap">
-                  <table className="dtable">
-                    <thead>
-                      <tr>
-                        <th>Month</th>
-                        <th className="is-num">Fleet</th>
-                        <th className="is-num">On-orbit</th>
-                        <th className="is-num">SK share</th>
-                        <th>Methodology</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {h.snapshots.map((s) => (
-                        <tr key={s.snapshot_month}>
-                          <td className="num">{fmtDate(s.snapshot_month)}</td>
-                          <td className="is-num">{fmtInt(metricNum(s.metrics.fleet_total))}</td>
-                          <td className="is-num">{fmtInt(metricNum(s.metrics.fleet_on_orbit))}</td>
-                          <td className="is-num">
-                            <Cell>{fmtPct(metricNum(s.metrics.station_keeping_share_pct))}</Cell>
-                          </td>
-                          <td>v{s.methodology_version}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                <MonthlyRecord snapshots={h.snapshots} />
               )
             }
           </Async>
@@ -674,6 +650,54 @@ function BusDetailPanel({ detail, slug }: { detail: BusDetail; slug: string }) {
 
       <ReceiptsPanel slug={slug} kind={detail.kind} />
     </div>
+  );
+}
+
+/** GCAT keeps the satellites cataloged from number 100000 on in a second file, which was not
+    loaded here until 14 November 2026, so these months were frozen without them (methodology
+    section 7). A frozen month is never rewritten, so the table marks it instead. */
+const isShortMonth = (month: string) => month >= "2026-07" && month < "2026-12";
+
+/** One cohort's frozen months. */
+export function MonthlyRecord({ snapshots }: { snapshots: BusSnapshot[] }) {
+  return (
+    <>
+      <div className="table-wrap">
+        <table className="dtable">
+          <thead>
+            <tr>
+              <th>Month</th>
+              <th className="is-num">Fleet</th>
+              <th className="is-num">On-orbit</th>
+              <th className="is-num">SK share</th>
+              <th>Methodology</th>
+            </tr>
+          </thead>
+          <tbody>
+            {snapshots.map((s) => (
+              <tr key={s.snapshot_month}>
+                <td className="num">
+                  {fmtDate(s.snapshot_month)}
+                  {isShortMonth(s.snapshot_month) ? "*" : null}
+                </td>
+                <td className="is-num">{fmtInt(metricNum(s.metrics.fleet_total))}</td>
+                <td className="is-num">{fmtInt(metricNum(s.metrics.fleet_on_orbit))}</td>
+                <td className="is-num">
+                  <Cell>{fmtPct(metricNum(s.metrics.station_keeping_share_pct))}</Cell>
+                </td>
+                <td>v{s.methodology_version}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {snapshots.some((s) => isShortMonth(s.snapshot_month)) ? (
+        <p className="hint">
+          * July to November 2026 leave out satellites cataloged from number 100000 on, because
+          GCAT lists those in a second file that was not loaded here until 14 November 2026.
+        </p>
+      ) : null}
+    </>
   );
 }
 
