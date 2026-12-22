@@ -190,33 +190,32 @@ def test_spa_hosts_answer_probes_and_robots_before_the_proxy(landing):
         for probe in ("/.env", "/.git/config", "/wp-login.php", "/x/.aws/credentials"):
             status, body, _ = _get(host + probe)
             assert (status, body) == (404, b""), (host, probe)
-        status, body, headers = _get(host + "/robots.txt")
-        assert status == 200
-        assert headers["Content-Type"].startswith("text/plain")
-        # the sitemap line names the host the crawler asked ({host} carries no port)
-        assert body.decode().splitlines() == [
-            "User-agent: *", "Allow: /", "", "Sitemap: https://127.0.0.1/sitemap.xml"
-        ]
+    status, body, headers = _get(orbital + "/robots.txt")
+    assert status == 200
+    assert headers["Content-Type"].startswith("text/plain")
+    # the sitemap line names the host the crawler asked ({host} carries no port)
+    assert body.decode().splitlines() == [
+        "User-agent: *", "Allow: /", "", "Sitemap: https://127.0.0.1/sitemap.xml"
+    ]
     # A deep link still reaches the SPA, and a dot inside a segment is not a probe.
     for path in ("/satellites/25544", "/operators/st.engineering"):
         status, body, _ = _get(orbital + path)
         assert (status, body) == (200, SHELL), path
 
 
-def test_orbital_sitemap_comes_from_the_app_and_exo_keeps_its_literal(landing):
+def test_each_app_serves_its_own_sitemap_and_exo_its_robots(landing):
     """orbital's sitemap is built by the app from its route table (api/sitemap.py), so Caddy
-    passes it through; exo's app serves none yet, so Caddy still answers with its literal."""
+    passes it through. exo's app builds both its sitemap and its robots.txt (exodossier
+    api/routers/sitemap.py), so Caddy answers neither for exo: with exo's upstream down in this
+    fixture, both reach the proxy and fail there rather than coming back as a Caddy literal."""
     _, _, orbital, exo = landing
     for path in ("/sitemap.xml", "/sitemap-2.xml"):
         status, body, _ = _get(orbital + path)
         assert (status, body) == (200, SHELL), path  # the stub upstream answered
-    status, body, headers = _get(exo + "/sitemap.xml")
-    assert status == 200
-    assert headers["Content-Type"] == "application/xml; charset=utf-8"
-    assert body.startswith(b'<?xml version="1.0" encoding="UTF-8"?><urlset')
-    # the <loc>s name the host that was asked, so an exo move needs no edit here
-    assert f"<loc>https://{exo.removeprefix('http://').split(':')[0]}/</loc>".encode() in body
-    assert b"vibcreates.com" not in body
+    for path in ("/sitemap.xml", "/robots.txt"):
+        status, body, _ = _get(exo + path)
+        assert status == 502, path
+        assert not body.startswith(b"<?xml") and b"User-agent" not in body, path
 
 
 def test_the_log_does_not_keep_the_place_a_visitor_asked_about(landing):
@@ -396,10 +395,11 @@ def test_the_landing_host_is_untouched_by_a_move(moved):
     assert status == 200 and b"<html" in body.lower()
 
 
-def test_a_moved_exo_sitemap_literal_names_the_new_apex(moved):
+def test_a_moved_exo_host_sends_its_sitemap_to_the_app(moved):
+    """No literal is left for exo to rename: on the new apex the sitemap still reaches the
+    app, which writes its <loc>s from its own origin."""
     status, body, _ = _host_get(moved, "exodossier.test", "/sitemap.xml")
-    assert status == 200
-    assert b"<loc>https://exodossier.test/</loc>" in body
+    assert (status, body) == (200, SHELL)  # the stub upstream answered, not a Caddy literal
 
 
 # ---- the move switches refuse a mistake ----------------------------------------------------------
