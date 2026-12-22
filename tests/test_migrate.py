@@ -6,7 +6,6 @@ runner's DATABASE_URL carries the search_path), so the real schema_migrations is
 
 import json
 import os
-import re
 import subprocess
 import sys
 import threading
@@ -283,32 +282,49 @@ def test_a_database_that_is_still_starting_is_waited_for(scratch, run, session, 
 # ---------------------------------------------------------------------------------------------
 
 
-def _image_command():
+MIGRATE = "python scripts/migrate.py --wait 60"
+SERVE = "uvicorn api.main:app --host 0.0.0.0 --port 8600"
+
+
+@pytest.fixture
+def start(tmp_path):
+    """``start(1, 0)`` runs the image's own CMD with stand-ins for its programs: the first
+    migration exits with 1, the next with 0. The server stops once no exit code is left. Returns
+    the commands in the order they ran, and what the container's log would hold."""
+    def program(name, does):
+        (tmp_path / name).write_text(f'#!/bin/sh\necho "{name} $*" >> ran\n{does}\n')
+        (tmp_path / name).chmod(0o755)
+
+    program("python", 'read -r code < exits; tail -n +2 exits > rest; mv rest exits; exit "$code"')
+    program("sleep", "/bin/sleep 0.2")
+    program("uvicorn", 'echo "$$" > pid; for _ in $(seq 100); do [ -s exits ] || break; '
+                       "/bin/sleep 0.1; done\n/bin/sleep 0.5; exit 3")
     lines = (ROOT / "Dockerfile").read_text().splitlines()
-    return json.loads(next(ln for ln in lines if ln.startswith("CMD ")).removeprefix("CMD "))
+    command = json.loads(next(ln for ln in lines if ln.startswith("CMD ")).removeprefix("CMD "))
+
+    def run(*exits):
+        (tmp_path / "exits").write_text("".join(f"{code}\n" for code in exits))
+        # into a file: the loop that tries again may outlive the server by a moment, and a pipe
+        # would stay open for as long
+        with open(tmp_path / "log", "w") as log:
+            server = subprocess.Popen(
+                command, cwd=tmp_path, stderr=log,
+                env={**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"})
+            assert server.wait(timeout=60) == 3, "the container ends when the server does"
+        # The server replaces the shell, so `docker stop` reaches it and it can finish its requests.
+        assert (tmp_path / "pid").read_text().strip() == str(server.pid)
+        return (tmp_path / "ran").read_text().splitlines(), (tmp_path / "log").read_text()
+
+    return run
 
 
-@pytest.mark.parametrize("migrated", [True, False])
-def test_the_image_migrates_and_then_serves_either_way(tmp_path, migrated):
-    for name, body in {
-        "python": f'echo "python $*" >> "$CALLS"; exit {0 if migrated else 1}',
-        "uvicorn": 'echo "uvicorn $*" >> "$CALLS"; echo "pid $$" >> "$CALLS"',
-    }.items():
-        stub = tmp_path / name
-        stub.write_text(f"#!/bin/sh\n{body}\n")
-        stub.chmod(0o755)
-    calls = tmp_path / "calls"
+def test_the_image_migrates_and_then_serves(start):
+    assert start(0) == ([MIGRATE, SERVE], "")
 
-    server = subprocess.Popen(
-        _image_command(), stderr=subprocess.PIPE, text=True,
-        env={"PATH": f"{tmp_path}:{os.environ['PATH']}", "CALLS": str(calls)},
-    )
-    _, err = server.communicate(timeout=30)
 
-    first, second, pid = calls.read_text().splitlines()
-    assert re.fullmatch(r"python scripts/migrate\.py --wait \d+", first)
-    assert second == "uvicorn api.main:app --host 0.0.0.0 --port 8600"
-    # The server replaces the shell, so `docker stop` reaches it and it can finish its requests.
-    assert pid == f"pid {server.pid}"
-    assert server.returncode == 0
-    assert ("!! the database was not migrated" in err) is not migrated
+def test_the_image_serves_an_unmigrated_database_says_so_and_goes_on_trying(start):
+    ran, log = start(1, 1, 0)
+    assert ran[0] == MIGRATE and ran.count(SERVE) == 1
+    # twice more, five minutes apart, and not again once it has worked
+    assert [r for r in ran[1:] if r != SERVE] == ["sleep 300", MIGRATE] * 2
+    assert log.startswith("!! the database was not migrated")

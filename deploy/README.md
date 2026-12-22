@@ -194,8 +194,9 @@ a second container or a run by hand never applies the same file twice. Stopping 
 the middle of a file is safe too: the database undoes the file, and the next start runs it again.
 
 - **`!! the database was not migrated`** in that log means the new code is serving the old schema.
-  The lines above it say why, usually a table that stayed in use for the whole minute. Run it by
-  hand with more patience; the site needs no restart afterwards:
+  The lines above it say why, usually a table that stayed in use for the whole minute. The
+  container tries again every five minutes until it works, and needs no restart then. When the
+  same reason comes back each time, run it by hand with more patience:
   `docker compose exec -T oei-api python scripts/migrate.py --wait 900`
 - **A slow migration** keeps the site down while it runs, because the old container has stopped by
   then. Apply such a one while the old version still serves, then run the `up` line above:
