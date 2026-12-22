@@ -13,6 +13,7 @@ import type {
 } from "../api/types";
 import { useApi } from "../hooks/useApi";
 import { useListParams } from "../hooks/useListParams";
+import { useOpenInStrip } from "../hooks/useRailScroll";
 import { fmtDate, fmtInt } from "../lib/format";
 import { CONFLICT_TABS, type ConflictTab } from "../lib/conflicts";
 import { Panel } from "../components/Panel";
@@ -61,6 +62,8 @@ export function Conflicts() {
 
   const open = (satelliteId: number) => navigate(`/resolver/${satelliteId}`);
   const counts = stats.data?.conflicts;
+  // the counts make the tabs wider when they arrive
+  const strip = useOpenInStrip<HTMLDivElement>(".tab.is-active", `${tab} ${counts !== undefined}`);
 
   return (
     <div className="view fadein">
@@ -68,14 +71,14 @@ export function Conflicts() {
         <div>
           <h1 className="vhead__title">Conflicts</h1>
           <p className="vhead__desc">
-            The disagreements the resolver had to adjudicate — straight from the data-quality
-            report. Every row deep-links into the resolver so you can read the underlying claims.
+            Where the catalogs contradict each other about one object. Every row opens that object
+            in the resolver, where you can read what each source says about it.
           </p>
         </div>
       </header>
 
       <Panel title="Cross-source conflicts" flush>
-        <div className="tabs">
+        <div className="tabs" ref={strip}>
           {CONFLICT_TABS.map((t) => {
             const count = counts?.[t.statsKey];
             return (

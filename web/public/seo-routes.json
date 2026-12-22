@@ -37,7 +37,7 @@
       "end": true,
       "changefreq": "daily",
       "title": "Conflicts · Orbital Economy Terminal",
-      "description": "This page lists three kinds of disagreement that the resolver had to adjudicate: status, reentry date and stale post-merger owner. They come from the data-quality report, and each row links into the resolver so that the underlying claims can be read."
+      "description": "This page lists the objects about which SATCAT, GCAT and Space-Track contradict each other, in status or in reentry date, and those that a catalog still puts under a company that has since been bought. Each row leads to the object and to what every source says about it."
     },
     {
       "pattern": "/operators/:operatorId?",

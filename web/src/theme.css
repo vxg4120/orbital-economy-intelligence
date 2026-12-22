@@ -998,7 +998,8 @@ button {
 }
 .conflict-row {
   display: grid;
-  grid-template-columns: minmax(64px, max-content) 1fr auto;
+  /* wide enough for four figures, so that the labels of all rows start on one line */
+  grid-template-columns: minmax(76px, max-content) 1fr auto;
   align-items: center;
   gap: 12px;
   padding: 12px 2px;
@@ -1049,6 +1050,7 @@ button {
    Tabs
    ============================================================================= */
 .tabs {
+  position: relative; /* useOpenInStrip measures its tabs from here */
   display: flex;
   gap: 0;
   border-bottom: 1px solid var(--rule-2);
@@ -1130,11 +1132,11 @@ button {
 
 .conflict-headline {
   margin: 0;
-  padding: 12px 14px;
+  /* the text keeps to 80 characters, and the rule under it runs the whole width of the panel */
+  padding: 12px max(14px, 100% - 80ch) 12px 14px;
   font-size: var(--fs-xs);
   color: var(--ink-dim);
   border-bottom: 1px solid var(--rule);
-  max-width: 80ch;
 }
 .wrap-cell {
   white-space: normal;

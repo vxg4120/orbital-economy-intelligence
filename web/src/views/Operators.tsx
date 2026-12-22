@@ -22,6 +22,7 @@ import type {
 } from "../api/types";
 import { useApi } from "../hooks/useApi";
 import { useListParams } from "../hooks/useListParams";
+import { useOpenInStrip } from "../hooks/useRailScroll";
 import { useRevealDetail } from "../hooks/useRevealDetail";
 import { useSearchBox } from "../hooks/useSearchBox";
 import { operatorTitle, useDocumentTitle } from "../seo";
@@ -510,10 +511,11 @@ function FleetList({ operatorId, byStatus }: { operatorId: number; byStatus: Rec
   const all = Object.values(byStatus).reduce((a, b) => a + b, 0);
   const tabs = [["", all], ...Object.entries(byStatus)] as [FleetStatus, number][];
   if (!tabs.some(([key]) => key === status)) tabs.push([status, 0]);
+  const strip = useOpenInStrip<HTMLDivElement>(".tab.is-active", status);
 
   return (
     <>
-      <div className="tabs">
+      <div className="tabs" ref={strip}>
         {tabs.map(([key, n]) => (
           <button
             key={key}

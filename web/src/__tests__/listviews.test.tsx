@@ -126,6 +126,29 @@ describe("a list's page", () => {
   });
 });
 
+/** On a phone the third tab starts past the edge, and a link that opened it showed two others. */
+describe("the open conflict tab", () => {
+  it("stands in the middle of a strip that is wider than the screen", async () => {
+    // jsdom has no layout: every tab is 150px wide, one beside the other, on a phone of 360
+    const layout = [
+      vi.spyOn(HTMLElement.prototype, "offsetLeft", "get").mockImplementation(function (this: HTMLElement) {
+        return [...(this.parentElement?.children ?? [])].indexOf(this) * 150;
+      }),
+      vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(150),
+      vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(360),
+    ];
+    try {
+      await open("/conflicts?tab=stale");
+      const strip = host.querySelector(".tabs")!;
+      expect(strip.scrollLeft).toBe(300 - 105);
+      await press("Status");
+      expect(strip.scrollLeft).toBe(-105); // a browser stops at the start of the strip
+    } finally {
+      layout.forEach((spy) => spy.mockRestore());
+    }
+  });
+});
+
 /** Each conflict tab goes back to the page it was left on. */
 describe("the pages of the conflict tabs", () => {
   it("are kept through a tab change, and through a visit to a satellite", async () => {
