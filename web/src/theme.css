@@ -1761,10 +1761,12 @@ button {
   flex-wrap: wrap;
   gap: 12px;
 }
+/* the swatches give way on the narrowest phones: the words beside them do not break */
 .hm-legend {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
 }
 .hm-legend__label {
   white-space: nowrap;
@@ -1776,6 +1778,7 @@ button {
 .hm-legend__ramp {
   display: flex;
   height: 10px;
+  min-width: 0;
 }
 .hm-legend__swatch {
   width: 24px;
@@ -3681,6 +3684,10 @@ button {
 .reach-coord .vinput {
   flex: none;
   width: 118px;
+  min-width: 0;
+}
+/* on the narrowest phones the elevations scroll in their strip, and not the page */
+.reach-floor {
   min-width: 0;
 }
 /* the field that chooses a satellite keeps a phone's whole line, and the chip beside it wraps */
