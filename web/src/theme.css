@@ -1759,8 +1759,11 @@ button {
     transform: none;
   }
 }
+/* no fill-mode: a finished animation that still holds `transform`, even at none, makes the view
+   the containing block of its position: fixed tooltips, which then sat a rail's width from the
+   pointer. The end state is the element's own style, so nothing is lost. */
 .fadein {
-  animation: fadein 0.35s ease both;
+  animation: fadein 0.35s ease;
 }
 
 /* small helpers */
