@@ -94,8 +94,10 @@ describe("LatestLaunches lead", () => {
         />,
       );
     const rest = "still cataloged mainly under a country or placeholder owner rather than a company.";
-    expect(lead(1)).toContain(` 1 of those launches is ${rest}`);
-    expect(lead(3)).toContain(` 3 of those launches are ${rest}`);
+    expect(lead(1)).toContain(` Of those launches, 1 is ${rest}`);
+    expect(lead(3)).toContain(` Of those launches, 3 are ${rest}`);
+    // the sentence before ends in a day: "... and December 19. 1 of those launches is ..."
+    for (const n of [1, 3]) expect(lead(n)).not.toMatch(/\d\. \d/);
     expect(lead(0)).not.toContain("still cataloged");
     expect(lead(10)).toContain(" All of those launches are still cataloged under");
     for (const n of [1, 3, 10]) expect(lead(n)).not.toContain("of them are");

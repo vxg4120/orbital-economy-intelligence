@@ -292,7 +292,7 @@ export function LatestLaunches({ s }: { s: StoriesResponse }) {
         {pending === rows.length
           ? allPending
           : pending > 0
-            ? ` ${fmtInt(pending)} of those launches ${pending === 1 ? "is" : "are"} still cataloged mainly under a country or placeholder owner rather than a company.`
+            ? ` Of those launches, ${fmtInt(pending)} ${pending === 1 ? "is" : "are"} still cataloged mainly under a country or placeholder owner rather than a company.`
             : ""}
       </p>
       <ol className="launches">
