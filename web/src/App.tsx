@@ -108,6 +108,18 @@ export default function App() {
   return (
     <div className="app">
       <RouteMeta />
+      {/* the first stop of the keyboard: past the tour and the ten views, on every page */}
+      <a
+        className="skip"
+        href="#main"
+        onClick={(e) => {
+          // the address stays as it is: "#main" in it would be one more step for Back
+          e.preventDefault();
+          document.getElementById("main")?.focus();
+        }}
+      >
+        Skip to the content
+      </a>
       <header className="topbar">
         <div className="topbar__brand">
           <span className="topbar__mark">
@@ -161,7 +173,7 @@ export default function App() {
         </div>
       </nav>
 
-      <main className="main">
+      <main className="main" id="main" tabIndex={-1}>
         <Suspense fallback={<Loading label="Loading view" rows={8} />}>
           <Routes>
             <Route path="/" element={<Overview />} />

@@ -418,6 +418,23 @@ button {
 }
 
 /* ---- main ---- */
+/* out of sight until the keyboard is on it */
+.skip {
+  position: fixed;
+  top: -60px;
+  left: 12px;
+  z-index: 60;
+  padding: 10px 16px;
+  background: var(--surface-3);
+  color: var(--ink);
+  border: 1px solid var(--signal);
+}
+.skip:focus {
+  top: 8px;
+}
+.main:focus {
+  outline: none;
+}
 .main {
   grid-area: main;
   min-width: 0;
@@ -4578,6 +4595,7 @@ button {
   /* what is for the hand and not for the eye */
   body::before,
   body::after,
+  .skip,
   .topbar,
   .rail,
   .btn,

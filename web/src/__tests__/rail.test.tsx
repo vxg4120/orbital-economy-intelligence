@@ -62,3 +62,15 @@ describe("the rail as a strip", () => {
     expect(strip().scrollLeft).toBe(9 * 90 - 150);
   });
 });
+
+/** The tour and ten views stand before the content, on every page. */
+describe("the keyboard's way past the rail", () => {
+  it("is the first stop, and leads to the page without a step in the history", async () => {
+    const first = host.querySelector<HTMLElement>("a, button, input, [tabindex]")!;
+    expect(first.textContent).toBe("Skip to the content");
+    await act(async () => first.click());
+    expect(document.activeElement).toBe(host.querySelector("main"));
+    expect(window.location.hash).toBe("");
+    expect(strip().querySelector(".is-active")!.textContent).toContain("Reentries");
+  });
+});
