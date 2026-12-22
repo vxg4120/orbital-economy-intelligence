@@ -197,6 +197,36 @@ def test_hughes_communications_satellites_leave_echostar_on_the_night_after_migr
     db_conn.rollback()
 
 
+def test_an_organisation_known_only_by_its_satcat_code_has_a_class(db_conn, tmp_path):
+    """The rest of the site takes an operator without a class for a country or a placeholder.
+    Seven of SATCAT's codes name organisations that no GCAT name matches, so Arabsat's satellites
+    counted as known only by country. The rows already stored get a class and keep their ids; a
+    country and a placeholder still have none."""
+    classes = {"AB": "commercial", "ABS": "commercial", "AC": "commercial", "EUME": "civil",
+               "NICO": "commercial", "RASC": "commercial", "SEAL": "commercial",
+               "JPN": None, "FGER": None, "TBD": None, "ISS": None}
+
+    def operators() -> dict[str, tuple[int, str | None]]:
+        with db_conn.cursor() as cur:
+            cur.execute("SELECT a.alias, o.operator_id, o.operator_class FROM operator_alias a "
+                        "JOIN operator o USING (operator_id) "
+                        "WHERE a.source = 'satcat_sources' AND a.alias = ANY(%s)", (list(classes),))
+            return {code: (operator_id, opclass) for code, operator_id, opclass in cur.fetchall()}
+
+    satcat = [_satcat(910001061 + i, code) for i, code in enumerate(classes)]
+    _night(db_conn, tmp_path, 1, satcat=satcat)
+    first = operators()
+    with db_conn.cursor() as cur:  # as production holds them
+        cur.execute("UPDATE operator SET operator_class = NULL WHERE operator_id = ANY(%s)",
+                    ([operator_id for operator_id, _ in first.values()],))
+    _night(db_conn, tmp_path, 2, satcat=satcat)
+    second = operators()
+    assert {code: opclass for code, (_, opclass) in second.items()} == classes
+    assert {code: operator_id for code, (operator_id, _) in second.items()} \
+        == {code: operator_id for code, (operator_id, _) in first.items()}
+    db_conn.rollback()
+
+
 def test_an_operator_and_a_manufacturer_name_their_country(db_conn, tmp_path):
     """Both pages printed GCAT's state code ("ArkEdge · J") beside a few countries that were
     spelled out. A code identity/countries.py does not list is shown as it is."""

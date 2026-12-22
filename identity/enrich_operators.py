@@ -1,7 +1,7 @@
 """Data-driven operator enrichment — the fix for ~4% operator coverage.
 
 Ownership in the raw catalogs is expressed as org CODES (GCAT `SPXS`, SATCAT `ITSO`), while the
-hand-curated seed lists only ~17 operators by human name, so the resolver's alias lookup misses
+hand-curated seed lists only 25 operators by human name, so the resolver's alias lookup misses
 almost everything. This module closes the gap: every GCAT org that actually appears as an Owner
 code (plus every documented SATCAT owner code) becomes an operator row, with the code attached as
 an `operator_alias`. Because the resolver matches an owner assertion's raw value (the code) against

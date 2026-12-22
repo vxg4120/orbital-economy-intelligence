@@ -4,7 +4,8 @@
 #   operators:
 #     - name:         canonical operator name (UNIQUE; becomes operator.canonical_name)
 #       country:      country of the operating entity, by the name identity/countries.py gives it
-#       class:        commercial | civil | defense | academic | mixed  (operator.operator_class)
+#       class:        commercial | civil | defense | academic | mixed  (operator.operator_class);
+#                     an operator without one is a country or a placeholder to the rest of the site
 #       aliases:      free-text names seen in catalogs / press (source tag 'seed')
 #       satcat_codes: CelesTrak SATCAT owner/source codes  (source tag 'satcat')
 #                     from https://celestrak.org/satcat/sources.php
@@ -157,6 +158,27 @@ operators:
     aliases: [JSAT, Sky Perfect JSAT, SKY Perfect JSAT, SJC]
     satcat_codes: []
     gcat_codes: [SKPJ, SCCJ]
+
+  # SATCAT gives these seven organisations an owner code of their own, and no GCAT name matches
+  # theirs, so they came from CelesTrak's list of codes without a class, like the countries on
+  # it. The classes are GCAT's for the same organisations under its own names (it has none for
+  # RascomStar-QAF, a company). The names are CelesTrak's, slips included, because the operators
+  # already exist under them; identity/enrich_operators.py attaches the codes (AB, ABS, AC, EUME,
+  # NICO, RASC, SEAL) by name.
+  - name: Arab Satellite Communications Organization
+    class: commercial
+  - name: Asia Broadcast Satellite
+    class: commercial
+  - name: Asia Satellite Telecommunications Company (ASIASAT)
+    class: commercial
+  - name: European Organization for theExploitation of Meteorological Satellites (EUMETSAT)
+    class: civil
+  - name: New ICO
+    class: commercial
+  - name: RascomStar-QAF
+    class: commercial
+  - name: Sea Launch
+    class: commercial
 
 relationships:
   - child: OneWeb

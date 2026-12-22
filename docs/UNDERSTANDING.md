@@ -117,13 +117,15 @@ logged, never silent.** Live numbers below are from the running DB.
   object." **~417k rows** (139,583 cospar, 69,878 gcat_id, 69,705 norad, etc.). *Prevents:* the
   CannMenus disease — the same object living as N unlinked list-entries with no way to join them.
 - **`operator` + `operator_alias` + `operator_relationship`** — the MSO tree. `operator` is
-  canonical companies (**1,435** live, seeded by 17 hand-curated + data-driven from GCAT orgs);
+  canonical companies (**1,435** live, seeded by 25 hand-curated + data-driven from GCAT orgs);
   `operator_alias` maps every catalog spelling to an operator, with the catalog it came from,
   because the same code can mean different owners in two catalogs (**4,391** aliases);
   `operator_relationship` is the parentage graph — `child_id`, `parent_id`, `relationship`
-  (acquired_by | merged_into | subsidiary_of), with `valid_from` (**131** edges). `country` holds an
-  English name, which `identity/countries.py` looks up from GCAT's state code. *Prevents:*
-  attributing OneWeb's fleet to a dead brand instead of Eutelsat.
+  (acquired_by | merged_into | subsidiary_of), with `valid_from` (**131** edges). An operator with
+  no `operator_class` is not an organisation: it is one of SATCAT's owner codes for a country, or
+  a placeholder such as "To Be Determined". `country` holds an English name, which
+  `identity/countries.py` looks up from GCAT's state code. *Prevents:* attributing OneWeb's fleet
+  to a dead brand instead of Eutelsat.
 - **`satellite_operator`** — **temporal ownership, SCD Type 2.** A **Slowly Changing Dimension**
   is a dimension (a descriptive attribute like "owner") whose value changes over time. **Type 2**
   means you don't overwrite the old value — you **close the old row and open a new one**, each
