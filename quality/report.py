@@ -653,8 +653,8 @@ def generate_report(conn) -> str:
     out.append("\n## 8. Phase 2 metrics (per benchmark operator)\n")
     out.append(
         "\nSPEC §7 metrics over the gp_history backfill. `sats_with_history`/`elset_count` are "
-        "attributed via the current SCD2 owner; `median_days_to_operational` is over in-window LEO "
-        "launches that acquired their shell band (v_time_to_operational); `station_keeping_p50_km` "
+        "attributed via the current SCD2 owner; `median_days_to_operational` is over LEO payloads "
+        "tracked since launch (v_time_to_operational); `station_keeping_p50_km` "
         "is the p50 of per-satellite median 30-day rolling sma-stddev for ACTIVE payloads. Blank = "
         "no landed gp_history for that operator (see the attribution note below).\n\n"
     )

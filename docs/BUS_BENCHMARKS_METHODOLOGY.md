@@ -1,6 +1,6 @@
 # Bus Benchmarks Methodology
 
-**Version 1.10, updated 2026-10-16.**
+**Version 1.11, updated 2026-12-22.**
 
 This document is the normative definition of every number the Bus Benchmarks feature publishes
 (the `/api/buses` endpoints, the BUSES view of the Orbital Terminal, and the `bus_benchmarks` /
@@ -205,11 +205,38 @@ status (from `satellite_status_history`) is not `DECAYED`; `fleet_active` counts
 ### 5.2 Median time to operational (`median_days_to_operational`, n = `tto_n`)
 
 From `v_time_to_operational`: a LEO payload is deemed operational on the first day of its first
-streak of 7 consecutive observed days within 15 km of its constellation shell's median stable
-semi-major axis; the metric is days from launch to that day. Cohort restricted to shells with
-at least 3 members, exactly like the per-operator rollup. Satellites that never acquire their
-shell are omitted, not counted as zero. LEO-only and limited to launches inside the GP history
-window by construction.
+streak of 7 consecutive observed days within 15 km of its constellation shell's median
+semi-major axis; the metric is days from launch to that day. A shell is the satellites of one
+operator in one 50 km altitude bin. Cohort restricted to shells with at least 3 members, exactly
+like the per-operator rollup.
+
+Since v1.11 a satellite counts only when its whole climb is on record:
+
+* **Seen from the start.** Its first element set is at most 14 days after launch. For a satellite
+  first seen later, the figure would be the day this history starts, not the day it arrived.
+* **Tracked for at least 90 days.** Its last element set is at least 90 days after launch. A
+  satellite launched last month looks settled wherever it waits before it climbs.
+* **Measured to the highest orbit it has held.** That is the highest 30-day average over windows
+  with at least 20 observed days in which the semi-major axis stayed within 15 km (the windows
+  move in steps of five days). The latest orbit would be the wrong target: a fleet that is
+  lowered after months in orbit would become operational on the day it was lowered.
+
+Three more have no value: a satellite that has held no orbit yet, one that now flies more than
+15 km above every orbit it has held (it is still on its way up), and one whose own orbit is more
+than 15 km from its shell's median (it only crosses the shell's band). Satellites without a value
+are omitted, not counted as zero.
+
+The first rule leaves most manufacturers without a figure. The element history starts at the end
+of June 2025 for the eight fleets whose past year was loaded (SpaceX, Eutelsat, Amazon, Planet
+Labs, Iridium, Spire, ICEYE and Capella Space) and on 7 July 2026 for all others, so nothing
+launched more than two weeks before that can count. Satellites that share a rocket with many
+others are often listed too late as well: ICEYE's of June and November 2025 had their first
+element set 20 days or more after launch.
+
+Three cases still read wrong. A satellite that is raised again later is measured to the higher
+orbit. One that waits in a parking orbit for more than 90 days is measured to that orbit until
+it climbs on. One that is released above its working orbit and stays there for a month is
+measured to the release orbit.
 
 ### 5.3 Station-keeping share (`station_keeping_share_pct`, n = `sk_n`)
 
@@ -237,10 +264,13 @@ number must be read together with `decayed_share_pct`.
 
 From `v_deorbit_compliance`: for payloads whose latest status is `DECAYED` or `INACTIVE`,
 compliant means the decay date falls within 5 years of the last observed ACTIVE status (the
-FCC-style post-mission disposal rule). Only decidable rows (both dates known) enter the rate.
-This view is currently sparse (single-digit decidable verdicts platform-wide) and will fill in
-as decay-message backfill deepens; until then most cohorts publish `n = 0` and no rate, which
-is the honest answer.
+FCC-style post-mission disposal rule).
+
+Since v1.11 a satellite is judged only once those 5 years are over: compliant when it had
+reentered by then, not compliant when no reentry by then is on record. Before, a satellite still
+in orbit had no verdict at all, so every verdict was a pass and every published rate was 100%.
+The status history behind the rule starts in July 2026, so every cohort publishes `n = 0` and no
+rate until July 2031, which is the honest answer.
 
 ### 5.7 Behavior coverage (`gp_coverage_pct`, n = `gp_n`)
 
@@ -331,6 +361,9 @@ day's values, observable in the July 2026 capture: 2,650 rows on the 23rd and 3 
 27th). The July 2026 month retains those three appended rows as a documented artifact of the
 old rule; from August 2026 onward each month is written exactly once.
 
+The version stored with a month names the rules that produced its figures. Since v1.11 each build
+first brings the benchmark views to the definitions of its own version, so the two cannot differ.
+
 ### 7.1 Retired cohorts
 
 A cohort can stop resolving without merging into anything. The alias table cannot express that,
@@ -393,6 +426,18 @@ precedence over the catalogs, with the original catalog claim kept visible, has 
 yet, and this section will describe it when it exists.
 
 ## Changelog
+
+* **v1.11 (2026-12-22).** Two metric definitions changed.
+  Time to operational (section 5.2) now counts only satellites whose climb is on record: first
+  seen at most 14 days after launch, tracked for at least 90 days, and measured to the highest
+  orbit they have held for 30 days. The v1.10 rule compared the launch date with the first day of
+  the whole table and took the latest orbit as the target. Satellites first seen long after
+  launch therefore showed that delay (SAST a median of 638 days, Sitronics 624, Changguang
+  487), satellites launched two weeks earlier showed 3 days (OneWeb), and Starlinks lowered after
+  months in orbit showed 307 to 451 days. Many manufacturers lose their figure.
+  Post-mission disposal (section 5.6) now judges a satellite only once five years have passed
+  since it was last seen ACTIVE. Every published rate was 100%, and none can exist before July
+  2031. The months frozen up to December 2026 keep the figures of the versions that froze them.
 
 * **v1.10 (2026-11-13), a disclosure correction with no version change.** An audit of the published site against
   the running system found these, and no metric definitions changed, so the version stays 1.10.

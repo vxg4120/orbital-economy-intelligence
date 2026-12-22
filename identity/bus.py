@@ -49,8 +49,8 @@ import yaml
 # rule, or attribution rule changes, together with the Changelog in
 # docs/BUS_BENCHMARKS_METHODOLOGY.md. Monthly snapshots record the version that produced them,
 # and /api/buses/methodology reports it, so published numbers stay citable.
-METHODOLOGY_VERSION = "1.10"
-METHODOLOGY_UPDATED = "2026-10-16"
+METHODOLOGY_VERSION = "1.11"
+METHODOLOGY_UPDATED = "2026-12-22"
 
 # Curated parent-rollup overrides for org edges GCAT leaves blank. Kept deliberately tiny and
 # documented in docs/BUS_BENCHMARKS_METHODOLOGY.md; rows resolved through one of these carry

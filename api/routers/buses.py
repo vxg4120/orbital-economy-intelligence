@@ -101,7 +101,7 @@ _PROVENANCE_METRICS = {
     "tto": (
         "days_to_operational",
         "days_to_operational IS NOT NULL AND tto_shell_n >= 3",
-        "converging LEO payloads in shells with >= 3 members; value is days from launch",
+        "LEO payloads tracked since launch, in shells with >= 3 members; value is days from launch",
     ),
     "station_keeping": (
         "sk_median_stddev_km", "sk_median_stddev_km IS NOT NULL",
@@ -113,7 +113,7 @@ _PROVENANCE_METRICS = {
     ),
     "compliance": (
         "disposal_compliant", "disposal_compliant IS NOT NULL",
-        "retired payloads with a decidable 5-year disposal verdict",
+        "retired payloads last seen ACTIVE at least 5 years ago",
     ),
     "coverage": (
         "gp_days", "gp_days > 0",
@@ -184,8 +184,11 @@ METHODOLOGY = {
             "key": "tto",
             "label": "Median time to operational",
             "definition": "Days from launch to the first 7-consecutive-day streak within 15 km "
-                          "of the constellation shell median sma, per v_time_to_operational; "
-                          "cohort restricted to shells with at least 3 members.",
+                          "of the constellation shell median sma, per v_time_to_operational. Only "
+                          "satellites first seen at most 14 days after launch and tracked for at "
+                          "least 90 days count, each measured to the highest orbit it has held "
+                          "for 30 days; cohort restricted to shells with at least 3 members. A "
+                          "group with no value has no satellite that qualifies.",
             "source": "v_time_to_operational (SPEC 7.2), rolled up per group",
         },
         {
@@ -214,10 +217,11 @@ METHODOLOGY = {
         {
             "key": "compliance",
             "label": "Post-mission disposal (5-year rule)",
-            "definition": "Share of retired payloads with a decidable verdict that re-entered "
-                          "within 5 years of last observed ACTIVE status (the FCC-style rule "
-                          "in v_deorbit_compliance). Sparse until decay-history backfill "
-                          "deepens; n is always reported.",
+            "definition": "Share of retired payloads that re-entered within 5 years of last "
+                          "observed ACTIVE status (the FCC-style rule in v_deorbit_compliance). "
+                          "A satellite is judged only once those 5 years are over, and the "
+                          "status history starts in July 2026, so no group has a value before "
+                          "July 2031; n is always reported.",
             "source": "v_deorbit_compliance (SPEC 7.3)",
         },
         {
@@ -239,6 +243,9 @@ METHODOLOGY = {
         "genuinely distinct variants.",
         "Generic form-factor entries (Cubesat 3U and similar) aggregate many unrelated "
         "vehicles and are labeled by their most common manufacturer.",
+        "Time to operational needs the whole climb on record. The orbital history starts in July "
+        "2026 for most fleets and a year earlier for eight of them, so satellites launched before "
+        "that have no value. One that is raised again later is measured to the higher orbit.",
     ],
     "provenance_guarantee": (
         "Every number is traceable to source rows: each attribution carries (source, "
@@ -555,7 +562,8 @@ def detail_payload(db, slug: str, kind: str | None = None) -> dict:
             "station_keeping": {"n": benchmark["sk_n"], "of": total},
             "time_to_operational": {"n": benchmark["tto_n"], "of": total},
             "lifetime": {"n": benchmark["lifetime_n"], "of": benchmark["decayed_count"]},
-            "disposal": {"n": benchmark["disposal_n"], "of": benchmark["decayed_count"]},
+            # Of the whole fleet: a satellite that died in orbit gets a verdict too.
+            "disposal": {"n": benchmark["disposal_n"], "of": total},
         },
         "receipts": f"/api/buses/{slug}/provenance?metric=fleet",
     }
