@@ -140,11 +140,12 @@ describe("a row of the league", () => {
     expect(row("Company 2").lastElementChild!.textContent).toBe("owner code");
   });
 
-  it("leads with the English name of a transliterated one", async () => {
+  it("leads with the English name of a transliterated one, and says whose the other name is", async () => {
     await open("/operators");
     const [english, catalog] = row("Zhongguo").querySelectorAll("td:first-child span span");
+    // as on its page: bare, the "Morroco" of the catalogs under "Morocco" looked like our own slip
     expect([english.textContent, catalog.textContent]).toEqual([
-      "China Satellite Network Group", "Zhongguo Weixing Wangluo Jituan YG",
+      "China Satellite Network Group", "cataloged as Zhongguo Weixing Wangluo Jituan YG",
     ]);
   });
 });

@@ -11,9 +11,14 @@ import { ReviewCase } from "../views/ReviewCase";
 const store = vi.hoisted(() => ({ label: {} as Record<number, object> }));
 vi.mock("../api/client", async (original) => {
   const { default: all } = await import("../api/fixtures/review_cases.json");
+  const real = await original<typeof import("../api/client")>();
   return {
-    ...(await original<object>()),
-    getReviewCase: async (id: number) => ({ ...all.find((c) => c.case_id === id)!, ...store.label[id] }),
+    ...real,
+    getReviewCase: async (id: number) => {
+      const found = all.find((c) => c.case_id === id);
+      if (!found) throw new real.ApiError("404 case not found for /review/cases", 404);
+      return { ...found, ...store.label[id] };
+    },
     getReviewCases: async () => ({ total: all.length, rows: all }),
     getReviewNext: async () => ({ next_case_id: 203 }),
     getSatelliteTrack: async () => null,
@@ -151,7 +156,6 @@ describe("the Queue link of a case", () => {
   });
 });
 
-/** The amber rows are where a reviewer looks first, so each has to be a disagreement. */
 /** The verdict buttons are on the screen from the start, so what they judge has to be as well. */
 it("opens with the question and the answer that a verdict is about", async () => {
   await open("/review/206");
@@ -160,6 +164,15 @@ it("opens with the question and the answer that a verdict is about", async () =>
   expect(titles).toContain("Claims");
 });
 
+/** Its head kept the grey bar of a page that is still loading, and the page had no heading. */
+it("names a case that does not exist", async () => {
+  await open("/review/999");
+  expect(host.querySelector("[role=alert]")!.textContent).toContain("Not found");
+  expect(host.querySelector("h1")?.textContent).toBe("Case 999");
+  expect(host.querySelector(".skeleton")).toBeNull();
+});
+
+/** The amber rows are where a reviewer looks first, so each has to be a disagreement. */
 describe("the claims of a case", () => {
   it("are flagged where the sources contradict each other, not where they spell one thing in two ways", async () => {
     // SATCAT's PAY and GCAT's "P ------C" are both a payload, and US beside NROC/CIA is a country
