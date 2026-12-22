@@ -43,6 +43,19 @@ _sleep = time.sleep  # the tests record the waits instead of sleeping
 # 20 hours leaves room for a late or slow run on either side.
 DAILY = dt.timedelta(hours=20)
 
+# A host that hangs costs a request its whole timeout, where one that refuses it costs nothing. The
+# two FCC batches ask for one filing after another, so with their portal hanging they could hold the
+# nightly, and the ExoDossier refresh behind it, for three and a half hours. A batch gives up on its
+# host once the requests that failed have taken this long together.
+MAX_LOST_S = 600
+clock = time.monotonic  # the tests move it by hand
+
+# A whole catalog grows by a few objects a day and hardly ever shrinks, so an answer this much
+# smaller than the last good one was cut short, not edited at the source.
+MAX_SHRINK = 0.05
+# `ingest_all.py --accept-shrink` sets this, for the day a source really does drop that much.
+accept_shrink = False
+
 
 def start_run(conn, source: str, endpoint: str) -> int:
     """Open a new ingest_run row and return its id. Caller must eventually finish_run() it."""
@@ -84,6 +97,36 @@ def fresh_within(conn, source: str, endpoint: str, interval: dt.timedelta) -> bo
             (source, endpoint, interval),
         )
         return cur.fetchone() is not None
+
+
+def check_snapshot(conn, source: str, endpoint: str, rows: int) -> None:
+    """Raise ValueError unless `rows` usable rows can be a whole snapshot of source+endpoint.
+
+    A 200 answer proves nothing: an empty body and a file cut short arrive as 200 too. Landed as
+    the newest ok run, such a file closes every claim its missing rows made, and the freshness
+    gate then keeps the next slot from asking again. A loader calls this once it has read the
+    rows and before it lands any, inside the try that closes the run `error`; whether the answer
+    is a catalog file at all is for the loader to say, since only it knows the format.
+
+    The size to compare with is the last ok run of the same endpoint that had rows: GP groups
+    differ in size, and an ok run with none is what an empty answer left behind before 2026-12.
+    """
+    if not rows:
+        raise ValueError("the answer holds no rows")
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT rows_ingested FROM ingest_run WHERE source = %s AND endpoint = %s "
+            "AND status = 'ok' AND rows_ingested > 0 ORDER BY ingest_run_id DESC LIMIT 1",
+            (source, endpoint),
+        )
+        last = cur.fetchone()
+    if last is None or accept_shrink or rows >= last[0] * (1 - MAX_SHRINK):
+        return
+    raise ValueError(
+        f"{rows} rows, against {last[0]} in the last good pull. That looks like a file cut short, "
+        "so nothing was landed. If the catalog really did shrink, run ingest_all.py with "
+        "--source and --accept-shrink"
+    )
 
 
 def polite_get(

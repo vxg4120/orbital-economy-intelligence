@@ -21,6 +21,7 @@ with warnings.catch_warnings():
 from api.main import app
 from api.routers.stories import (
     _NOTABLE_REENTRIES_SQL,
+    _STORMS_SQL,
     complete_through,
     gcat_day,
     is_partial,
@@ -318,3 +319,42 @@ def test_notable_reentries_sql_builds_the_jcat_of_a_six_digit_norad(db_conn):
         "ROLLOVER CUBESAT": "2026 Aug  4 0900",
         "LEOPARD": "2026 Feb  3 1055",
     }
+
+
+# ---- a forecast is not a storm (audit 2026-12-22) -----------------------------------------------
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("data_type, told", [
+    ("OBS", True),  # observed
+    ("INT", True),  # the solar flux was interpolated; the Kp behind the storm was measured
+    ("PRD", False),  # CelesTrak's daily forecast
+    ("PRM", False),  # CelesTrak's monthly forecast
+])
+def test_only_a_day_that_happened_can_be_told_as_a_storm(db_conn, data_type, told):
+    """CelesTrak's file runs on past today with forecast days, and on a night when the space
+    weather pull fails the reference day is still one of them. With Kp 5.3 forecast for it the
+    Overview said "A G1 geomagnetic storm on December 22 was the strongest of the last 120
+    days" about a day nobody had observed. Planted in an uncommitted landing, read through the
+    real view."""
+    db_conn.row_factory = dict_row
+    with db_conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO ingest_run (source, endpoint, started_at, finished_at, status) "
+            "VALUES ('celestrak', 'space_weather', now(), now(), 'ok') RETURNING ingest_run_id"
+        )
+        run = cur.fetchone()["ingest_run_id"]
+        cur.executemany(
+            "INSERT INTO raw_celestrak_sw (sw_date, kp1, kp2, f107_data_type, ingest_run_id) "
+            "VALUES (%s, %s, %s, %s, %s)",
+            [
+                (dt.date(2026, 12, 21), 20, 13, "OBS", run),
+                (dt.date(2026, 12, 22), 53, 40, data_type, run),
+            ],
+        )
+        cur.execute(_STORMS_SQL, {"ref": dt.date(2026, 12, 22), "days": 120})
+        storms = cur.fetchall()
+    db_conn.rollback()
+    assert [(s["day"], s["level"], float(s["kp_max"])) for s in storms] == (
+        [(dt.date(2026, 12, 22), "G1", 5.3)] if told else []
+    )

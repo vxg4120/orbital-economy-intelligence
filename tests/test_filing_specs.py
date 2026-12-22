@@ -10,10 +10,14 @@ specific coincidence that would let one through.
 
 import hashlib
 import io
+import itertools
+import sys
 
 import pytest
 
-from ingest import filing_blobs, spec_validate
+from ingest import filing_blobs, runlog, spec_validate
+from scripts import extract_filing_specs
+from tests.fixtures.dbutil import cleanup_since, run_id_baseline
 
 
 @pytest.fixture
@@ -325,3 +329,116 @@ def test_spec_response_is_one_receipt_identity(db_conn):
     body = _client().get("/api/filings/SATAMD2022063000067/spec").json()
     assert body["summary"] is not None
     assert body["source_document"]["sys_id"] == body["summary"]["sys_id"]
+
+
+# ---------------------------------------------------------------------------------------------
+# What an extraction run writes to the ledger
+# ---------------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def extraction(db_conn, monkeypatch):
+    """extraction(outcomes, *argv) runs the script over one document per outcome. Returns the exit
+    code and the ledger rows the run wrote."""
+    baseline = run_id_baseline(db_conn)
+    monkeypatch.setattr(extract_filing_specs, "PACING_S", 0)
+
+    def run(outcomes, *argv):
+        rows = ", ".join(f"('F{i}', 's{i}', 'u{i}')" for i in range(len(outcomes)))
+        monkeypatch.setattr(extract_filing_specs, "_TODO_SQL",
+                            f"SELECT a, b, c FROM (VALUES {rows}) AS v (a, b, c)" if rows
+                            else "SELECT 1, 2, 3 WHERE false")
+        monkeypatch.setattr(extract_filing_specs, "process_one",
+                            lambda _s, _c, _r, file_number, *_: outcomes[int(file_number[1:])])
+        monkeypatch.setattr(sys, "argv", ["extract_filing_specs.py", *argv])
+        code = extract_filing_specs.main()
+        with db_conn.cursor() as cur:
+            cur.execute("SELECT endpoint, status, rows_ingested, notes FROM ingest_run "
+                        "WHERE ingest_run_id > %s ORDER BY ingest_run_id", (baseline,))
+            return code, cur.fetchall()
+
+    yield run
+    cleanup_since(db_conn, baseline)
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("outcomes, extracted", [
+    (["fetch_failed"] * 5, 0),
+    (["fetch_failed", "extracted", "fetch_failed"], 1),
+], ids=["all", "most"])
+def test_an_extraction_that_could_not_fetch_is_an_error(extraction, capsys, outcomes, extracted):
+    code, [(endpoint, status, rows, notes)] = extraction(outcomes)
+
+    assert code == 1
+    assert (endpoint, status, rows) == ("schedule_s_specs", "error", extracted)
+    failed = f"{outcomes.count('fetch_failed')} of {len(outcomes)} documents could not be fetched"
+    assert notes.startswith(failed)
+    assert failed in capsys.readouterr().err
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("outcomes", [
+    # What the backlog has held since August: one filing whose 28 attachments the FCC serves cut
+    # short, and a few documents that are not a Schedule S. They come back every week.
+    ["truncated"] * 28 + ["not_schedule_s"] * 4 + ["unreadable"],
+    ["fetch_failed", "extracted"],
+    [],
+], ids=["lasting outcomes", "half fetched", "nothing to do"])
+def test_an_extraction_that_did_its_work_counts(extraction, outcomes):
+    code, [(endpoint, status, _, _)] = extraction(outcomes)
+
+    assert code == 0
+    assert (endpoint, status) == ("schedule_s_specs", "ok")
+
+
+@pytest.mark.db
+def test_a_harvest_makes_the_extraction_due_again(extraction, db_conn):
+    # With the portal down for a night the extraction has nothing to read, ends ok and is fresh for
+    # six days, while the harvest is asked again the next night. The documents it finds then, and
+    # those of every later harvest, would wait for the end of the extraction's own week.
+    extraction([])
+    _, runs = extraction(["extracted"], "--if-stale")
+    assert len(runs) == 1  # fresh, and no harvest since: still skipped
+
+    harvest = runlog.start_run(db_conn, "fcc", "icfs_documents")
+    runlog.finish_run(db_conn, harvest, rows=1, bytes_dl=0, status="ok")
+    _, runs = extraction(["extracted"], "--if-stale")
+
+    assert [r[0:3] for r in runs[2:]] == [("schedule_s_specs", "ok", 1)]
+    _, again = extraction(["extracted"], "--if-stale")
+    assert len(again) == len(runs)  # read once, not at every nightly after it
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("endpoint, status", [
+    ("icfs_documents", "error"), ("icfs_documents_partial", "ok"),
+], ids=["failed", "one filing by hand"])
+def test_only_a_whole_harvest_makes_the_extraction_due(extraction, db_conn, endpoint, status):
+    extraction([])
+    harvest = runlog.start_run(db_conn, "fcc", endpoint)
+    runlog.finish_run(db_conn, harvest, rows=1, bytes_dl=0, status=status)
+
+    _, runs = extraction(["extracted"], "--if-stale")
+
+    assert [r[0] for r in runs] == ["schedule_s_specs", endpoint]
+
+
+@pytest.mark.db
+def test_a_scoped_extraction_that_fails_says_so(extraction):
+    code, [(endpoint, status, _, _)] = extraction(["fetch_failed"], "--limit", "1")
+
+    assert code == 1
+    assert (endpoint, status) == ("schedule_s_specs_partial", "error")
+
+
+@pytest.mark.db
+def test_a_gateway_that_hangs_is_given_up_on(extraction, monkeypatch):
+    # Two tries of 120 seconds for each document. A slow one that arrives is not a failure.
+    monkeypatch.setattr(runlog, "clock", itertools.count(step=240).__next__)
+
+    code, [(_, status, rows, notes)] = extraction(["extracted"] + ["fetch_failed"] * 6)
+
+    assert (code, status, rows) == (1, "error", 1)
+    assert notes.startswith(
+        "the gateway hung, 3 documents could not be fetched and 3 of 7 were not asked for"
+    )

@@ -15,6 +15,7 @@ import warnings
 
 import psycopg
 import pytest
+import yaml
 from psycopg.rows import dict_row
 
 from api import cache, entity_head, seo
@@ -45,20 +46,46 @@ SHELL = """<!doctype html>
   </head><body><div id="root"></div></body></html>
 """
 
-STATUS_MAP = [["satcat", "+", "ACTIVE"], ["satcat", "D", "DECAYED"], ["gcat", "O", "UNKNOWN"],
-              ["gcat", "D", "DECAYED"]]
+# the map scripts/build_graph.py seeds, in the shape the lookup statement returns it
+STATUS_MAP = [[source, code, entry["canonical"]] for source, codes in yaml.safe_load(
+    (_ROOT / "identity" / "status_map.yml").read_text()).items() for code, entry in codes.items()]
 
 ISS = {
     "satellite_id": 7, "norad_id": 25544, "cospar_id": "1998-067A",
     "canonical_name": "ISS (ZARYA)", "object_type": "PAYLOAD",
     "launch_date": dt.date(1998, 11, 20), "decay_date": None,
-    "operator_id": 3, "operator_name": "NASA", "canonical_status": "ACTIVE",
-    "claims": [], "gcat_decay_keys": [], "status_map": STATUS_MAP,
+    "operator_id": 3, "operator_name": "NASA", "operator_class": "civil",
+    "canonical_status": "ACTIVE", "claims": [], "gcat_decay_keys": [], "status_map": STATUS_MAP,
+    "predicted_date": None, "msg_epoch": None,
 }
 
 SPACEX = {"operator_id": 3, "canonical_name": "SpaceX", "country": "US",
           "operator_class": "commercial", "fleet_total": 9876, "fleet_on_orbit": 8000,
           "fleet_active": 7500, "parent_name": None}
+
+
+def _claim(source, attribute, value):
+    """A claim as the lookup statement returns it, on the key its source files NORAD 25544 under."""
+    return {"attribute": attribute, "source": source, "value": value,
+            "source_key": "S25544" if source == "gcat" else "25544"}
+
+
+def _gone(status=None, date=None, satcat="2020-01-02", resolved=dt.date(2020, 1, 2)):
+    """A satellite the catalogs count as decayed: GCAT's status and date for it, SATCAT's date,
+    and the date the resolver chose."""
+    claims = [_claim("satcat", "status", "D")]
+    if satcat:
+        claims.append(_claim("satcat", "decay_date", satcat))
+    if status:
+        claims.append(_claim("gcat", "status", status))
+    if date:
+        claims.append(_claim("gcat", "decay_date", date))
+    return {**ISS, "canonical_status": "DECAYED", "decay_date": resolved, "claims": claims,
+            "gcat_decay_keys": ["S25544"]}
+
+
+def _description(row):
+    return entity_head.satellite_head(row, ORIGIN, SITE).description
 
 
 def _attr(html, pattern):
@@ -125,14 +152,200 @@ def test_descriptions_put_the_facts_first_and_the_boilerplate_only_where_it_fits
 
 
 def test_a_reentered_object_says_when_and_missing_fields_are_left_out():
-    row = {**ISS, "canonical_name": "OBJECT A", "cospar_id": None, "object_type": "DEBRIS",
-           "launch_date": None, "operator_name": None, "operator_id": None,
-           "canonical_status": "DECAYED", "decay_date": dt.date(2020, 1, 2)}
-    assert entity_head.satellite_head(row, ORIGIN, SITE).description.startswith(
-        "OBJECT A (NORAD 25544) is a debris object. It has reentered on 2020-01-02. ")
+    row = {**_gone("R", "2020 Jan  2"), "canonical_name": "OBJECT A", "cospar_id": None,
+           "object_type": "DEBRIS", "launch_date": None, "operator_name": None,
+           "operator_id": None}
+    assert _description(row).startswith(
+        "OBJECT A (NORAD 25544) is a debris object. It reentered on 2020-01-02. ")
     unknown = {**row, "object_type": "UNKNOWN", "canonical_status": "UNKNOWN", "norad_id": None}
-    assert entity_head.satellite_head(unknown, ORIGIN, SITE).description.startswith(
-        "OBJECT A is an object. Identifier crosswalk")
+    assert _description(unknown).startswith("OBJECT A is an object. Identifier crosswalk")
+
+
+@pytest.mark.parametrize("status, sentence", [
+    ("R", "It reentered on 2020-01-02."),
+    ("R?", "It reentered on 2020-01-02."),
+    ("D", "It reentered on 2020-01-02."),
+    ("S", "It reentered on 2020-01-02."),
+    ("AS", "It reentered on 2020-01-02."),
+    ("AR", "It reentered on 2020-01-02."),
+    ("AR IN", "It reentered on 2020-01-02."),
+    ("L", "It landed on 2020-01-02."),
+    ("AL", "It landed on 2020-01-02."),
+    ("AL IN", "It landed on 2020-01-02."),
+    ("C", "It broke up in orbit on 2020-01-02."),
+    ("E", "It broke up in orbit on 2020-01-02."),
+    ("E?", "It broke up in orbit on 2020-01-02."),
+    # GCAT's last word on Curiosity and Perseverance is that they left for deep space
+    ("DSO", "It is no longer in orbit (2020-01-02 in the catalogs)."),
+    ("DSA", "It is no longer in orbit (2020-01-02 in the catalogs)."),
+    ("LF", "It is no longer in orbit (2020-01-02 in the catalogs)."),
+    ("F", "It is no longer in orbit (2020-01-02 in the catalogs)."),
+    ("TX", "It is no longer in orbit (2020-01-02 in the catalogs)."),
+    (None, "It is no longer in orbit (2020-01-02 in the catalogs)."),
+])
+def test_only_what_reentered_is_said_to_have_reentered(status, sentence):
+    """Audit 2026-12-22 (api.A2, live.A1): every object that is counted as decayed "has reentered",
+    the rovers on Mars and the landers on the Moon as well."""
+    description = _description(_gone(status, "2020 Jan  2"))
+    assert sentence in description
+    assert ("reentered" in description) is ("reentered" in sentence)
+
+
+def test_the_day_an_object_broke_up_is_not_the_day_it_came_down():
+    # P78-1: destroyed by a missile in September 1985, and its largest piece decayed in 1992
+    row = _gone("E?", "1985 Sep 13", "1992-07-20", dt.date(1992, 7, 20))
+    assert "It is no longer in orbit (1992-07-20 in the catalogs)." in _description(row)
+
+
+@pytest.mark.parametrize("status, gcat, satcat, resolved, sentence", [
+    # NORAD 40652
+    ("R?", "2023?", None, dt.date(2023, 1, 1), "It reentered in 2023."),
+    ("R", "1966 Jun", None, dt.date(1966, 6, 1), "It reentered in June 1966."),
+    ("L", "1966 Jun?", None, dt.date(1966, 6, 1), "It landed in June 1966."),
+    ("TX", "2023?", None, dt.date(2023, 1, 1), "It is no longer in orbit (2023 in the catalogs)."),
+    ("F", "1966 Jun", None, dt.date(1966, 6, 1),
+     "It is no longer in orbit (June 1966 in the catalogs)."),
+    # SATCAT gives the day that GCAT does not
+    ("R", "1966 Jan", "1966-01-30", dt.date(1966, 1, 30), "It reentered on 1966-01-30."),
+    ("R", "1966 Jan", "1966-01-01", dt.date(1966, 1, 1), "It reentered on 1966-01-01."),
+])
+def test_a_date_is_said_no_more_exactly_than_a_catalog_gives_it(status, gcat, satcat, resolved,
+                                                                sentence):
+    description = _description(_gone(status, gcat, satcat, resolved))
+    assert sentence in description
+    assert ("-01-01" in description) is ("-01-01" in sentence)
+    assert "disagree" not in description
+
+
+def test_an_object_that_is_gone_without_a_date_has_no_date():
+    for status, sentence in (("R", "It reentered."), ("L", "It landed."),
+                             ("E", "It broke up in orbit."), (None, "It is no longer in orbit.")):
+        assert f" {sentence} " in _description(_gone(status, None, None, None)), status
+
+
+VOYAGER = {**ISS, "satellite_id": 10321, "norad_id": 10321, "cospar_id": "1977-084A",
+           "canonical_name": "Voyager 77-2", "launch_date": dt.date(1977, 9, 5),
+           "canonical_status": "INACTIVE",
+           "claims": [_claim("gcat", "name", "Voyager  77-2"),
+                      _claim("satcat", "name", "VOYAGER 1")]}
+
+
+def test_the_name_people_know_stands_beside_the_catalogs_own():
+    head = entity_head.satellite_head(VOYAGER, ORIGIN, SITE)
+    assert head.description.startswith(
+        "Voyager 77-2 (NORAD 10321, COSPAR 1977-084A) is a payload launched on 1977-09-05 and "
+        "owned by NASA. Also cataloged as VOYAGER 1. Status: inactive.")
+    # said better than "The catalogs disagree on its name."
+    assert "disagree" not in head.description
+    assert head.jsonld["about"]["name"] == "Voyager 77-2"
+    assert head.jsonld["about"]["alternateName"] == "VOYAGER 1"
+    # the other disagreements stay
+    claims = [*VOYAGER["claims"], _claim("satcat", "status", "+"), _claim("gcat", "status", "D")]
+    assert "The catalogs disagree on its status." in _description({**VOYAGER, "claims": claims})
+
+
+def test_a_curated_name_leaves_two_names_to_give():
+    row = {**VOYAGER, "canonical_name": "Hubble Space Telescope",
+           "claims": [_claim("gcat", "name", "Space Telescope"), _claim("satcat", "name", "HST"),
+                      _claim("ucs", "name", "Hubble (HST, Space Telescope, 1990-037B)")]}
+    head = entity_head.satellite_head(row, ORIGIN, SITE)
+    assert " Also cataloged as HST and Space Telescope. " in head.description
+    assert head.jsonld["about"]["alternateName"] == ["HST", "Space Telescope"]
+
+
+def test_one_name_written_two_ways_is_not_given_twice():
+    for shown, other in (("ISS (Zarya)", "ISS (ZARYA)"), ("NOAA-19", "NOAA 19"),
+                         ("Starlink 30042", "STARLINK-30042")):
+        row = {**ISS, "canonical_name": shown, "claims": [_claim("satcat", "name", other)]}
+        head = entity_head.satellite_head(row, ORIGIN, SITE)
+        assert "Also cataloged" not in head.description, other
+        assert "alternateName" not in head.jsonld["about"], other
+    # what stands in brackets can be the name people know
+    row = {**ISS, "canonical_name": "Intelsat 1",
+           "claims": [_claim("satcat", "name", "INTELSAT 1 (EARLY BIRD)")]}
+    assert "Also cataloged as INTELSAT 1 (EARLY BIRD)." in _description(row)
+
+
+def test_an_owner_is_called_what_its_own_page_calls_it():
+    head = entity_head.satellite_head(
+        {**ISS, "operator_name": "Zhongguo Weixing Wangluo Jituan YG"}, ORIGIN, SITE)
+    assert "owned by China Satellite Network Group" in head.description
+    assert head.jsonld["mentions"]["name"] == "China Satellite Network Group"
+    assert head.card.line == "payload · China Satellite Network Group"
+
+
+def test_a_joint_satellite_names_its_partners():
+    """Only GCAT names partners, and not always all: it has no Canadian agency for the Webb."""
+    joint = {**ISS, "partners": ["European Space Agency"]}
+    assert "owned by NASA with European Space Agency (as GCAT lists them). " in _description(joint)
+    assert "owned by NASA with European Space Agency and Alpha (as GCAT lists them). " in (
+        _description({**joint, "partners": ["European Space Agency", "Alpha"]}))
+    head = entity_head.satellite_head(joint, ORIGIN, SITE)
+    assert head.card.line == "payload · NASA with European Space Agency"  # no room for the note
+    assert head.jsonld["mentions"]["name"] == "NASA"
+
+
+def test_an_owner_that_gcat_is_unsure_of_is_not_stated_as_a_fact():
+    """GCAT writes "NROC?" for an owner it is not sure of. The code matched without the mark, and
+    the page said "owned by National Reconnaissance Office" with nothing beside it."""
+    def owned(value, **over):
+        claims = [{"source": "gcat", "source_key": "S25544", "attribute": "owner", "value": value},
+                  {"source": "satcat", "source_key": "25544", "attribute": "owner", "value": "US?"}]
+        return entity_head.satellite_head({**ISS, "claims": claims, **over}, ORIGIN, SITE)
+    doubtful = owned("NASA?")
+    assert "owned by NASA (uncertain in GCAT). " in doubtful.description
+    assert doubtful.card.line == "payload · NASA (uncertain in GCAT)"
+    assert "owned by NASA. " in owned("NASA").description
+    assert "with European Space Agency (one of them uncertain in GCAT). " in owned(
+        "NASA/ESA?", partners=["European Space Agency"]).description
+    # GCAT's code matched no organisation, and the owner shown is SATCAT's country
+    fallen = owned("NIXX?", operator_name="United States", operator_class=None)
+    assert "cataloged under United States. " in fallen.description
+
+
+def test_a_satellite_that_left_the_station_was_not_launched_in_1998():
+    """The catalogs give every satellite released from the ISS the station's own launch date."""
+    cubesat = {**ISS, "canonical_name": "LEOPARD", "cospar_id": "1998-067YD", "norad_id": 67687,
+               "canonical_status": "DECAYED", "decay_date": dt.date(2026, 11, 3)}
+    head = entity_head.satellite_head(cubesat, ORIGIN, SITE)
+    assert ("is a payload released from the International Space Station and owned by NASA. "
+            in head.description)
+    assert "1998-11-20" not in head.description
+    facts = {f.label: (f.value, f.unit) for f in head.card.facts}
+    assert facts["Released"] == ("ISS", "from the station")
+    assert not {"Launched", "In orbit for"} & set(facts)
+    assert "launched on 1998-11-20" in _description(ISS)  # the station itself
+
+
+def test_a_country_or_a_placeholder_does_not_own_a_satellite():
+    """Audit 2026-12-22 (api.A8): SATCAT's owner codes are mostly countries, and one of them is
+    "To Be Determined". The class is set for every real organisation."""
+    country = entity_head.satellite_head(
+        {**ISS, "operator_name": "United States", "operator_class": None}, ORIGIN, SITE)
+    assert ("is a payload launched on 1998-11-20 and cataloged under United States. "
+            in country.description)
+    assert "owned by" not in country.description and "mentions" not in country.jsonld
+    for placeholder in ("To Be Determined", "Unknown"):
+        head = entity_head.satellite_head(
+            {**ISS, "operator_name": placeholder, "operator_class": None}, ORIGIN, SITE)
+        assert "is a payload launched on 1998-11-20. Status: active." in head.description
+        assert placeholder not in head.description and "mentions" not in head.jsonld
+    assert entity_head.satellite_head(ISS, ORIGIN, SITE).jsonld["mentions"] == {
+        "@type": "Organization", "name": "NASA", "url": f"{ORIGIN}/operators/3"}
+
+
+def test_a_predicted_reentry_is_said_with_the_age_of_the_prediction():
+    row = {**ISS, "predicted_date": dt.date(2027, 1, 5),
+           "msg_epoch": dt.datetime(2026, 12, 16, 23, 30, tzinfo=dt.UTC)}
+    # web/src/__tests__/resolver.test.tsx pins the card's line to the same words
+    sentence = "Space-Track predicts reentry on January 5, 2027 (prediction issued December 16)."
+    assert f" Status: active. {sentence}" in _description(row)
+    # the day in UTC, whatever time zone the database session answers in
+    elsewhere = row["msg_epoch"].astimezone(dt.timezone(dt.timedelta(hours=5)))
+    assert sentence in _description({**row, "msg_epoch": elsewhere})
+    assert "Space-Track predicts reentry on January 5, 2027. " in _description(
+        {**row, "msg_epoch": None, "operator_name": None, "launch_date": None, "cospar_id": None})
+    assert "predicts" not in _description({**row, "canonical_status": "DECAYED"})
 
 
 def test_catalog_disagreements_are_named_with_the_resolver_badge_rules():
@@ -181,13 +394,15 @@ def test_a_satellite_head_is_written_into_the_shell():
 
 def test_every_value_is_escaped_in_the_head_and_the_json_ld():
     evil = '</script><script>alert(1)</script>"&<b>'
-    head = entity_head.satellite_head({**ISS, "canonical_name": evil, "operator_name": evil},
-                                      ORIGIN, SITE)
+    head = entity_head.satellite_head(
+        {**ISS, "canonical_name": evil, "operator_name": evil,
+         "claims": [_claim("satcat", "name", f"{evil} 2")]}, ORIGIN, SITE)
     html, _ = seo.render_head(SHELL, "/resolver/7", "", ROUTES, head)
     assert "<script>alert(1)" not in html
     assert html.count("</script>") == 1  # the JSON-LD's own end tag, nothing else
     assert "&lt;/script&gt;" in _head(html)["title"]
-    assert _jsonld(html)["about"]["name"] == evil  # escaped for HTML, intact as JSON
+    about = _jsonld(html)["about"]  # escaped for HTML, intact as JSON
+    assert (about["name"], about["alternateName"]) == (evil, f"{evil} 2")
 
 
 def test_an_id_that_names_nothing_is_a_404_noindex():
@@ -223,13 +438,56 @@ def test_an_operator_head_reads_like_the_league_table():
 
 
 def test_an_operator_with_no_fleet_says_so():
-    row = {**SPACEX, "country": None, "operator_class": None, "fleet_total": 0,
-           "fleet_on_orbit": 0, "fleet_active": 0}
+    row = {**SPACEX, "country": None, "fleet_total": 0, "fleet_on_orbit": 0, "fleet_active": 0}
     assert entity_head.operator_description(row).startswith(
-        "SpaceX owns no cataloged object today.")
+        "SpaceX (commercial) owns no cataloged object today.")
     one = {**row, "fleet_total": 1, "fleet_on_orbit": 1, "fleet_active": 1}
     assert entity_head.operator_description(one).startswith(
-        "SpaceX owns 1 cataloged object: 1 active and 1 still in orbit.")
+        "SpaceX (commercial) owns 1 cataloged object: 1 active and 1 still in orbit.")
+
+
+def test_an_owner_code_is_not_presented_as_a_company():
+    """Audit 2026-12-22 (api.A8): an operator without a class is one of SATCAT's owner codes for a
+    country, or a placeholder. Its page read "To Be Determined · Satellite operator" and "To Be
+    Determined owns 50 cataloged objects", with an Organization of that name in the JSON-LD."""
+    code = {**SPACEX, "operator_id": 3089, "canonical_name": "United States", "country": None,
+            "operator_class": None, "fleet_total": 966, "fleet_on_orbit": 323, "fleet_active": 126}
+    head = entity_head.operator_head(code, ORIGIN, SITE)
+    # web/src/__tests__/seo.test.ts pins the client's operatorTitle to the same string
+    assert head.title == "United States · Orbital Economy Terminal"
+    assert head.description == (
+        "966 cataloged objects could be matched only to the SATCAT owner code United States, not "
+        "to an operator: 126 active and 323 still in orbit.")
+    assert "about" not in head.jsonld
+    assert "Organization" not in json.dumps(head.jsonld)
+    assert head.jsonld["name"] == head.title and head.canonical_path == "/operators/3089"
+
+
+def test_an_owner_code_counts_in_words_that_fit():
+    code = {**SPACEX, "canonical_name": "Belgium", "country": None, "operator_class": None,
+            "fleet_total": 1, "fleet_on_orbit": 0, "fleet_active": 0}
+    assert entity_head.operator_description(code) == (
+        "1 cataloged object could be matched only to the SATCAT owner code Belgium, not to an "
+        "operator: 0 active and 0 still in orbit.")
+    assert entity_head.operator_description({**code, "fleet_total": 0}) == (
+        "No cataloged object is matched only to the SATCAT owner code Belgium today.")
+
+
+def test_an_english_name_leads_and_the_catalogs_own_name_stays_findable():
+    row = {**SPACEX, "canonical_name": "Zhongguo Weixing Wangluo Jituan YG", "country": "China",
+           "operator_class": "civil", "fleet_total": 369, "fleet_on_orbit": 367,
+           "fleet_active": 290, "parent_name": "Shanghai Yuanxin Weixing Keji YG"}
+    head = entity_head.operator_head(row, ORIGIN, SITE)
+    assert head.title == (
+        "China Satellite Network Group · Satellite operator · Orbital Economy Terminal")
+    assert head.description.startswith(
+        "China Satellite Network Group (China, civil) owns 369 cataloged objects: 290 active and "
+        "367 still in orbit. Part of Shanghai Spacecom.")
+    about = head.jsonld["about"]
+    assert about["name"] == "China Satellite Network Group"
+    assert about["alternateName"] == "Zhongguo Weixing Wangluo Jituan YG"
+    assert about["parentOrganization"]["name"] == "Shanghai Spacecom"
+    assert "alternateName" not in entity_head.operator_head(SPACEX, ORIGIN, SITE).jsonld["about"]
 
 
 # ---- the lookup ----------------------------------------------------------------------------
@@ -467,12 +725,19 @@ def test_heads_from_the_lookup_statements_against_a_seeded_graph(conn):
         sat = cur.fetchone()[0]
         cur.execute("INSERT INTO satellite_status_history (satellite_id, canonical_status, "
                     "observed_at, source) VALUES (%s, 'ACTIVE', now(), 'satcat')", (sat,))
-        cur.execute("INSERT INTO operator (canonical_name, country) "
-                    "VALUES ('Test Head Operator', 'US') RETURNING operator_id")
+        cur.execute("INSERT INTO operator (canonical_name, country, operator_class) "
+                    "VALUES ('Test Head Operator', 'US', 'commercial') RETURNING operator_id")
         op = cur.fetchone()[0]
         cur.execute("INSERT INTO satellite_operator (satellite_id, operator_id, role, "
                     "valid_from, source) VALUES (%s, %s, 'owner', '2026-01-01', 'test')",
                     (sat, op))
+        # two partners, of which one has since become the owner
+        cur.execute("INSERT INTO operator (canonical_name, operator_class) VALUES "
+                    "('Test Head Partner', 'civil') RETURNING operator_id")
+        cur.execute("INSERT INTO satellite_operator (satellite_id, operator_id, role, valid_from, "
+                    "valid_to, source) VALUES (%s, %s, 'partner', '2026-01-01', NULL, 'test'), "
+                    "(%s, %s, 'partner', '2026-01-01', '2026-02-01', 'test')",
+                    (sat, cur.fetchone()[0], sat, op))
         cur.execute("INSERT INTO status_mapping (source, source_value, canonical_status) VALUES "
                     "('satcat', 'Xtest+', 'ACTIVE'), ('gcat', 'Xtest-', 'INACTIVE')")
         seed_claim(cur, sat, "satcat", "status", "Xtest+", run, key="990000501")
@@ -485,12 +750,14 @@ def test_heads_from_the_lookup_statements_against_a_seeded_graph(conn):
     assert head.title == "TEST HEADSAT (NORAD 990000501) · Orbital Economy Terminal"
     assert head.description.startswith(
         "TEST HEADSAT (NORAD 990000501, COSPAR 2026-999A) is a payload launched on 2026-01-02 "
-        "and owned by Test Head Operator. Status: active. The catalogs disagree on its status.")
+        "and owned by Test Head Operator with Test Head Partner (as GCAT lists them). "
+        "Status: active. The catalogs disagree on its status.")
 
     head = entity_head.lookup("/operators/:operatorId?", {"operatorId": str(op)}, ORIGIN, SITE,
                               connect=lambda: _Borrowed(conn))
     assert head.description.startswith(
-        "Test Head Operator (US) owns 1 cataloged object: 1 active and 1 still in orbit.")
+        "Test Head Operator (US, commercial) owns 1 cataloged object: 1 active and 1 still in "
+        "orbit.")
 
     with conn.cursor() as cur:
         cur.execute("SELECT coalesce(max(satellite_id), 0) + 1000 AS id FROM satellite")
@@ -508,6 +775,48 @@ def test_heads_from_the_lookup_statements_against_a_seeded_graph(conn):
     assert entity_head.lookup(SAT, {"satelliteId": str(missing)}, ORIGIN, SITE,
                               connect=lambda: _Borrowed(conn)) == (
         entity_head.Moved(f"/resolver/{sat}"))
+
+
+@pytest.mark.db
+def test_the_lookup_reads_the_other_name_the_owner_class_and_the_prediction(conn):
+    today = dt.datetime.now(dt.UTC).date()
+    soon, yesterday = today + dt.timedelta(days=20), today - dt.timedelta(days=1)
+    sats = {}
+    with conn.cursor() as cur:
+        cur.execute("INSERT INTO ingest_run (source, endpoint, started_at, finished_at, status) "
+                    "VALUES ('spacetrack', 'decay_60day', now(), now(), 'ok') "
+                    "RETURNING ingest_run_id")
+        run = cur.fetchone()[0]
+        cur.execute("INSERT INTO operator (canonical_name) VALUES ('Test Head Country') "
+                    "RETURNING operator_id")
+        country = cur.fetchone()[0]
+        for case, norad, predicted, decayed in (("soon", 990000511, soon, None),
+                                                ("passed", 990000512, yesterday, None),
+                                                ("down", 990000513, soon, yesterday)):
+            cur.execute("INSERT INTO satellite (norad_id, canonical_name, object_type, decay_date) "
+                        "VALUES (%s, 'Test Head 77-2', 'PAYLOAD', %s) RETURNING satellite_id",
+                        (norad, decayed))
+            sats[case] = sat = cur.fetchone()[0]
+            cur.execute("INSERT INTO satellite_operator (satellite_id, operator_id, role, "
+                        "valid_from, source) VALUES (%s, %s, 'owner', '2026-01-01', 'test')",
+                        (sat, country))
+            seed_claim(cur, sat, "satcat", "name", "TEST HEAD 1", run, key=str(norad))
+            cur.execute("INSERT INTO raw_spacetrack_decay_prediction (norad_cat_id, msg_epoch, "
+                        "decay_date, payload, ingest_run_id) VALUES (%s, now(), %s, '{}', %s)",
+                        (norad, predicted, run))
+    conn.row_factory = dict_row
+
+    def description(case):
+        return entity_head.lookup(SAT, {"satelliteId": str(sats[case])}, ORIGIN, SITE,
+                                  connect=lambda: _Borrowed(conn)).description
+
+    assert description("soon").startswith(
+        "Test Head 77-2 (NORAD 990000511) is a payload cataloged under Test Head Country. Also "
+        f"cataloged as TEST HEAD 1. Space-Track predicts reentry on {soon:%B} {soon.day}, "
+        f"{soon.year} (prediction issued {today:%B} {today.day}).")
+    assert "Also cataloged as TEST HEAD 1." in description("passed")
+    assert "predicts" not in description("passed")
+    assert "predicts" not in description("down")
 
 
 @pytest.mark.db

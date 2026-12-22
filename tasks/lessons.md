@@ -17,3 +17,19 @@
 pipeline's exit status is tail's. Use `set -o pipefail`, or run the gate on its own line and
 check `$?`, before anything that publishes. (The failure was a stale node_modules, not the
 code, but the push happened before I knew that.)
+
+## 2026-12-22: what the big round taught
+- A stale `web/dist` is read in place of `web/public`: the sitemap and page-head tests then test last week's
+  build. Delete it before the Python tests.
+- Most tests of the catalog skip on an empty database, all of /api/buses among them. Plant a small graph and
+  compare main with the branch before calling an API change tested.
+- Inside `conn.pipeline()` give every read its own cursor: a cursor with writes still queued can hand the reply
+  to one of them to a later fetch. Only a build at production size showed it.
+- A rule about the first element set does not prove that we saw the arrival. Check the days before the event
+  too: the element history has a hole from 11 to 19 July 2026.
+- A test that waits for a state must fail when the state never comes. A server-side statement outlives its
+  client unless client_connection_check_interval is set.
+- A changed file in a mounted folder does nothing until the program that reads it is told (Caddy).
+- Find a style rule in a test by the class it is about. A test that looked for the only phone rule with
+  `position: sticky` broke when a second one came.
+- An element with `container-type` cannot be styled by its own container query; put it on the parent.

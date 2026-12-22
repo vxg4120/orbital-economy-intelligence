@@ -49,5 +49,12 @@
     { "alt_bin_km": 1950, "inc_bin_deg": 65, "object_count": 2 },
     { "alt_bin_km": 600, "inc_bin_deg": 0, "object_count": 6 },
     { "alt_bin_km": 500, "inc_bin_deg": 5, "object_count": 11 }
+  ],
+  "fullest": [
+    { "alt_bin_km": 450, "inc_bin_deg": 50, "object_count": 3580, "operator_id": 1, "operator_name": "SpaceX", "operator_objects": 3549 },
+    { "alt_bin_km": 450, "inc_bin_deg": 40, "object_count": 3287, "operator_id": 1, "operator_name": "SpaceX", "operator_objects": 3287 },
+    { "alt_bin_km": 450, "inc_bin_deg": 95, "object_count": 1153, "operator_id": 1, "operator_name": "SpaceX", "operator_objects": 702 },
+    { "alt_bin_km": 500, "inc_bin_deg": 95, "object_count": 995, "operator_id": 20, "operator_name": "Planet Labs", "operator_objects": 118 },
+    { "alt_bin_km": 500, "inc_bin_deg": 50, "object_count": 883, "operator_id": 1, "operator_name": "SpaceX", "operator_objects": 861 }
   ]
 }

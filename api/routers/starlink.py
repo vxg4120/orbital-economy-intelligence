@@ -46,7 +46,7 @@ import psycopg
 from fastapi import APIRouter, Depends
 
 from api import cache
-from api.deps import get_db
+from api.deps import optional_db
 from api.routers.stories import _AS_OF_SQL, _run_all, is_partial, month_key
 
 router = APIRouter(tags=["starlink"])
@@ -320,5 +320,5 @@ def warm_payload() -> dict | None:
 
 
 @router.get("/starlink")
-def get_starlink(db=Depends(get_db)):
+def get_starlink(db=Depends(optional_db)):
     return cached_payload(db)

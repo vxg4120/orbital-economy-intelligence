@@ -22,7 +22,7 @@ Labs satellite shared its shell with about 963 objects from other operators.
   recomputing the bins in api/routers/operators.py from mv_latest_gp_element. Because: the view
   is the documented metric, and one definition cannot drift from another. The cost is that a
   view change reaches production only through scripts/apply_metrics.py, which the nightly does
-  not run (see Constraints).
+  not run (until 2026-12-22; see Interfaces & dependencies).
 - 2026-11-13: compute every operator's block in one query and keep it in the warm cache
   (api/cache.py), served from the detail endpoint. Rejected: a per-request query filtered to one
   operator. Because: the view aggregates the whole field on every read either way, and the
@@ -51,8 +51,13 @@ Labs satellite shared its shell with about 963 objects from other operators.
   many of the neighbour's objects share that object's shell (not the neighbour's raw count in
   its shells). `main_shell` is the shell holding the most of the operator's objects; among ties,
   the most crowded.
-- Reads v_congestion_exposure (metrics/benchmark_views.sql). A change to that view is applied on
-  production by hand: run its one CREATE OR REPLACE VIEW statement in a transaction.
+- GET /api/congestion gains `fullest` (2026-12-22): the five shells under 2,000 km that hold the
+  most objects, `{alt_bin_km, inc_bin_deg, object_count, operator_id, operator_name,
+  operator_objects}`, where the operator is the one with the most objects in that shell, and null
+  when none of them has an owner on record. The congestion map lists them beside the field.
+- Reads v_congestion_exposure (metrics/benchmark_views.sql). A change to that view reaches
+  production with the next nightly: since 2026-12-22 scripts/build_bus.py re-applies that file
+  first. To have it sooner, run scripts/apply_metrics.py.
 
 ## Edge cases
 - An operator with no object in the field (all reentered, or no element sets): `congestion` is

@@ -4,7 +4,7 @@
 questions below are decided as recorded.
 **Owner:** Vib
 **Repos touched:** space
-**Last updated:** 2026-10-16
+**Last updated:** 2026-12-22
 
 ## Goal
 On production, 105 GCAT keys (`gcat_id`, values like `S65730`) are each linked to two or three
@@ -183,6 +183,11 @@ is that rule everywhere: a GCAT key links to exactly one current satellite.
   already handles live against archived; `name_gcat` links stay as they are and are not judged.
 
 ## Decision log & lessons learned
+- 2026-12-22 (Claude). The NORAD pass in `identity/match.py` now retires one kind of link itself:
+  a COSPAR id that SATCAT has replaced with another one for the same NORAD number (event
+  `satcat_cospar_superseded`). It cannot wait for churn's pass, because the COSPAR matcher runs
+  in between and could still match a catalog row by the old piece. GCAT's links are retired only
+  in `identity/churn.py`, as decided above.
 - 2026-10-16 (Vib, "yes to all"; implemented by Claude on feat/gcat-rule2) — the `S<n>`
   convention is confirmed, and `identity/bus.py` adopts it: a GCAT row with no NORAD
   attributes to the anchored satellite whose NORAD is its key's number, before rule 2's

@@ -42,15 +42,19 @@ def _statements(sql: str) -> list[str]:
     return [stmt.strip() for stmt in code_only.split(";") if stmt.strip()]
 
 
+def apply(conn, filenames: list[str]) -> None:
+    for filename in filenames:
+        path = METRICS_DIR / filename
+        for statement in _statements(path.read_text()):
+            with conn.cursor() as cur:
+                cur.execute(statement)
+        print(f"applied {filename}")
+
+
 def main() -> None:
     conn = get_autocommit_conn()
     try:
-        for filename in METRICS_FILES:
-            path = METRICS_DIR / filename
-            for statement in _statements(path.read_text()):
-                with conn.cursor() as cur:
-                    cur.execute(statement)
-            print(f"applied {filename}")
+        apply(conn, METRICS_FILES)
     finally:
         conn.close()
 

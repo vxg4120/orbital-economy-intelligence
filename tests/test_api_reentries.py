@@ -16,6 +16,7 @@ with warnings.catch_warnings():
 
 from api.main import app
 from api.routers.reentries import WINDOW_DAYS, build_upcoming, counts
+from api.routers.stories import _OWNER_CTE
 
 TODAY = dt.date(2030, 1, 3)
 
@@ -78,12 +79,52 @@ def test_the_window_the_drops_and_the_order(db_conn):
     assert [r["norad_id"] for r in body["rows"]] == [102, 103, 104, 101, 108]
     by_id = {r["norad_id"]: r for r in body["rows"]}
     assert by_id[103] == {"norad_id": 103, "satellite_id": 3, "name": "TestSat",
-                          "object_type": "PAYLOAD", "owner": "Acme Space",
+                          "object_type": "PAYLOAD", "owner": "Acme Space", "owner_id": 1,
                           "predicted_date": "2030-01-25",
                           "msg_epoch": "2030-01-02T06:00:00+00:00"}
     assert by_id[104]["satellite_id"] is None and by_id[104]["name"] == "NEW OBJECT"
+    assert by_id[104]["owner"] is None and by_id[104]["owner_id"] is None
     assert body["counts"] == {"payload": 2, "rocket_body": 1, "debris": 1, "unknown": 1,
                               "starlink": 1}
+
+
+@pytest.mark.db
+def test_the_owner_is_the_one_the_stories_name(db_conn):
+    """One satellite can have several current owners. The page links the owner, so the id has to
+    belong to the name, and both to the owner that the Overview's other panels print."""
+    db_conn.row_factory = dict_row
+    with db_conn.cursor() as cur:
+        cur.execute("""
+            CREATE TEMP TABLE ingest_run (ingest_run_id int, source text, endpoint text,
+                status text, started_at timestamptz, rows_ingested int);
+            INSERT INTO ingest_run VALUES
+                (1, 'spacetrack', 'decay_60day', 'ok', '2030-01-02 19:10Z', 3);
+            CREATE TEMP TABLE v_reentry_prediction_latest (norad_cat_id bigint,
+                satellite_id int, object_name text, predicted_date date, msg_epoch timestamptz);
+            INSERT INTO v_reentry_prediction_latest SELECT 100 + n, n, 'OBJECT ' || n,
+                '2030-01-10', '2030-01-01 12:00Z' FROM generate_series(1, 4) n;
+            CREATE TEMP TABLE satellite (satellite_id int, canonical_name text, object_type text,
+                decay_date date);
+            INSERT INTO satellite SELECT n, 'Object ' || n, 'PAYLOAD', NULL
+                FROM generate_series(1, 4) n;
+            CREATE TEMP TABLE operator (operator_id int, canonical_name text,
+                operator_class text);
+            CREATE TEMP TABLE satellite_operator (satellite_id int, operator_id int, role text,
+                valid_to date, confidence real);
+            INSERT INTO operator VALUES
+                (1, 'A country', NULL), (2, 'Acme Space', 'private'), (3, 'Beta Space', 'civil'),
+                (4, 'Former owner', 'private'), (5, 'The builder', 'private');
+            INSERT INTO satellite_operator VALUES
+                (1, 1, 'owner', NULL, 1.0), (1, 2, 'owner', NULL, 0.5),  -- a company first
+                (2, 2, 'owner', NULL, 0.5), (2, 3, 'owner', NULL, 0.9),  -- then the surer one
+                (3, 1, 'owner', NULL, NULL), (3, 4, 'owner', '2029-01-01', 1.0),
+                (4, 5, 'manufacturer', NULL, 1.0);
+        """)
+        cur.execute(f"WITH {_OWNER_CTE} SELECT satellite_id, owner FROM owner")
+        stories = {r["satellite_id"]: r["owner"] for r in cur.fetchall()}
+    rows = build_upcoming(db_conn, today=TODAY)["rows"]
+    assert {r["satellite_id"]: r["owner_id"] for r in rows} == {1: 2, 2: 3, 3: 1, 4: None}
+    assert {r["satellite_id"]: r["owner"] for r in rows if r["owner"]} == stories
 
 
 @pytest.mark.db

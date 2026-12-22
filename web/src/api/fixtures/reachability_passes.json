@@ -106,5 +106,37 @@
       }
     ],
     "attribution": "Transmitter data from SatNOGS DB (https://db.satnogs.org), CC BY-SA 4.0."
+  },
+  "54243": {
+    "norad_id": 54243,
+    "name": "Galaxy 31",
+    "observer": { "lat": 34.0522, "lon": -118.2437, "alt_m": 0.0, "min_elev": 10.0 },
+    "window_hours": 24,
+    "element_epoch": "2026-07-29T21:44:15+00:00",
+    "passes": [
+      {
+        "rise": "2026-07-30T18:38:00+00:00",
+        "rise_azimuth_deg": 184.9,
+        "peak": "2026-07-30T23:12:30+00:00",
+        "peak_elevation_deg": 50.4,
+        "peak_azimuth_deg": 184.9,
+        "set": "2026-07-31T18:38:00+00:00",
+        "set_azimuth_deg": 184.9,
+        "duration_s": 86400,
+        "always_up": true
+      }
+    ],
+    "satnogs": [],
+    "fcc": [
+      {
+        "call_sign": "S3076",
+        "licensee": "Intelsat License LLC",
+        "service": "FSS",
+        "frequency_range": "3700-4200 MHz (s-E)\n5925-6425 MHz (E-s)",
+        "grant_type": "Grant",
+        "match_tier": "gso_name"
+      }
+    ],
+    "attribution": "Transmitter data from SatNOGS DB (https://db.satnogs.org), CC BY-SA 4.0."
   }
 }

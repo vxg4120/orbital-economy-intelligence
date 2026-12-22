@@ -1,10 +1,11 @@
 """Satellite search and the deep identity card (the Resolver view's data).
 
 Search dispatches on the shape of ``q``: a bare number is an exact NORAD lookup, a COSPAR-shaped
-token is an exact designator lookup, anything else is a name substring search (exact-prefix hits
-first). The detail endpoint assembles the full provenance picture for one satellite: the identifier
-crosswalk, SCD2 ownership timeline, status history, latest per-source assertions with the set of
-conflicting attributes flagged, the latest orbit line, and the merge-audit footnote.
+token is an exact designator lookup, anything else is looked for in every current name of every
+satellite (_NAME_SEARCH_SQL). The detail endpoint assembles the full provenance picture for one
+satellite: the identifier crosswalk, SCD2 ownership timeline, status history, latest per-source
+assertions with the set of conflicting attributes flagged, the latest orbit line, and the
+merge-audit footnote.
 
 Resolved-status/current-operator semantics follow the deterministic ordering used across the
 codebase (latest status by observed_at; current owner = role='owner', valid_to IS NULL).
@@ -16,7 +17,33 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from api.deps import get_db
 from identity.decay_claims import GCAT_DECAY_KEYS_SQL, tracked_after
-from identity.normalize import canonical_object_type, norm_name, parse_date_loose
+from identity.normalize import (
+    canonical_object_type,
+    date_precision,
+    dates_disagree,
+    norm_name,
+    parse_date_loose,
+)
+
+
+def gcat_phase(value: str) -> str:
+    """GCAT's status code without its mark of doubt: "R?" is R, probably, and the resolver reads
+    it as R (identity/resolve.py, _canonical). SATCAT's own "?" is a code and stays."""
+    return value.rstrip("?").strip()
+
+
+JOINT_NOTE = "as GCAT lists them"
+
+
+def owner_note(claims: list[dict], partners: bool) -> str | None:
+    """What to say beside an owner that GCAT names. It marks one it is unsure of with a "?"
+    ("NROC?"), which is no part of the code (identity/normalize.py, gcat_owner_codes), and it is
+    the only catalog that lists the partners of a joint satellite."""
+    said = next((c["value"] for c in claims
+                 if c["source"] == "gcat" and c["attribute"] == "owner"), None) or ""
+    if partners:
+        return "one of them uncertain in GCAT" if "?" in said else JOINT_NOTE
+    return "uncertain in GCAT" if "?" in said else None
 
 
 def _conflict_key(attr: str, source: str, value, status_map: dict):
@@ -29,11 +56,14 @@ def _conflict_key(attr: str, source: str, value, status_map: dict):
     values with UNKNOWN excluded on both sides; this gives the per-satellite badge the same
     semantics instead of a stricter, noisier one.
 
-    Returns None for values that carry no comparable claim: unparseable/empty, canonicalized
-    UNKNOWN, and SATCAT's owner field, whose vocabulary is jurisdiction-coarse ('US') rather than
-    an organization identity (precedence.yml documents it as "coarse code") -- a country and a
+    Returns None for values that carry no comparable claim: empty, canonicalized UNKNOWN, and
+    SATCAT's owner field, whose vocabulary is jurisdiction-coarse ('US') rather than an
+    organization identity (precedence.yml documents it as "coarse code") -- a country and a
     company are not rival claims about the same thing. Unmapped status codes stay comparable as
     tagged raw values, so a genuinely novel code still surfaces instead of vanishing.
+
+    Decay dates are not compared here: a date known to the month agrees with every day in it, so
+    no key can stand for it (_conflict_attributes).
     """
     if value is None:
         return None
@@ -42,12 +72,11 @@ def _conflict_key(attr: str, source: str, value, status_map: dict):
         return None if canonical == "UNKNOWN" else canonical
     if attr == "status":
         canonical = status_map.get((source, value))
+        if canonical is None and source == "gcat":
+            canonical = status_map.get((source, gcat_phase(value)))
         if canonical is None:
             return ("unmapped", " ".join(str(value).split()).upper())
         return None if canonical == "UNKNOWN" else canonical
-    if attr == "decay_date":
-        parsed = parse_date_loose(value)
-        return parsed or ("unparsed", " ".join(str(value).split()).upper())
     if attr == "name":
         return norm_name(value) or None
     if attr == "owner" and source == "satcat":
@@ -74,11 +103,51 @@ def _conflict_attributes(assertions, status_map: dict) -> list[str]:
     """Attributes whose latest per-source claims disagree after canonicalization."""
     by_attr: dict[str, set] = {}
     for a in assertions:
+        if a["attribute"] == "decay_date":
+            continue
         key = _conflict_key(a["attribute"], a["source"], a["value"], status_map)
         if key is not None:
             by_attr.setdefault(a["attribute"], set()).add(key)
-    return sorted(attr for attr, keys in by_attr.items() if len(keys) > 1)
+    conflicts = [attr for attr, keys in by_attr.items() if len(keys) > 1]
+    if dates_disagree(a["value"] for a in assertions if a["attribute"] == "decay_date"):
+        conflicts.append("decay_date")
+    return sorted(conflicts)
 
+
+def other_names(shown: str, claims) -> list[str]:
+    """The names SATCAT and GCAT file a satellite under besides the one shown: VOYAGER 1 for the
+    card that says Voyager 77-2. Two names are one when the conflict badge and the search both
+    take them for one, so another case or hyphen is no other name, and one with "(EARLY BIRD)"
+    behind it is: what stands in brackets is often the name people know."""
+    given = {a["source"]: " ".join(str(a["value"]).split()) for a in claims
+             if a["attribute"] == "name" and a["value"]}
+    names, seen = [], {(norm_name(shown), _name_key(shown))}
+    for name in filter(None, (given.get("satcat"), given.get("gcat"))):
+        key = (norm_name(name), _name_key(name))
+        if key not in seen:
+            seen.add(key)
+            names.append(name)
+    return names
+
+
+def decay_precision(decay_date, claims) -> str | None:
+    """How exactly a satellite's decay date is known: "day", "month" or "year", None without a
+    date. GCAT's "2023?" is kept as 2023-01-01, a day that no catalog names."""
+    if decay_date is None:
+        return None
+    given = {date_precision(a["value"]) for a in claims
+             if a["attribute"] == "decay_date" and parse_date_loose(a["value"]) == decay_date}
+    return next((p for p in ("day", "month", "year") if p in given), "day")
+
+
+# When Space-Track expects a satellite `s` to come down (docs/specs/spacetrack-reentry-
+# predictions.md), for its card and its page head. As on the Overview's list, a date that has
+# passed predicts nothing any more, and an object that is down needs no prediction.
+PREDICTION_JOIN = """
+LEFT JOIN v_reentry_prediction_latest pr
+       ON pr.norad_cat_id = s.norad_id AND s.decay_date IS NULL
+      AND pr.predicted_date >= (now() AT TIME ZONE 'UTC')::date
+"""
 
 router = APIRouter(prefix="/satellites", tags=["satellites"])
 
@@ -100,29 +169,95 @@ _RESOLVED_COLS = """
 """
 
 
+SEARCH_LIMIT = 20
+
+# How the search compares names: lower case, letters and digits only, so "NOAA-19", "NOAA 19" and
+# "noaa19" are one name, and nothing in a key means anything to LIKE. Migration 0033 keeps a
+# trigram index on exactly this expression, and the planner reads an expression index only for the
+# same text: an edit here needs a migration that builds the indexes again.
+_NAME_KEY_SQL = """regexp_replace(lower({} COLLATE "C"), '[^a-z0-9]+', '', 'g')"""
+
+
+def _name_key(text: str) -> str:
+    """_NAME_KEY_SQL for the text of a search. Letters outside ASCII go first, as they do there:
+    the C collation has no lower case for them."""
+    return re.sub(r"[^A-Za-z0-9]+", "", text).lower()
+
+
+# A card shows one name, GCAT's when GCAT has one, and people type the other: "Voyager 77-2" is
+# VOYAGER 1 in SATCAT. So the search reads every current name. An exact name comes first, or
+# STARLINK-1007 would sit behind STARLINK-10070 to 10079, and COSMOS 2251 among 1,700 pieces of
+# COSMOS 2251 DEB. When the shown name matches as well as another it is the one that counts, so
+# matched_name is set only where the row needs it to explain itself.
+_NAME_SEARCH_SQL = f"""
+WITH named AS MATERIALIZED (
+    SELECT satellite_id, 0 AS place, canonical_name AS name,
+           {_NAME_KEY_SQL.format("canonical_name")} AS key
+    FROM satellite
+    WHERE {_NAME_KEY_SQL.format("canonical_name")} LIKE %(pattern)s
+    UNION ALL
+    SELECT satellite_id, CASE id_type WHEN 'name_satcat' THEN 1 ELSE 2 END, id_value,
+           {_NAME_KEY_SQL.format("id_value")}
+    FROM satellite_identifier
+    WHERE id_type IN ('name_satcat', 'name_gcat') AND valid_to IS NULL
+      AND {_NAME_KEY_SQL.format("id_value")} LIKE %(pattern)s
+),
+best AS (
+    SELECT DISTINCT ON (satellite_id) satellite_id, place, name,
+           CASE WHEN key = %(key)s THEN 0 WHEN key LIKE %(prefix)s THEN 1 ELSE 2 END AS rank
+    FROM named
+    ORDER BY satellite_id, rank, place, name
+)
+SELECT {_RESOLVED_COLS}, CASE WHEN b.place > 0 THEN b.name END AS matched_name
+FROM best b JOIN satellite s USING (satellite_id)
+ORDER BY b.rank,
+         array_position(ARRAY['PAYLOAD', 'UNKNOWN', 'ROCKET_BODY', 'DEBRIS'], s.object_type),
+         s.canonical_name, s.satellite_id
+LIMIT {SEARCH_LIMIT + 1}
+"""
+
+
+def _search_names(cur, q: str) -> list:
+    """Up to SEARCH_LIMIT + 1 satellites with a current name like ``q``, the best match first."""
+    key = _name_key(q)
+    if not key:
+        return []
+    # One or two letters hold no trigram, so looking for them anywhere in a name reads every name.
+    # The start of a name has one, and the names that begin with them nearly always fill the list.
+    patterns = [f"{key}%", f"%{key}%"] if len(key) < 3 else [f"%{key}%"]
+    for pattern in patterns:
+        cur.execute(_NAME_SEARCH_SQL, {"key": key, "prefix": f"{key}%", "pattern": pattern})
+        rows = cur.fetchall()
+        if len(rows) > SEARCH_LIMIT:
+            break
+    return rows
+
+
 @router.get("/search")
 def search(db=Depends(get_db), q: str = Query(..., min_length=1)):
+    """The satellites ``q`` finds, at most SEARCH_LIMIT of them. ``truncated`` says that there are
+    more, and a row's ``matched_name`` is the name that matched when it is not the one shown."""
     q = q.strip()
     # str.isdigit() is true for "²" and "١", which int() rejects (a 500) or reads as another
     # number; a NORAD id is ASCII digits
     if re.fullmatch(r"[0-9]{1,18}", q):
-        where, params, order = "s.norad_id = %(norad)s", {"norad": int(q)}, "s.satellite_id"
+        where, value = "s.norad_id = %s", int(q)
     elif _COSPAR_RE.match(q):
-        where, params, order = "upper(s.cospar_id) = upper(%(cospar)s)", {"cospar": q}, \
-            "s.norad_id NULLS LAST, s.satellite_id"
+        where, value = "upper(s.cospar_id) = upper(%s)", q
     else:
-        # "%" or "_" in a name search means those characters, not "everything"
-        esc = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        where = "s.canonical_name ILIKE %(contains)s"
-        params = {"contains": f"%{esc}%", "prefix": f"{esc}%"}
-        order = "(s.canonical_name ILIKE %(prefix)s) DESC, s.canonical_name, s.satellite_id"
-
+        where = value = None
     with db.cursor() as cur:
-        cur.execute(
-            f"SELECT {_RESOLVED_COLS} FROM satellite s WHERE {where} ORDER BY {order} LIMIT 20",
-            params,
-        )
-        return {"results": cur.fetchall()}
+        if where is None:
+            rows = _search_names(cur, q)
+        else:
+            cur.execute(
+                f"SELECT {_RESOLVED_COLS}, NULL::text AS matched_name FROM satellite s "
+                f"WHERE {where} ORDER BY s.norad_id NULLS LAST, s.satellite_id "
+                f"LIMIT {SEARCH_LIMIT + 1}",
+                (value,),
+            )
+            rows = cur.fetchall()
+    return {"results": rows[:SEARCH_LIMIT], "truncated": len(rows) > SEARCH_LIMIT}
 
 
 # Downsample a long daily series into at most this many points (averaging consecutive rows into
@@ -213,13 +348,18 @@ def track(satellite_id: int, db=Depends(get_db)):
 def detail(satellite_id: int, db=Depends(get_db)):
     with db.cursor() as cur:
         cur.execute(
-            f"SELECT {_RESOLVED_COLS} FROM satellite s WHERE s.satellite_id = %s",
+            f"SELECT {_RESOLVED_COLS}, pr.predicted_date, pr.msg_epoch "
+            f"FROM satellite s {PREDICTION_JOIN} WHERE s.satellite_id = %s",
             (satellite_id,),
         )
         satellite = cur.fetchone()
         if satellite is None:
             raise HTTPException(status_code=404, detail="satellite not found")
         norad_id = satellite["norad_id"]
+        prediction = {key: satellite.pop(key) for key in ("predicted_date", "msg_epoch")}
+        # GCAT can count an object as down without knowing when
+        if prediction["predicted_date"] is None or satellite["canonical_status"] == "DECAYED":
+            prediction = None
 
         cur.execute(
             "SELECT id_type, id_value, source, confidence, valid_from, valid_to "
@@ -231,13 +371,18 @@ def detail(satellite_id: int, db=Depends(get_db)):
 
         cur.execute(
             "SELECT so.operator_id, o.canonical_name AS operator_name, so.role, "
-            "       so.valid_from, so.valid_to, so.source, so.confidence "
+            "       so.valid_from, so.valid_to, so.source, so.confidence, o.operator_class "
             "FROM satellite_operator so JOIN operator o ON o.operator_id = so.operator_id "
             "WHERE so.satellite_id = %s "
             "ORDER BY so.role, so.valid_from, so.valid_to NULLS LAST",
             (satellite_id,),
         )
         ownership = cur.fetchall()
+        holders = set()  # who holds it now: (role, whether that is an organisation)
+        for o in ownership:
+            named = o.pop("operator_class") is not None
+            if o["valid_to"] is None:
+                holders.add((o["role"], named))
 
         cur.execute(
             "SELECT canonical_status, observed_at, source FROM satellite_status_history "
@@ -286,6 +431,10 @@ def detail(satellite_id: int, db=Depends(get_db)):
         status_map = {(r["source"], r["source_value"]): r["canonical_status"]
                       for r in cur.fetchall()}
     conflicts = _conflict_attributes(_comparable_claims(assertions, gcat_decay_keys), status_map)
+    satellite["decay_precision"] = decay_precision(satellite["decay_date"], assertions)
+    # an owner that is no organisation is SATCAT's code for a country, so GCAT did not name it
+    satellite["owner_note"] = (owner_note(assertions, ("partner", True) in holders)
+                               if ("owner", True) in holders else None)
     latest_epoch = latest_elements["epoch"] if latest_elements else None
     for a in assertions:
         # The row sits under "decay_date" on the card, so the response says when it is not one,
@@ -298,6 +447,8 @@ def detail(satellite_id: int, db=Depends(get_db)):
 
     return {
         "satellite": satellite,
+        "other_names": other_names(satellite["canonical_name"], assertions),
+        "reentry_prediction": prediction,
         "identifiers": identifiers,
         "ownership": ownership,
         "status_history": status_history,

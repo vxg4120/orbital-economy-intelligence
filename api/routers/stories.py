@@ -33,7 +33,7 @@ import psycopg
 from fastapi import APIRouter, Depends
 
 from api import cache
-from api.deps import get_db
+from api.deps import optional_db
 
 router = APIRouter(tags=["stories"])
 
@@ -294,10 +294,13 @@ GROUP BY ow.owner, ow.attributed
 ORDER BY n DESC, ow.owner
 """
 
+# Only days that happened: the file also holds CelesTrak's forecast (PRD by day, PRM by month),
+# and the reference day is still a forecast row when tonight's space-weather pull failed.
 _STORMS_SQL = """
 SELECT day, storm_level AS level, round(kp_max, 1) AS kp_max
 FROM v_space_weather_daily
 WHERE storm_level IS NOT NULL
+  AND COALESCE(f107_data_type, '') NOT IN ('PRD', 'PRM')
   AND day > %(ref)s::date - %(days)s AND day <= %(ref)s
 ORDER BY day DESC
 """
@@ -561,5 +564,5 @@ _cache = cache.register("stories", _build_stories)
 
 
 @router.get("/stories")
-def get_stories(db=Depends(get_db)):
+def get_stories(db=Depends(optional_db)):
     return _cache.get(db)

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import datetime as dt
 import re
+import unicodedata
 
 # --- name normalization ------------------------------------------------------
 
@@ -32,6 +33,20 @@ def norm_name(s: str | None) -> str:
     s = _ALPHA_DIGIT.sub(" ", s)
     s = _DIGIT_ALPHA.sub(" ", s)
     return _WS.sub(" ", s).strip()
+
+
+# The combining character for each TeX accent mark. "\," is GCAT's own mark for a cedilla (TeX
+# writes \c); the others are TeX's.
+_TEX_ACCENTS = {
+    "'": "\u0301", "`": "\u0300", "^": "\u0302", '"': "\u0308", "~": "\u0303", ",": "\u0327"}
+_TEX_ACCENT = re.compile(r"""\\(['`^"~,])(?:\{([^\W\d_])\}|([^\W\d_]))""")
+
+
+def tex_accents(s: str) -> str:
+    """Write out the accents GCAT marks the way TeX does: F\\'ed\\'erale is Fédérale, and
+    f\\"{u}r is für. A backslash that is not such a mark in front of a letter is left alone."""
+    return _TEX_ACCENT.sub(
+        lambda m: unicodedata.normalize("NFC", (m[2] or m[3]) + _TEX_ACCENTS[m[1]]), s)
 
 
 # --- COSPAR / international designator ----------------------------------------
@@ -66,6 +81,27 @@ def norm_cospar(s: str | None) -> tuple[str | None, bool]:
         return (raw.upper(), False)
     year, num, piece = m.groups()
     return (f"{year}-{int(num):03d}{piece.upper()}", True)
+
+
+# --- GCAT owner codes ---------------------------------------------------------
+
+
+def gcat_owner_codes(value: str | None) -> list[str]:
+    """The organisation codes in a GCAT owner value, in the order GCAT lists them. GCAT joins the
+    owners of a shared satellite with "/" ('GSFC/ESA') and marks one it is unsure of with a
+    trailing "?" ('NROC?'), which is not part of the code. A plain code gives itself."""
+    parts = (part.strip().rstrip("?").strip() for part in (value or "").split("/"))
+    return [code for code in parts if code]
+
+
+# --- launched with something else ----------------------------------------------
+
+
+def released_from_iss(cospar_id: str | None) -> bool:
+    """Whether an object left the International Space Station. The catalogs number such a satellite
+    as a piece of the station's own launch (1998-067A is the station) and give it that launch's
+    date, 1998-11-20, so neither its launch date nor its time since then says how long it flew."""
+    return (cospar_id or "").startswith("1998-067") and cospar_id != "1998-067A"
 
 
 # --- orbital regime -----------------------------------------------------------
@@ -180,6 +216,11 @@ def has_day(s) -> bool:
     return _parse_date_and_precision(s)[1] == "day"
 
 
+def date_precision(s) -> str | None:
+    """How much of its date a source gave: 'day', 'month' or 'year'; None if it does not parse."""
+    return _parse_date_and_precision(s)[1]
+
+
 def last_possible_day(s) -> dt.date | None:
     """The last day a source's date can mean: the date itself when it gives a day, the last day
     of the month for 'YYYY Mon', December 31 for a bare year. None if it does not parse."""
@@ -190,6 +231,14 @@ def last_possible_day(s) -> dt.date | None:
         return dt.date(d.year, 12, 31)
     first_of_next = dt.date(d.year + (d.month == 12), d.month % 12 + 1, 1)
     return first_of_next - dt.timedelta(days=1)
+
+
+def dates_disagree(values) -> bool:
+    """Whether the dates several sources give for one event cannot all be right. Each stands for
+    every day it can mean, so '1966 Jan' agrees with '1966-01-30' and not with '1966-02-02', and
+    they disagree when no day fits them all. A value that does not parse says nothing."""
+    spans = [(first, last_possible_day(v)) for v in values if (first := parse_date_loose(v))]
+    return bool(spans) and max(first for first, _ in spans) > min(last for _, last in spans)
 
 
 def _parse_date_and_precision(s) -> tuple[dt.date | None, str | None]:

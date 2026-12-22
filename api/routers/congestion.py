@@ -14,12 +14,15 @@ date is wrong (Yunhai-1 02 and one Starlink were still being tracked after their
 What it does not count: the element feed is mostly CelesTrak's GROUP=active list, so debris and
 spent rocket bodies are almost entirely absent (26 of about 17,900 rows on 2026-11-13). The field
 is the active satellites, not the whole catalog.
+
+"fullest" names the five bins that hold the most, each with the operator that has the most objects
+in it. Those come from v_congestion_exposure, which bins the same field by operator.
 """
 
 from fastapi import APIRouter, Depends
 
 from api import cache
-from api.deps import get_db
+from api.deps import optional_db
 
 router = APIRouter(tags=["congestion"])
 
@@ -40,20 +43,34 @@ GROUP BY 1, 2
 ORDER BY 1, 2
 """
 
+_FULLEST_SQL = """
+SELECT DISTINCT ON (bin_object_count, altitude_bin_50km, inclination_bin_5deg)
+       altitude_bin_50km * 50 AS alt_bin_km, inclination_bin_5deg * 5 AS inc_bin_deg,
+       bin_object_count AS object_count, operator_id, operator_name,
+       CASE WHEN operator_id IS NOT NULL THEN operator_object_count_in_bin END AS operator_objects
+FROM v_congestion_exposure
+WHERE altitude_bin_50km < 40
+ORDER BY bin_object_count DESC, altitude_bin_50km, inclination_bin_5deg,
+         operator_id IS NULL, operator_object_count_in_bin DESC, operator_id
+LIMIT 5
+"""
+
 
 def _build_congestion(db) -> dict:
     """Compute the density field over mv_latest_gp_element (17k rows, milliseconds). The cache
     stays: the value is page-load-hot, and the warm-refresh machinery costs next to nothing."""
     with db.cursor() as cur:
         cur.execute(_CONGESTION_SQL)
-        return {"bins": cur.fetchall()}
+        bins = cur.fetchall()
+        cur.execute(_FULLEST_SQL)
+        return {"bins": bins, "fullest": cur.fetchall()}
 
 
 _cache = cache.register("congestion", _build_congestion)
 
 
 @router.get("/congestion")
-def congestion(db=Depends(get_db)):
+def congestion(db=Depends(optional_db)):
     return _cache.get(db)
 
 

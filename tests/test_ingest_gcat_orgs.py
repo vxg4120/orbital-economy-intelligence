@@ -1,6 +1,7 @@
 """GCAT orgs.tsv loader tests: dynamic `#`-prefixed header, `-` -> NULL, unmapped columns kept in
 `extra`, non-ASCII Name preserved alongside EName, landing into raw_gcat_orgs, freshness skip."""
 
+import datetime as dt
 from pathlib import Path
 
 import pytest
@@ -83,3 +84,19 @@ def test_run_orgs_skips_when_fresh(clean_db, monkeypatch, tmp_path, _unique_orgs
     assert len(responses.calls) == 1
     assert gcat_loader.run_orgs(clean_db) == 0  # fresh within MIN_INTERVAL
     assert len(responses.calls) == 1  # no new HTTP call
+
+
+@pytest.mark.db
+@responses.activate
+def test_an_orgs_file_cut_short_is_refused(clean_db, monkeypatch, tmp_path, _unique_orgs_endpoint):
+    # Operators take their names and countries from this file, so half of it is not an update.
+    monkeypatch.setattr(gcat_loader, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(gcat_loader, "MIN_INTERVAL", dt.timedelta(0))
+    rows = [f"OEICUT{i}\tOEI Test Org {i}" for i in range(40)]
+    for kept in (40, 20):
+        responses.add(responses.GET, gcat_loader.ORGS_URL,
+                      body="\n".join(["#Code\tName", *rows[:kept]]) + "\n", status=200)
+
+    assert gcat_loader.run_orgs(clean_db) == 40
+    with pytest.raises(ValueError, match="20 rows, against 40"):
+        gcat_loader.run_orgs(clean_db)

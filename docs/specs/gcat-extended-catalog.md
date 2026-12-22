@@ -102,10 +102,11 @@ and that a gap of this kind can never again sit silent for four months.
 - **A key in both parts** would violate the raw table's primary key. The loader checks for it
   first and fails the run with a message naming the keys.
 - **Part 3 is empty or not a catalog file** (a GCAT outage that still answers 200): the run
-  closes `error` and the previous complete run stays the newest. **Part 3 is short but real**
-  (a truncated file): it lands as published; the coverage line, measured against that snapshot,
-  alerts once more than 1% of the graph has lost its GCAT entry, and a smaller truncation goes
-  unalerted.
+  closes `error` and the previous complete run stays the newest. **A part is short but real**
+  (a truncated file): since 2026-12-22 the run closes `error` too when the whole catalog, or its
+  range from S100000 on, has more than 5% fewer rows than the last good pull. Until then it landed
+  as published, and only the coverage line could tell, once more than 1% of the graph had lost its
+  GCAT entry. A smaller truncation still goes unalerted.
 - **GCAT's Hawk 16A typo (resolved upstream before our first pull).** On 2026-11-15 GCAT's
   S101146 carries Satcat 101146 and S100146 carries none, so satellite 100146 keeps its Chinese
   owner and Hawk 16A (101146) has its own satellite, owned by HawkEye 360. The rest of this

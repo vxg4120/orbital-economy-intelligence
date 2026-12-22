@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One-time setup on a fresh Ubuntu 24.04 (arm64) Hetzner box.
+# One-time setup on a fresh Ubuntu 24.04 (x86) Hetzner box.
 # Installs Docker, clones both repos as siblings under ~/apps, seeds a .env.
 set -euo pipefail
 
@@ -24,7 +24,8 @@ cat <<EOF
 
 == Next steps ==
 1) Edit $DEPLOY/.env   (POSTGRES_PASSWORD, BASE_DOMAIN, ACME_EMAIL, optional creds)
-2) DNS: A records  orbital.<BASE_DOMAIN>  and  exo.<BASE_DOMAIN>  ->  this box's IP
+2) DNS: A records  <BASE_DOMAIN>,  www.<BASE_DOMAIN>,  orbital.<BASE_DOMAIN>  and  exo.<BASE_DOMAIN>
+   ->  this box's IP
 3) docker compose up -d --build db          # start just the database
 4) Copy dumps into $DEPLOY/seed/ then:  ./seed/restore-remote.sh
 5) docker compose up -d --build             # apis + caddy (TLS auto-provisions)

@@ -100,6 +100,17 @@
       "canonical_status": "DECAYED"
     },
     {
+      "satellite_id": 10321,
+      "norad_id": 10321,
+      "cospar_id": "1977-084A",
+      "canonical_name": "Voyager 77-2",
+      "object_type": "PAYLOAD",
+      "launch_date": "1977-09-05",
+      "decay_date": null,
+      "operator_name": "Jet Propulsion Lab",
+      "canonical_status": "ACTIVE"
+    },
+    {
       "satellite_id": 900001,
       "norad_id": null,
       "cospar_id": null,

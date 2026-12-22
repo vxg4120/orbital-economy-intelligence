@@ -76,6 +76,37 @@ def test_kuiper_milestone_matches_the_fcc_order():
     assert fixture["deadline"] == audit.KUIPER_DEADLINE
 
 
+def test_the_decaying_tile_states_the_thresholds_the_query_uses():
+    left = re.search(r"agg\.sma_last <= agg\.sma_first - ([\d.]+)", audit._DECAYING_SQL)
+    fell = re.search(r"agg\.sma_last < agg\.sma_prev - ([\d.]+)", audit._DECAYING_SQL)
+    assert left and fell, "the decaying query must ask for a fall of a stated size"
+    strip = re.sub(r"\s+", " ", _read("web/src/components/AuditStrip.tsx"))
+    tile = strip[strip.index("function DecayTile"):]
+    title, text = tile[:tile.index("decay-tile__label")], tile[tile.index("decay-tile__sub"):]
+    for said in (title, text):
+        assert f"at least {left.group(1)} km below" in said
+        assert f"more than {fell.group(1)} km" in said
+
+
+def test_the_footer_credits_each_source_as_the_project_states_it():
+    footer = _read("web/src/components/Colophon.tsx")
+    sources = dict(
+        (name, (url, credit)) for name, url, credit in re.findall(
+            r'name: "([^"]+)",\s*url: "([^"]+)",?(?:\s*credit: "([^"]+)")?', footer)
+    )
+    assert list(sources) == ["Space-Track", "GCAT", "CelesTrak", "FCC", "SatNOGS"]
+    readme = _read("README.md").split("## Data sources and attribution")[1].split("\n## ")[0]
+    for name in ("GCAT", "CelesTrak"):
+        assert f"<{sources[name][0]}>" in readme
+    # CC-BY asks for the author by name
+    assert sources["GCAT"][1].split(", ") == ["Jonathan C. McDowell", "CC-BY 4.0"]
+    for part in sources["GCAT"][1].split(", "):
+        assert part in readme
+    for part in sources["SatNOGS"]:
+        assert part in reachability.SATNOGS_ATTRIBUTION
+    assert sources["FCC"][0] in _read("docs/FCC_FILINGS_METHODOLOGY.md")
+
+
 def test_filings_lead_times_are_measured_from_the_filing_and_agree_everywhere():
     # The coverage block is built inside the methodology handler, so its literal is read from source.
     router = _read("api/routers/filings.py")

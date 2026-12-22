@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>GA4 audit &amp; Shopify Google Analytics setup · vibcreates</title>
+<meta name="description" content="Every call tap, form and online sale tied to where it came from: a Google Analytics (GA4) audit and setup for local stores and Shopify shops." />
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content="vibcreates" />
+<meta property="og:title" content="Know what's bringing customers in" />
+<meta property="og:description" content="Every call tap, form and online sale tied to where it came from: a Google Analytics (GA4) audit and setup for local stores and Shopify shops." />
+<meta property="og:url" content="https://vibcreates.com/tracking/" />
+<meta property="og:image" content="https://vibcreates.com/og.png?v=20261222" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="author" content="Vibhav Gupta" />
+<meta name="theme-color" content="#FBF7EC" />
+<link rel="canonical" href="https://vibcreates.com/tracking/" />
+<link rel="stylesheet" href="/css/site.css" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%23F2EBDB'/%3E%3Ctext x='30' y='46' text-anchor='middle' font-family='Georgia,serif' font-size='44' fill='%231C2742'%3EV%3C/text%3E%3Cpath d='M50 38 l2.2 5.8 L58 46 l-5.8 2.2 L50 54 l-2.2-5.8 L42 46 l5.8-2.2 Z' fill='%23B08A2E'/%3E%3C/svg%3E" />
+<script type="application/ld+json">
+{"@context":"https://schema.org","@graph":[
+{"@type":"Service","@id":"https://vibcreates.com/tracking/#offer","name":"Know What's Bringing Customers In","serviceType":"Google Analytics audit and setup",
+"url":"https://vibcreates.com/tracking/","inLanguage":"en-US",
+"description":"Every call tap, form and online sale tied to where it came from, Shopify sales matched to Google Analytics, a one-page Monday dashboard and a check-in after 30 days.",
+"provider":{"@type":"ProfessionalService","@id":"https://vibcreates.com/#service","name":"vibcreates","url":"https://vibcreates.com/",
+"founder":{"@type":"Person","@id":"https://vibcreates.com/#vib","name":"Vibhav Gupta","url":"https://vibcreates.com/"}},
+"areaServed":[{"@type":"City","name":"Los Angeles"},{"@type":"Country","name":"United States"}],
+"offers":[
+{"@type":"Offer","name":"Know What's Bringing Customers In, local store","price":"1200","priceCurrency":"USD"},
+{"@type":"Offer","name":"Know What's Bringing Customers In, ecommerce shop","price":"2400","priceCurrency":"USD"}
+]},
+{"@type":"FAQPage","mainEntity":[
+{"@type":"Question","name":"Why don't my Shopify sales and Google Analytics match?","acceptedAnswer":{"@type":"Answer","text":"Some gap is normal: Shopify records every order because it takes the payment, while Google Analytics only sees what each shopper's browser reports. Cookie banners, ad blockers, payment pages and refunds all get in the way. The job is to tell a normal gap from a broken setup, and fix the broken parts."}},
+{"@type":"Question","name":"Can you count phone calls?","acceptedAnswer":{"@type":"Answer","text":"Taps on the phone number on your website, yes. Calls people make straight from your Google listing don't show up in Google Analytics, so I show you where to read those counts in your Google listing's dashboard (Google calls it your Business Profile) each month."}},
+{"@type":"Question","name":"Do I need to be on Shopify?","acceptedAnswer":{"@type":"Answer","text":"No. It works on any site, including WordPress, Squarespace and Wix. On Shopify I also match your store's sales to Google Analytics."}},
+{"@type":"Question","name":"Who owns the accounts?","acceptedAnswer":{"@type":"Answer","text":"You do: the store, the analytics and every account. I work from the access you give me and write down what I set up so anyone can take it over."}},
+{"@type":"Question","name":"Do you run my ads?","acceptedAnswer":{"@type":"Answer","text":"Not as a managed service. I make sure your tracking is right, so whoever runs your ads can show what's working."}}
+]}
+]}
+</script>
+<script>
+  (function () {
+    var ids = { ga4: "" };  // keep in step with the homepage
+    if (!ids.ga4) return;
+    var g = document.createElement("script");
+    g.async = true; g.src = "https://www.googletagmanager.com/gtag/js?id=" + ids.ga4;
+    document.head.appendChild(g);
+    window.dataLayer = window.dataLayer || [];
+    window.gtag = function () { window.dataLayer.push(arguments); };
+    window.gtag("js", new Date()); window.gtag("config", ids.ga4);
+    document.addEventListener("click", function (e) {
+      var a = e.target.closest && e.target.closest("a[data-cta]");
+      if (a) window.gtag("event", "generate_lead", { cta: a.getAttribute("data-cta") });
+    });
+  })();
+</script>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="/"><span class="star">&#10022;</span>vibcreates</a>
+    <nav class="nav" aria-label="Main">
+      <a href="/#offers">Services</a>
+      <a href="/work/mattress-central-shopify/">Case study</a>
+      <a href="/#about">About</a>
+      <a class="btn" href="/#contact" data-cta="nav-talk">Talk to Vib</a>
+    </nav>
+  </header>
+</div>
+
+<main>
+<section class="hero">
+  <div class="wrap article">
+    <div class="k">Services · Tracking</div>
+    <h1>Know what's bringing customers in.</h1>
+    <p class="lede">Every call tap, form and online sale tied to where it came from, so you can answer "where did this week's customers come from?" in one minute.</p>
+    <p>Fixed price: $1,200 for a local store, $2,400 for an ecommerce shop.</p>
+    <div class="ctas">
+      <a class="btn" href="mailto:vibhavgupta2@gmail.com?subject=Know%20what%27s%20bringing%20customers%20in&amp;body=My%20store%27s%20website%3A%20%0AWhere%20I%20spend%20on%20ads%3A%20%0AWhat%27s%20bugging%20me%3A%20" data-cta="tracking-hero">Email Vib about tracking</a>
+      <a class="btn ghost" href="#price">See the price</a>
+    </div>
+
+    <h2>Who it's for</h2>
+    <p>Stores already spending real money on ads, or on a new website, that want to know which of it brings in customers. If you aren't spending on ads yet, start with the <a href="/checkup/">Website &amp; Google Checkup</a> instead.</p>
+
+    <h2>What you get</h2>
+    <ul>
+      <li><strong>Every call tap, form and online sale tied to where it came from.</strong> Google search, Google Maps, an ad, an email, Instagram or a free Google Shopping listing, so each result gets the right label.</li>
+      <li><strong>Shopify sales matched to Google Analytics.</strong> Google Analytics (GA4 is the current version) will never match your store to the dollar. I set it up so the gap is the normal kind, and orders keep their real source instead of landing under a payment company or "Unassigned" (Google Analytics' label for "we don't know where this came from").</li>
+      <li><strong>Free Google Shopping listings</strong> set up and feeding cleanly, so your products can show up in Google's shopping results at no ad cost. (Prefer to do it yourself? Here's <a href="/blog/google-shopping-free-listings/">how to list products on Google for free</a>.)</li>
+      <li><strong>A one-page Monday dashboard</strong> with last week's calls, forms and sales, and where each came from.</li>
+      <li><strong>A check-in after 30 days</strong> to make sure the numbers still add up once real customers have been through.</li>
+    </ul>
+
+    <h2>How it works</h2>
+    <ol>
+      <li><strong>Pay up front.</strong> I send an invoice for the fixed price, paid in full before I start.</li>
+      <li><strong>Access.</strong> You add me to Google Analytics and your website. I send a checklist.</li>
+      <li><strong>Check what's counted now.</strong> Which results are tracked, where orders are being credited, and whether junk traffic is padding your visit numbers.</li>
+      <li><strong>Set it up.</strong> Count call taps, form sends and purchases as results, keep checkout and payment sites from stealing credit for your sales, and give newer sources their own label.</li>
+      <li><strong>Match the numbers.</strong> Compare your store's orders with Google Analytics for the same dates and time zone, and write down how far apart they are.</li>
+      <li><strong>Hand over.</strong> Your Monday dashboard, a short note on what was set up, and the 30-day check.</li>
+    </ol>
+    <p>For a new setup, tracking is usually live in the first week.</p>
+
+    <h2>What Mattress Central's setup tracks</h2>
+    <p>For <a href="https://mattresscentralstores.com/" rel="noopener">Mattress Central</a>, an independent Los Angeles mattress and furniture store, I set up Google Analytics as part of the store's move to Shopify. It counts:</p>
+    <ul>
+      <li>Online purchases, from launch day (Oct 30, 2026)</li>
+      <li>Taps on the phone number, from Nov 23, 2026</li>
+      <li>Contact-form sends, from Nov 23, 2026</li>
+      <li>Visits and orders from the free Google Shopping listings, under their own label</li>
+    </ul>
+    <p>It doesn't see calls made straight from the store's Google listing, walk-ins or phone orders, so the real total is higher than what the website records.</p>
+    <p>The first readout also showed why a setup needs checking after launch: what looked like bot traffic padding the visit numbers (my read, not something Google confirmed), orders from ChatGPT's shopping feed landing under "Unassigned", and financing companies showing up as if they had sent shoppers. I walk through each one in <a href="/blog/shopify-ga4-discrepancy/">why your Shopify sales and Google Analytics don't match</a>, with a 10-minute check you can do yourself. More on the launch in the <a href="/work/mattress-central-shopify/">case study</a>.</p>
+    <p>Moving to Shopify yourself? My <a href="/blog/move-to-shopify-without-losing-google-traffic/">step-by-step guide to the move</a> has a section on keeping your numbers comparable.</p>
+
+    <h2>Who does the work</h2>
+    <p>You work with me directly, not an account manager. I'm not selling the ads, so I have no reason to make them look good. Before this, I founded CannMenus, a data company that gets tens of thousands of Google visitors a month.</p>
+
+    <h2 id="price">Price</h2>
+    <div class="offers">
+      <div class="offer star">
+        <h3>Local store</h3>
+        <div class="price num">$1,200</div>
+        <div class="for">For stores where calls, forms and visits are the main results.</div>
+      </div>
+      <div class="offer">
+        <h3>Ecommerce shop</h3>
+        <div class="price num">$2,400</div>
+        <div class="for">For online shops, with store sales matched to Google Analytics.</div>
+      </div>
+    </div>
+    <p>Fixed price, no hourly billing. Paid in full up front, by invoice, before I start. Done when you can answer "where did this week's customers come from?" in one minute.</p>
+
+    <h2>Questions</h2>
+    <div class="faq">
+      <details><summary>Why don't my Shopify sales and Google Analytics match?</summary><p>Some gap is normal: Shopify records every order because it takes the payment, while Google Analytics only sees what each shopper's browser reports. Cookie banners, ad blockers, payment pages and refunds all get in the way. The job is to tell a normal gap from a broken setup, and fix the broken parts.</p></details>
+      <details><summary>Can you count phone calls?</summary><p>Taps on the phone number on your website, yes. Calls people make straight from your Google listing don't show up in Google Analytics, so I show you where to read those counts in your Google listing's dashboard (Google calls it your Business Profile) each month.</p></details>
+      <details><summary>Do I need to be on Shopify?</summary><p>No. It works on any site, including WordPress, Squarespace and Wix. On Shopify I also match your store's sales to Google Analytics.</p></details>
+      <details><summary>Who owns the accounts?</summary><p>You do: the store, the analytics and every account. I work from the access you give me and write down what I set up so anyone can take it over.</p></details>
+      <details><summary>Do you run my ads?</summary><p>Not as a managed service. I make sure your tracking is right, so whoever runs your ads can show what's working.</p></details>
+    </div>
+
+    <h2>Let's find out where your customers come from</h2>
+    <p>Email me your website, where you spend on ads, and what's bugging you. I'll reply within one business day.</p>
+    <div class="ctas">
+      <a class="btn" href="mailto:vibhavgupta2@gmail.com?subject=Know%20what%27s%20bringing%20customers%20in&amp;body=My%20store%27s%20website%3A%20%0AWhere%20I%20spend%20on%20ads%3A%20%0AWhat%27s%20bugging%20me%3A%20" data-cta="tracking-email">Email Vib about tracking</a>
+      <a class="btn ghost" href="/checkup/">Or start with a Checkup</a>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap row">
+    <span>&#10022; vibcreates · Vib Gupta · Los Angeles, CA</span>
+    <span><a href="/">Home</a> · <a href="/checkup/">Checkup</a> · <a href="/chatgpt/">ChatGPT snapshot</a> · <a href="/work/mattress-central-shopify/">Case study</a> · <a href="/blog/">Writing</a></span>
+  </div>
+</footer>
+</body>
+</html>

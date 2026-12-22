@@ -22,6 +22,8 @@ import json
 import logging
 import time
 
+from ingest import runlog
+
 logger = logging.getLogger(__name__)
 
 PAGE_API = ("https://fccprod.servicenowservices.com/api/now/sp/page"
@@ -99,7 +101,8 @@ def harvest(conn, file_numbers: list[str], pacing_s: float = PACING_S) -> dict:
     """Fetch and upsert document inventories for the given filings. Returns counts.
 
     Existing rows are refreshed (name/date/url can be corrected upstream) and never deleted:
-    an attachment that later vanishes from the portal remains on record here.
+    an attachment that later vanishes from the portal remains on record here. A portal that hangs
+    is given up on (runlog.MAX_LOST_S); `not_asked` counts the filings that were left.
     """
     from curl_cffi import requests as cr
 
@@ -107,15 +110,22 @@ def harvest(conn, file_numbers: list[str], pacing_s: float = PACING_S) -> dict:
     filings_done = 0
     docs_seen = 0
     failures: list[str] = []
+    not_asked = 0
+    lost_s = 0.0
     with conn.cursor() as cur:
         for i, fn in enumerate(file_numbers):
+            if lost_s > runlog.MAX_LOST_S:
+                not_asked = len(file_numbers) - i
+                break
             if i:
                 time.sleep(pacing_s)
+            asked_at = runlog.clock()
             try:
                 docs = fetch_documents(session, fn)
             except Exception as exc:  # noqa: BLE001 - one bad filing must not stop the batch
                 logger.warning("icfs documents: %s failed: %s", fn, str(exc)[:200])
                 failures.append(fn)
+                lost_s += runlog.clock() - asked_at
                 continue
             for d in docs:
                 cur.execute(
@@ -134,4 +144,5 @@ def harvest(conn, file_numbers: list[str], pacing_s: float = PACING_S) -> dict:
             filings_done += 1
             docs_seen += len(docs)
     conn.commit()
-    return {"filings": filings_done, "documents": docs_seen, "failures": failures}
+    return {"filings": filings_done, "documents": docs_seen, "failures": failures,
+            "not_asked": not_asked}

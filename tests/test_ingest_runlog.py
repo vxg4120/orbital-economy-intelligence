@@ -359,3 +359,43 @@ def test_a_failed_part_fails_the_run_and_names_its_url(clean_db, slept):
         cur.execute("SELECT bytes_downloaded FROM ingest_run WHERE endpoint = 'ep23' "
                     "ORDER BY ingest_run_id DESC LIMIT 1")
         assert cur.fetchone()[0] == len("part one")  # the part that did download
+
+
+def _ok_run(conn, endpoint, rows, source="testsrc"):
+    run_id = runlog.start_run(conn, source, endpoint)
+    runlog.finish_run(conn, run_id, rows=rows, bytes_dl=1, status="ok")
+
+
+@pytest.mark.db
+def test_a_snapshot_may_be_a_little_smaller_than_the_last_one(clean_db):
+    _ok_run(clean_db, "ep30", 100)
+
+    runlog.check_snapshot(clean_db, "testsrc", "ep30", 95)
+    with pytest.raises(ValueError, match="94 rows, against 100"):
+        runlog.check_snapshot(clean_db, "testsrc", "ep30", 94)
+
+
+@pytest.mark.db
+def test_an_empty_snapshot_is_refused_on_the_first_pull_too(clean_db):
+    with pytest.raises(ValueError, match="no rows"):
+        runlog.check_snapshot(clean_db, "testsrc", "ep31", 0)
+    # With nothing to compare against, any other size is accepted.
+    runlog.check_snapshot(clean_db, "testsrc", "ep31", 1)
+
+
+@pytest.mark.db
+def test_a_snapshot_is_compared_with_the_last_good_run_that_had_rows(clean_db):
+    # An ok run with 0 rows is what an empty answer left in the ledger before this check, and an
+    # error or skipped run says nothing about the size of the catalog.
+    _ok_run(clean_db, "ep32", 60)
+    _ok_run(clean_db, "ep32", 100)
+    _ok_run(clean_db, "ep32", 0)
+    for status in ("error", "skipped_fresh"):
+        run_id = runlog.start_run(clean_db, "testsrc", "ep32")
+        runlog.finish_run(clean_db, run_id, rows=3, bytes_dl=0, status=status)
+    _ok_run(clean_db, "ep33", 9000)
+    _ok_run(clean_db, "ep32", 9000, source="othersrc")
+
+    with pytest.raises(ValueError, match="80 rows, against 100"):
+        runlog.check_snapshot(clean_db, "testsrc", "ep32", 80)
+    runlog.check_snapshot(clean_db, "testsrc", "ep32", 100)

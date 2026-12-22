@@ -247,8 +247,8 @@ _METHODOLOGY = {
         "documents_truncated_by_the_gateway": 28,
         "filed_to_launch_lead_time_examples": (
             "Starlink Gen1 was filed about 15 months before its first test satellites launched "
-            "and about 30 months before its first operational batch, and Kuiper was filed about "
-            "51 months before its first launch."
+            "and about 30 months before its first operational batch, and Amazon filed for Kuiper, "
+            "now called Amazon Leo, about 51 months before its first launch."
         ),
         # Replaced per request from the ingest ledger (see methodology()); this is the value of
         # record for the as_of snapshot, served only when the ledger has nothing to say.

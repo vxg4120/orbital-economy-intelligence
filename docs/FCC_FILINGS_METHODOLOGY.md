@@ -15,7 +15,7 @@ the Commission and have received no grant, denial, dismissal, or surrender. As o
 there are 667 of them. This is the platform's forward-looking layer, because an FCC
 filing precedes launch by months to years. Starlink Gen1 was filed about 15 months before its
 first test satellites launched and about 30 months before its first operational batch, and
-Kuiper was filed about 51 months before its first launch. A pending application
+Amazon filed for Kuiper, now called Amazon Leo, about 51 months before its first launch. A pending application
 can describe satellites that exist in no tracking catalog yet, and a pending modification can
 describe changes to satellites that are already flying.
 

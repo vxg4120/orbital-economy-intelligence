@@ -4,7 +4,7 @@
 2026-11-25 19:10 UTC nightly)
 **Owner:** Vib
 **Repos touched:** space
-**Last updated:** 2026-11-22
+**Last updated:** 2026-12-22 (the page with the whole set)
 
 ## Goal
 Space-Track publishes, once a week, a 60-day decay prediction for every object it expects to
@@ -61,6 +61,11 @@ the claims feed, `satellite.decay_date` and the Conflicts page stay exactly as t
   closed on Claude's recommendations. The weekly 60-day query is treated as its own allowance,
   because the public guidelines list it on a row of its own beside DECAY's one a day. The list
   is a panel on the Overview, below the latest reentries. TIP stays out of phase 1.
+- 2026-12-22 (Claude): **The whole set gets a page, `/reentries`.** The panel prints eight names
+  of 226, and only the API had the rest. The page reads the same payload, so there is no second
+  endpoint and no paging. Each row shows when its own prediction was issued, because a pull does
+  hold two bulletins: on 2026-12-22, 205 objects had a prediction of December 16 and 21 still had
+  the one of December 9.
 - 2026-11-22 (Claude): **The view finds the newest run in the ledger, not in the rows.** An OK
   run that landed nothing then empties the view, so last week's set is never shown as current.
   This avoids the limit recorded for `v_spacetrack_decay_actual` (migration 0027, review M-5).
@@ -105,9 +110,10 @@ the claims feed, `satellite.decay_date` and the Conflicts page stay exactly as t
   Historical pull, so a missing credential stays one clean exit 0 with no request.
 - API (`api/routers/reentries.py`, warm-cached): `GET /api/reentries/upcoming` returns
   `{as_of, pulled_at, window_days, predicted_through, rows: [{norad_id, satellite_id|null, name,
-  object_type, owner|null, predicted_date, msg_epoch}], counts: {payload, rocket_body, debris,
-  unknown, starlink}}`, with rows from today to 60 days ahead, payloads first and then by
-  predicted date, and objects whose satellite already has a decay date left out. `as_of` is the
+  object_type, owner|null, owner_id|null, predicted_date, msg_epoch}], counts: {payload,
+  rocket_body, debris, unknown, starlink}}`, with rows from today to 60 days ahead, payloads first
+  and then by predicted date, and objects whose satellite already has a decay date left out.
+  `owner` and `owner_id` are the owner that /api/stories would name for the satellite. `as_of` is the
   newest MSG_EPOCH in the set and `pulled_at` the start of the newest OK pull; both are null
   before the first pull.
 - Web: a "Reentering soon" panel on the Overview below the latest reentries, listing up to 8
@@ -115,6 +121,14 @@ the claims feed, `satellite.decay_date` and the Conflicts page stay exactly as t
   is none), each row linking to its resolver page when the satellite is in the graph. The panel
   stays off the page until the first weekly pull has landed (`pulled_at` null), and while the
   endpoint fails.
+- Web: the page `/reentries` ("Predicted reentries", `web/src/views/Reentries.tsx`), which the
+  panel and the one on the latest reentries link to. It lists every row of the payload under the
+  week it is predicted for, with links to the satellite and its owner, the prediction's own issue
+  date, and a filter for the type and one for Starlink in the address (`?type=debris`,
+  `?starlink=hide`). It says that these are predictions issued by Space-Track and how old the
+  newest one is, warns once that is more than 9 days, and has a sentence for a set that has not
+  been pulled yet and for one with nothing to list. "Today" and the ages are counted from the day
+  the API answered for, not from the visitor's clock.
 - Build summary line: `reentry predictions: N objects (as of YYYY-MM-DD)`, which starts with
   `!!` when the newest run is more than 9 days old or landed 0 rows. Before any OK run it reads
   "none pulled yet" without an alert, and alerts once a pull has failed.
@@ -135,7 +149,8 @@ the claims feed, `satellite.decay_date` and the Conflicts page stay exactly as t
   predicted date is kept in the table and left off the list.
 - **Two bulletins in one pull.** Eight days of MSG_EPOCH can hold last week's bulletin beside
   this week's, so the view keeps each object's newest message. An object that only last week's
-  bulletin names still shows that prediction; the first live pull shows whether that happens.
+  bulletin names still shows that prediction, which does happen (21 of 226 objects on
+  2026-12-22), and its row on `/reentries` shows the older issue date.
 - **A known satellite that SATCAT does not list yet.** GCAT catalogues some objects first, so
   the view finds satellites by `satellite.norad_id` (unique), not by a SATCAT identifier: on
   2026-11-22 one satellite in production had a NORAD number and no current SATCAT identifier.

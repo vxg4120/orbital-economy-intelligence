@@ -19,6 +19,8 @@ _RAW_TABLES_BY_RUN = (
     "raw_supgp_status",
     "raw_spacetrack_decay",
     "raw_spacetrack_decay_prediction",
+    "raw_celestrak_sw",
+    "raw_satnogs_transmitters",
 )
 
 

@@ -110,9 +110,9 @@ is authoritative for it. Both parts do nothing, cleanly, until Vib creates the a
   hold the window and request count), `gp_history` (one per batch, notes hold the URL, as the
   backfill writes), `decay` (one per pull, notes hold the query).
 - Deploy: `scripts/` and `ingest/` are baked into the image; `deploy/` is bind-mounted. A
-  rebuild (`docker compose up -d --build oei-api`) and `docker compose exec -T oei-api python
-  scripts/migrate.py` must come before the first nightly with the new step, or the step
-  soft-fails until they do.
+  rebuild (`docker compose up -d --build oei-api`) must come before the first nightly with the
+  new step, or the step soft-fails until it does. Since 2026-12-22 the new container applies the
+  migrations itself when it starts; before that they had to be run by hand after the rebuild.
 - The exact queries (after `https://www.space-track.org`):
   - `/basicspacedata/query/class/gp_history/NORAD_CAT_ID/<100 ids>/CREATION_DATE/<since>--<through>/orderby/CREATION_DATE asc/format/json`,
     with `since` and `through` as `YYYY-MM-DDTHH:MM:SS` (UTC).

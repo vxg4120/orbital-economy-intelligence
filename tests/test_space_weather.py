@@ -13,8 +13,10 @@ import datetime as dt
 import warnings
 
 import pytest
+import responses
 
-from ingest import celestrak_sw
+from ingest import celestrak_sw, runlog
+from tests.fixtures.dbutil import cleanup_since, run_id_baseline
 
 _CSV_HEADER = (
     "DATE,BSRN,ND,KP1,KP2,KP3,KP4,KP5,KP6,KP7,KP8,KP_SUM,AP1,AP2,AP3,AP4,AP5,AP6,AP7,AP8,"
@@ -61,6 +63,54 @@ def test_parse_degrades_malformed_cells_to_null():
     rows = celestrak_sw.parse_rows(_CSV_HEADER + "\n" + bad + "\n")
     assert rows[0]["f107_obs"] is None and rows[0]["bsrn"] is None
     assert rows[0]["sw_date"] == dt.date(2026, 8, 2)  # the rest of the row survives
+
+
+def _file(days: int) -> str:
+    """The first `days` days of a file that starts on 1957-10-01."""
+    start = dt.date(1957, 10, 1)
+    rows = [_OBS_ROW.replace("2026-08-02", str(start + dt.timedelta(i))) for i in range(days)]
+    return "\n".join([_CSV_HEADER, *rows]) + "\n"
+
+
+@pytest.fixture
+def sw_pull(db_conn, monkeypatch, tmp_path):
+    """sw_pull(body) runs the loader with `body` as CelesTrak's answer. Returns the run's status
+    and how many rows it landed."""
+    baseline = run_id_baseline(db_conn)
+    monkeypatch.setattr(celestrak_sw, "ENDPOINT", "space_weather_test")
+    monkeypatch.setattr(celestrak_sw, "MIN_INTERVAL", dt.timedelta(0))
+    monkeypatch.setattr(celestrak_sw, "DATA_DIR", tmp_path)
+
+    def pull(body):
+        responses.upsert(responses.GET, celestrak_sw.URL, body=body, status=200)
+        try:
+            celestrak_sw.run(db_conn)
+        except ValueError:
+            pass
+        with db_conn.cursor() as cur:
+            cur.execute(
+                "SELECT i.status, (SELECT count(*) FROM raw_celestrak_sw r "
+                "WHERE r.ingest_run_id = i.ingest_run_id) FROM ingest_run i "
+                "WHERE i.endpoint = 'space_weather_test' ORDER BY i.ingest_run_id DESC LIMIT 1"
+            )
+            return cur.fetchone()
+
+    yield pull
+    db_conn.rollback()
+    cleanup_since(db_conn, baseline)
+
+
+@pytest.mark.db
+@responses.activate
+def test_a_file_cut_short_is_refused(sw_pull, monkeypatch):
+    assert sw_pull(_file(100)) == ("ok", 100)
+    # Its newest days are its last lines, so even a cut too small for the row count shows here.
+    for cut in (_file(99), _file(50), _CSV_HEADER + "\n", "", "<html>busy</html>"):
+        assert sw_pull(cut) == ("error", 0), cut[-40:]
+    assert sw_pull(_file(101)) == ("ok", 101)
+
+    monkeypatch.setattr(runlog, "accept_shrink", True)
+    assert sw_pull(_file(99)) == ("ok", 99)
 
 
 @pytest.mark.db

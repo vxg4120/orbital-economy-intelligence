@@ -11,12 +11,12 @@
 <meta property="og:title" content="I'm Vib. A lifelong connector of dots." />
 <meta property="og:description" content="Founder for seven years. Space-obsessed. The headline satellite and exoplanet numbers on this page are pulled live from systems I run." />
 <meta property="og:url" content="https://vibcreates.com/lab/" />
-<meta property="og:image" content="https://vibcreates.com/og.png" />
+<meta property="og:image" content="https://vibcreates.com/og-lab.png" />
 <meta property="og:image:width" content="1200" />
 <meta property="og:image:height" content="630" />
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:title" content="I'm Vib. A lifelong connector of dots." />
-<meta name="twitter:image" content="https://vibcreates.com/og.png" />
+<meta name="twitter:image" content="https://vibcreates.com/og-lab.png" />
 <meta name="author" content="Vibhav Gupta" />
 <meta name="theme-color" content="#FBF7EC" />
 <link rel="canonical" href="https://vibcreates.com/lab/" />
@@ -53,10 +53,12 @@
 
   /* ============ the atlas: day (chart room) & night (the sky itself) ============ */
   :root{
-    --paper:#FBF7EC; --plate:#FFFDF6; --ink:#1E2A48; --muted:#475678; --faint:#8A91A6;
+    --paper:#FBF7EC; --plate:#FFFDF6; --ink:#1E2A48; --muted:#475678; --faint:#666E87;
     --line:#DFD8C2; --line-2:#BFB79D;
     --gold:#B8860B; --gold-soft:#D4AF37;
     --retail:#B03A74; --orbit:#D2691E; --deep:#0E8DA0; --base:#7A9410;
+    /* The same hues, dark enough for small text; the ones above are for stars, rules and the figure. */
+    --gold-ink:#8C6508; --orbit-ink:#AC5619; --deep-ink:#0C798A; --base-ink:#61760D;
     --serif:'Fraunces',Georgia,'Times New Roman',serif;
     --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
     --mono:ui-monospace,"SF Mono","JetBrains Mono",Menlo,Consolas,monospace;
@@ -79,7 +81,7 @@
   }
   .wrap{max-width:var(--w); margin:0 auto; padding:0 28px}
   a{color:inherit}
-  ::selection{background:var(--gold); color:var(--paper)}
+  ::selection{background:var(--gold-ink); color:var(--paper)}
 
   .k{font-family:var(--mono); font-size:.72rem; letter-spacing:.16em; text-transform:uppercase}
   .num{font-family:var(--mono); font-variant-numeric:tabular-nums}
@@ -90,16 +92,16 @@
   .top .brand{font-family:var(--serif); font-weight:600; font-size:1.05rem; letter-spacing:-.01em; text-decoration:none}
   .top .brand .star{margin-right:8px}
   .top .where{font-family:var(--mono); font-size:.72rem; letter-spacing:.14em; color:var(--faint); text-transform:uppercase}
-  .nav{display:flex; gap:22px; align-items:center; margin-left:auto}
+  .nav{display:flex; gap:22px; align-items:baseline; margin-left:auto}
   .nav a{font-family:var(--mono); font-size:.72rem; letter-spacing:.1em; text-transform:uppercase; color:var(--muted); text-decoration:none; padding-bottom:2px; border-bottom:1.5px solid transparent}
-  .nav a:hover{color:var(--gold); border-color:var(--gold)}
+  .nav a:hover{color:var(--gold-ink); border-color:var(--gold)}
   /* Projects menu: a disclosure that lists every project directly, so a visitor never has to
      scroll the write-ups to reach one. The .open class is the only thing that shows it; the
      script below sets it on click, and on hover for mouse users, so aria-expanded always agrees. */
   .pm{position:relative}
   .pm > button{font:inherit; font-family:var(--mono); font-size:.72rem; letter-spacing:.1em; text-transform:uppercase; color:var(--muted); background:none; border:0; border-bottom:1.5px solid transparent; padding:0 0 2px; cursor:pointer; display:inline-flex; align-items:center; gap:6px}
   .pm > button::after{content:""; width:5px; height:5px; border-right:1.5px solid currentColor; border-bottom:1.5px solid currentColor; transform:translateY(-2px) rotate(45deg); transition:transform .15s}
-  .pm.open > button, .pm > button:focus-visible{color:var(--gold); border-color:var(--gold)}
+  .pm.open > button, .pm > button:focus-visible{color:var(--gold-ink); border-color:var(--gold)}
   .pm.open > button::after{transform:translateY(1px) rotate(-135deg)}
   .pm-panel{display:none; position:absolute; top:calc(100% + 14px); left:-18px; min-width:420px; background:var(--plate); border:1px solid var(--ink); outline:1px solid var(--line); outline-offset:3px; padding:8px 0 0; z-index:20; text-align:left}
   .pm-panel::before{content:""; position:absolute; top:-15px; left:0; right:0; height:15px}
@@ -112,10 +114,10 @@
   .pm-row .pm-d{grid-column:2; font-family:var(--sans); font-size:.82rem; color:var(--muted); margin-top:2px; line-height:1.4}
   .pm-row .pm-go{font-family:var(--mono); font-size:.64rem; letter-spacing:.1em; text-transform:uppercase; color:var(--muted); text-decoration:none; white-space:nowrap; border-bottom:1.5px solid transparent}
   .pm-row .pm-go:hover{color:var(--hue); border-color:var(--hue)}
-  .pm-row.h-retail{--hue:var(--retail)} .pm-row.h-orbit{--hue:var(--orbit)} .pm-row.h-deep{--hue:var(--deep)} .pm-row.h-base{--hue:var(--base)}
+  .pm-row.h-retail{--hue:var(--retail)} .pm-row.h-orbit{--hue:var(--orbit-ink)} .pm-row.h-deep{--hue:var(--deep-ink)} .pm-row.h-base{--hue:var(--base-ink)}
   .pm-foot{display:flex; justify-content:space-between; gap:12px; padding:10px 18px 12px; border-top:1px solid var(--line-2); background:var(--paper)}
   .pm-foot a{font-family:var(--mono); font-size:.64rem; letter-spacing:.1em; text-transform:uppercase; color:var(--muted); text-decoration:none; border-bottom:1.5px solid transparent}
-  .pm-foot a:hover{color:var(--gold); border-color:var(--gold)}
+  .pm-foot a:hover{color:var(--gold-ink); border-color:var(--gold)}
   .entry, .live, #work, #method, #contact{scroll-margin-top:24px}
   .burger{display:none; background:none; border:1px solid var(--line-2); padding:8px 10px; cursor:pointer; color:var(--ink)}
   .burger svg{display:block}
@@ -135,12 +137,12 @@
     .mnav.open .mn-p .mn-name b{color:var(--hue); font-family:var(--mono); font-weight:400; font-size:.7rem; margin-right:8px; vertical-align:2px}
     .mnav.open .mn-p .mn-d{grid-column:1; font-family:var(--sans); font-size:.82rem; color:var(--muted); margin-top:2px; text-transform:none; letter-spacing:0}
     .mnav.open .mn-p .mn-go{grid-column:2; grid-row:1 / span 2; align-self:center; font-size:.64rem; color:var(--muted); white-space:nowrap}
-    .mnav.open .mn-p.h-retail{--hue:var(--retail)} .mnav.open .mn-p.h-orbit{--hue:var(--orbit)} .mnav.open .mn-p.h-deep{--hue:var(--deep)} .mnav.open .mn-p.h-base{--hue:var(--base)}
+    .mnav.open .mn-p.h-retail{--hue:var(--retail)} .mnav.open .mn-p.h-orbit{--hue:var(--orbit-ink)} .mnav.open .mn-p.h-deep{--hue:var(--deep-ink)} .mnav.open .mn-p.h-base{--hue:var(--base-ink)}
     .mnav.open .mn-rest{margin-top:6px; border-top:1px solid var(--line-2)}
   }
 
   /* ---------- hero ---------- */
-  .hero{padding-top:9vh; position:relative; z-index:2; display:grid; grid-template-columns:minmax(0,1fr) 300px; gap:0 72px; align-items:start}
+  .hero{padding-top:9vh; padding-bottom:56px; position:relative; z-index:2; display:grid; grid-template-columns:minmax(0,1fr) 300px; gap:0 72px; align-items:start}
   .hero .left{min-width:0}
   .hero h1{
     font-family:var(--serif); font-weight:380; font-variation-settings:"opsz" 144;
@@ -166,7 +168,7 @@
   .avail span b{color:var(--ink); font-weight:600}
   .cta{display:flex; flex-wrap:wrap; gap:14px 22px; margin:30px 0 0; font-family:var(--mono); font-size:.85rem}
   .cta a{text-decoration:none; border-bottom:1.5px solid var(--gold); padding-bottom:3px}
-  .cta a:hover{color:var(--gold)}
+  .cta a:hover{color:var(--gold-ink)}
 
   /* figures: atlas plates */
   .fig{background:var(--plate); border:1px solid var(--ink); outline:1px solid var(--line); outline-offset:3px; padding:11px 11px 9px}
@@ -194,7 +196,7 @@
   .otr > .k{color:var(--muted)}
   .qa{display:grid; grid-template-columns:1fr 1fr; gap:0 64px; margin-top:26px}
   .qrow{display:grid; grid-template-columns:132px minmax(0,1fr); gap:0 22px; padding:16px 0; border-bottom:1px dotted var(--line-2); align-items:baseline}
-  .qrow .q{font-family:var(--mono); font-size:.7rem; letter-spacing:.1em; text-transform:uppercase; color:var(--gold)}
+  .qrow .q{font-family:var(--mono); font-size:.7rem; letter-spacing:.1em; text-transform:uppercase; color:var(--gold-ink)}
   .qrow .a{font-family:var(--serif); font-weight:420; font-variation-settings:"opsz" 30; font-size:1.05rem; line-height:1.5}
   .qrow .a em{font-style:italic}
 
@@ -210,7 +212,7 @@
   .stat .l{font-size:.82rem; color:var(--muted); margin-top:8px; line-height:1.35}
   .stat .l i{font-style:normal; font-family:var(--mono); font-size:.68rem; letter-spacing:.08em; text-transform:uppercase}
   .stat .l a{color:inherit; text-decoration:none; border-bottom:1px dotted var(--line-2); white-space:nowrap}
-  .stat .l a:hover{color:var(--gold); border-color:var(--gold)}
+  .stat .l a:hover{color:var(--gold-ink); border-color:var(--gold)}
   .stat.orbit .v{color:var(--orbit)} .stat.deep .v{color:var(--deep)}
 
   /* ---------- entries ---------- */
@@ -219,10 +221,10 @@
     padding-bottom:64px; margin-bottom:64px; border-bottom:1px solid var(--line); position:relative;
   }
   .entry:last-of-type{border-bottom:none; margin-bottom:0}
-  .entry .idx{font-family:var(--serif); font-weight:330; font-variation-settings:"opsz" 144; font-size:2.5rem; line-height:1; color:var(--faint); opacity:.65}
+  .entry .idx{font-family:var(--serif); font-weight:330; font-variation-settings:"opsz" 144; font-size:2.5rem; line-height:1; color:var(--faint)}
   .entry .dom{font-family:var(--mono); font-size:.7rem; letter-spacing:.18em; text-transform:uppercase; margin-top:10px}
-  .entry.e-retail .dom{color:var(--retail)} .entry.e-orbit .dom{color:var(--orbit)}
-  .entry.e-deep .dom{color:var(--deep)} .entry.e-base .dom{color:var(--base)}
+  .entry.e-retail .dom{color:var(--retail)} .entry.e-orbit .dom{color:var(--orbit-ink)}
+  .entry.e-deep .dom{color:var(--deep-ink)} .entry.e-base .dom{color:var(--base-ink)}
   .entry .note{
     font-family:var(--mono); font-size:.68rem; color:var(--faint); letter-spacing:.04em;
     margin-top:22px; max-width:92px; line-height:1.6; transform:rotate(-1.6deg);
@@ -235,13 +237,13 @@
   .entry p{max-width:58ch; color:var(--muted); margin:20px 0 0; font-size:1.01rem}
   .entry p strong{color:var(--ink); font-weight:600}
   .entry p a{color:inherit; text-decoration:none; border-bottom:1px dotted var(--line-2)}
-  .entry p a:hover{color:var(--gold); border-color:var(--gold)}
+  .entry p a:hover{color:var(--gold-ink); border-color:var(--gold)}
   .crow .what a{color:inherit; text-decoration:none; border-bottom:1px dotted var(--line-2)}
-  .crow .what a:hover{color:var(--gold); border-color:var(--gold)}
+  .crow .what a:hover{color:var(--gold-ink); border-color:var(--gold)}
   .entry .links{display:flex; flex-wrap:wrap; gap:20px; margin-top:26px; font-family:var(--mono); font-size:.82rem}
   .entry .links a{text-decoration:none; border-bottom:1.5px solid currentColor; padding-bottom:2px}
-  .entry.e-retail .links a{color:var(--retail)} .entry.e-orbit .links a{color:var(--orbit)}
-  .entry.e-deep .links a{color:var(--deep)} .entry.e-base .links a{color:var(--base)}
+  .entry.e-retail .links a{color:var(--retail)} .entry.e-orbit .links a{color:var(--orbit-ink)}
+  .entry.e-deep .links a{color:var(--deep-ink)} .entry.e-base .links a{color:var(--base-ink)}
   .entry .links .quiet{color:var(--faint); border-bottom:none; cursor:default}
   .rail{border-left:1px dotted var(--line-2); padding-left:28px; align-self:start; display:grid; gap:20px}
   .rail .m .v{font-family:var(--mono); font-variant-numeric:tabular-nums; font-size:1.26rem; font-weight:600; letter-spacing:-.02em; line-height:1.1}
@@ -250,7 +252,7 @@
   /* ---------- method ---------- */
   .method{display:grid; grid-template-columns:repeat(2,1fr); gap:44px 56px; padding-bottom:56px}
   .method .mi h3{font-family:var(--serif); font-weight:480; font-size:1.22rem; margin:0 0 10px; letter-spacing:-.01em}
-  .method .mi h3 .n{font-family:var(--mono); font-size:.72rem; font-weight:400; color:var(--gold); letter-spacing:.1em; margin-right:10px; vertical-align:3px}
+  .method .mi h3 .n{font-family:var(--mono); font-size:.72rem; font-weight:400; color:var(--gold-ink); letter-spacing:.1em; margin-right:10px; vertical-align:3px}
   .method .mi p{margin:0; color:var(--muted); font-size:.96rem; max-width:50ch}
   .method .mi p b{color:var(--ink); font-weight:600}
 
@@ -276,7 +278,7 @@
   .contact h2 em{font-style:italic}
   .contact .ways{display:flex; flex-wrap:wrap; gap:14px 34px; margin:38px 0 0; font-family:var(--mono); font-size:.92rem}
   .contact .ways a{text-decoration:none; border-bottom:1.5px solid var(--gold); padding-bottom:3px}
-  .contact .ways a:hover{color:var(--gold)}
+  .contact .ways a:hover{color:var(--gold-ink)}
   .contact .note{margin:44px 0 0; max-width:54ch; color:var(--faint); font-size:.85rem; line-height:1.65}
 
   footer{border-top:2px solid var(--ink); position:relative}
@@ -738,7 +740,7 @@
   </div>
   <p style="margin:26px 0 0; font-family:var(--mono); font-size:.78rem; letter-spacing:.06em">
     <span class="star">✦</span> more where this came from:
-    <a href="/fun/" style="color:var(--gold); text-decoration:none; border-bottom:1.5px solid var(--gold); padding-bottom:2px">the fun file</a>
+    <a href="/fun/" style="color:var(--gold-ink); text-decoration:none; border-bottom:1.5px solid var(--gold); padding-bottom:2px">the fun file</a>
     (what I'm watching, reading, and playing)</p>
 </section>
 
@@ -820,9 +822,22 @@
     c.width=W*dpr; c.height=H*dpr;
     var x=c.getContext('2d'); x.setTransform(dpr,0,0,dpr,0,0); x.clearRect(0,0,W,H);
     var gold=css('--gold'), faint=css('--faint'), line=css('--line');
-    var small=W<640, padX=Math.max(24, W*0.04), chartH=H-46;
+    var small=W<640, padX=Math.max(24, W*0.04);
     function px(s){ return padX + s.t*(W-padX*2); }
-    function py(s){ return 16 + s.y*(chartH-32); }
+    /* The labels stand under the chart, which leaves them as many rows as they need: one that
+       would run into the label before it goes a row lower, and one that would leave the canvas
+       ends at its edge. */
+    x.font='10px ui-monospace,Menlo,monospace';
+    var ends=[], labels=STARS.map(function(s){
+      if(small && s.mag!==3) return null;
+      var w=x.measureText(s.l).width, left=Math.min(px(s)-11, W-w-12), row=0;
+      while(ends[row]>left-8) row++;
+      ends[row]=left+w;
+      return {left:left, row:row};
+    });
+    /* on a phone the caption takes two lines, and the stars start under it */
+    var chartH=H-33-13*ends.length, top=small?34:16;
+    function py(s){ return top + s.y*(chartH-top-16); }
     // graticule: faint arcs + verticals, like a star chart's grid
     x.strokeStyle=line; x.globalAlpha=.55; x.lineWidth=.7;
     for(var g=1; g<4; g++){
@@ -853,11 +868,13 @@
       var r = S.mag===3 ? 9 : S.mag===2 ? 6.5 : 4.5;
       star4(x, sx, sy, r*2.1, hue, .2);
       star4(x, sx, sy, r, hue, 1);
-      if(!small || S.mag===3){
-        x.fillStyle=faint; x.font='10px ui-monospace,Menlo,monospace';
+      var at=labels[k];
+      if(at){
+        x.fillStyle=faint;
         x.fillText(S.yr, sx-11, chartH+6);
-        x.fillStyle=hue;
-        x.fillText(S.l, sx-11, chartH+19);
+        /* a star may be lighter than small text can be */
+        x.fillStyle=css(S.h+'-ink')||hue;
+        x.fillText(S.l, at.left, chartH+19+13*at.row);
       }
     }
   }

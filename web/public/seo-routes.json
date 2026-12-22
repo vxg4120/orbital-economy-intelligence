@@ -2,7 +2,11 @@
   "site": {
     "name": "Orbital Economy Terminal",
     "origin": "https://orbital.vibcreates.com",
-    "description": "The Orbital Economy Intelligence terminal: one resolved record per physical satellite, stitched from SATCAT, GCAT and Space-Track decay messages, in a read-only public catalog with identifier crosswalks, operator attribution, cross-source conflicts, bus benchmarks, reachability and pending FCC filings."
+    "description": "The Orbital Economy Intelligence terminal: one resolved record per physical satellite, stitched from SATCAT, GCAT and Space-Track decay messages, in a read-only public catalog with identifier crosswalks, operator attribution, cross-source conflicts, bus benchmarks, reachability and pending FCC filings.",
+    "image": {
+      "path": "/og.png?v=20261222",
+      "alt": "What is happening in orbit: launches, reentries, who owns what, and where the catalogs disagree. Earth with the Starlink, GPS and geostationary orbits around it, to scale."
+    }
   },
   "routes": [
     {
@@ -33,7 +37,7 @@
       "end": true,
       "changefreq": "daily",
       "title": "Conflicts · Orbital Economy Terminal",
-      "description": "This page lists three kinds of disagreement that the resolver had to adjudicate: status, reentry date and stale post-merger owner. They come from the data-quality report, and each row links into the resolver so that the underlying claims can be read."
+      "description": "This page lists the objects about which SATCAT, GCAT and Space-Track contradict each other, in status or in reentry date, and those that a catalog still puts under a company that has since been bought. Each row leads to the object and to what every source says about it."
     },
     {
       "pattern": "/operators/:operatorId?",
@@ -47,7 +51,7 @@
       "end": true,
       "changefreq": "weekly",
       "title": "Review · Orbital Economy Terminal",
-      "description": "Hard identity cases the graph resolved under conflicting sources, in an arbitration workbench where a recorded verdict turns coverage into per-failure-mode accuracy."
+      "description": "The hard cases, in which the identity graph had to decide about an object whose sources disagree. A person checks each decision and records a verdict, and the verdicts add up to an accuracy for each kind of mistake."
     },
     {
       "pattern": "/buses/:slug?",
@@ -62,14 +66,21 @@
       "end": true,
       "changefreq": "daily",
       "title": "Reachability · Orbital Economy Terminal",
-      "description": "This page lists nearly every active satellite above your horizon right now, which it computes for a spot on Earth from public GP element sets no more than 14 days old, and it adds the transmitters that SatNOGS records for each one and its next passes."
+      "description": "This page lists nearly every active satellite above your horizon right now, which it computes for a spot on Earth from public GP element sets no more than 14 days old, with the transmitters that SatNOGS records for each one. Choose any satellite and it says when that one comes over next."
     },
     {
       "pattern": "/filings",
       "end": true,
       "changefreq": "daily",
       "title": "Filings · Orbital Economy Terminal",
-      "description": "This page lists pending FCC space-station applications from IBFS bulk data and harvested ICFS documents. A new application can describe satellites that are not in any tracking catalog yet, and a modification or temporary authority can concern a satellite that is already in orbit."
+      "description": "This page lists the satellite applications that are pending at the FCC, from IBFS bulk data and harvested ICFS documents. A new application can describe satellites that are not in any tracking catalog yet, and a modification or temporary authority can concern a satellite that is already in orbit."
+    },
+    {
+      "pattern": "/reentries",
+      "end": true,
+      "changefreq": "daily",
+      "title": "Predicted reentries · Orbital Economy Terminal",
+      "description": "This page lists every satellite, rocket body and piece of debris in Space-Track's 60-day reentry predictions, week by week, with its owner and the date the prediction was issued. New predictions are issued once a week."
     },
     {
       "pattern": "*",

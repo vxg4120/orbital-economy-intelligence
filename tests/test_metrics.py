@@ -10,8 +10,10 @@ import sys
 from datetime import date, timedelta
 from pathlib import Path
 
+import numpy as np
 import pytest
 
+from scripts import build_bus
 from tests.claimfix import seed_claim
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -41,8 +43,9 @@ DAY_2 = (_BASE + timedelta(days=1)).isoformat()
 DAY_3 = (_BASE + timedelta(days=2)).isoformat()  # acquisition takes effect this day
 
 # A run of consecutive FUTURE days for the time-to-operational orbit-raising fixture (same
-# above-watermark reasoning as DAY_1..DAY_3): 3 raising days out of band, then 8 stable days in band.
-TTO_DAYS = [(_BASE + timedelta(days=i)).isoformat() for i in range(11)]
+# above-watermark reasoning as DAY_1..DAY_3): 3 raising days out of band, then stable days in band
+# until day 99, because the view wants 90 days of history.
+TTO_DAYS = [(_BASE + timedelta(days=i)).isoformat() for i in range(100)]
 
 
 def _run_apply_metrics():
@@ -74,6 +77,25 @@ def test_apply_metrics_is_idempotent(db_conn):
         row = cur.fetchone()
     assert row is not None, "sat_daily continuous aggregate was not created"
     assert row[0] is False, "sat_daily must have materialized_only=false (real-time aggregation)"
+
+
+@pytest.mark.db
+def test_bus_build_brings_the_views_to_the_definitions_it_ships(db_conn):
+    """A deploy brings a new METHODOLOGY_VERSION and leaves the views in the database as they
+    were, so the next build published the old figures under the new version, and the first build
+    of a month would have frozen them. The build re-applies the views first. Everything here
+    happens in one transaction that is rolled back."""
+    definition = "SELECT pg_get_viewdef('v_deorbit_compliance')"
+    try:
+        with db_conn.cursor() as cur:
+            cur.execute(
+                _view_statement("v_deorbit_compliance").replace("'5 years'", "'50 years'")
+            )
+            assert "50 years" in cur.execute(definition).fetchone()[0]
+            build_bus.apply_definitions(db_conn)
+            assert "50 years" not in cur.execute(definition).fetchone()[0]
+    finally:
+        db_conn.rollback()
 
 
 def _seed_acquisition_fixture(cur):
@@ -365,8 +387,8 @@ def test_v_killer_chart_temporal_and_naive_satcat_diverge(db_conn):
 @pytest.mark.db
 def test_v_time_to_operational_measures_orbit_raising(db_conn):
     """A LEO payload spends 3 days in a lower insertion orbit (>15 km below its shell median, out of
-    band) then settles into an 8-day in-band streak; time-to-operational is the first day of that
-    streak (launch + 3), not launch day and not the streak's 7th day."""
+    band) then stays in band; time-to-operational is the first day of that streak (launch + 3), not
+    launch day and not the streak's 7th day."""
     try:
         with db_conn.cursor() as cur:
             cur.execute(
@@ -406,10 +428,179 @@ def test_v_time_to_operational_measures_orbit_raising(db_conn):
             row = cur.fetchone()
         assert row is not None, "a converging satellite must get a time-to-operational row"
         days, operational_date = row
-        assert days == 3, f"operational on the first of 8 in-band days (launch+3), got {days}"
+        assert days == 3, f"operational on the first of the in-band days (launch+3), got {days}"
         assert operational_date.isoformat() == TTO_DAYS[3]
     finally:
         db_conn.rollback()
+
+
+def _install_temp_view(cur, name: str) -> None:
+    """The view's own SELECT as a TEMP view over the TEMP tables the test made. Those shadow the
+    real relations for this connection only, so nothing is seeded in the shared database, and
+    planted days keep their own dates (the real sat_daily shows uncommitted rows only above its
+    watermark)."""
+    cur.execute(_view_statement(name).replace("CREATE OR REPLACE VIEW", "CREATE TEMP VIEW", 1))
+
+
+HISTORY_START, LAST_DAY = date(2024, 1, 1), date(2026, 12, 21)
+
+
+def _days_to_operational(conn, satellites) -> dict[str, int]:
+    """{satellite: days} as v_time_to_operational gives them for planted orbits. A satellite the
+    view leaves out is not in the answer.
+
+    satellites is [(name, operator, launch date, day of the first element set, [(day, km), ...])],
+    and a sixth item may list the days without an element set. Days count from launch, the altitude
+    runs in straight lines through the points and is level after the last one, and there is one row
+    a day until LAST_DAY. One old satellite of somebody else opens the history on HISTORY_START."""
+    satellites = [("old", "NOBODY", HISTORY_START, 0, [(0, 700)]), *satellites]
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SET LOCAL TIME ZONE 'UTC';
+                CREATE TEMP TABLE sat_daily (
+                    norad_id bigint, day timestamptz, sma_avg float8, sma_stddev float8,
+                    perigee_min float8, apogee_max float8, elset_count bigint);
+                CREATE TEMP TABLE satellite (
+                    satellite_id bigint, norad_id bigint, canonical_name text, object_type text,
+                    launch_date date);
+                CREATE TEMP TABLE operator (operator_id bigint, canonical_name text);
+                CREATE TEMP TABLE satellite_operator (
+                    satellite_id bigint, operator_id bigint, role text, valid_from date,
+                    valid_to date);
+            """)
+            for i, (name, operator, launch, first, points, *missing) in enumerate(satellites):
+                cur.execute(
+                    "INSERT INTO satellite VALUES (%s, %s, %s, 'PAYLOAD', %s)", (i, i, name, launch)
+                )
+                cur.execute(
+                    "INSERT INTO operator SELECT %s, %s WHERE NOT EXISTS "
+                    "(SELECT 1 FROM operator WHERE canonical_name = %s)", (i, operator, operator)
+                )
+                cur.execute(
+                    "INSERT INTO satellite_operator SELECT %s, operator_id, 'owner', %s, NULL "
+                    "FROM operator WHERE canonical_name = %s", (i, launch, operator)
+                )
+                days = np.setdiff1d(np.arange(first, (LAST_DAY - launch).days + 1), missing)
+                sma = 6378.137 + np.interp(days, *zip(*points))
+                cur.execute(
+                    "INSERT INTO sat_daily (norad_id, day, sma_avg) SELECT %s, %s::date + d, sma "
+                    "FROM unnest(%s::int[], %s::float8[]) AS t (d, sma)",
+                    (i, launch, days.tolist(), sma.tolist()),
+                )
+            # The daily view with each day's owner comes along, so that the answer rests on the
+            # planted rows whichever of the two the view reads.
+            _install_temp_view(cur, "v_sat_operator_daily")
+            _install_temp_view(cur, "v_time_to_operational")
+            cur.execute(
+                "SELECT canonical_name, days_to_operational "
+                "FROM v_time_to_operational JOIN satellite USING (satellite_id)"
+            )
+            return {name: days for name, days in cur.fetchall() if name != "old"}
+    finally:
+        conn.rollback()
+
+
+# Climbs 6.25 km a day from day 10 and holds 550 km from day 50: within 15 km of it from day 48.
+CLIMB_TO_550 = [(10, 300), (50, 550)]
+
+
+@pytest.mark.db
+def test_v_time_to_operational_needs_the_whole_climb_on_record(db_conn):
+    """Two groups had a value that says nothing about them. Satellites that had been up for 636
+    days when their first element set arrived showed 636, the day our history of them starts.
+    Satellites launched two weeks ago showed 3, because the orbit they were released into was the
+    only one they had. Neither is measured now, nor is one that has waited there for ten weeks.
+    One seen from its second day on still is."""
+    days = _days_to_operational(db_conn, [
+        *((f"late {i}", "LATE", date(2024, 10, 23), 636, [(0, 496.7)]) for i in range(3)),
+        *((f"new {i}", "NEW", date(2026, 12, 7), 3, [(0, 596)]) for i in range(3)),
+        ("waiting for ten weeks", "WAITING", date(2026, 10, 12), 3, [(0, 596)]),
+        *((f"seen {i}", "SEEN", date(2026, 7, 25), 2, CLIMB_TO_550) for i in range(3)),
+    ])
+    assert days == {"seen 0": 48, "seen 1": 48, "seen 2": 48}
+
+
+@pytest.mark.db
+def test_v_time_to_operational_measures_to_the_highest_orbit_held(db_conn):
+    """The target was the median of the last 30 days. Starlinks that had held 550 km for months
+    and were then lowered showed 307 to 451 days, the time until the lowering. The target is the
+    highest orbit a satellite has held for 30 days, so a lowering changes nothing, and neither do
+    the few days it spends where a higher release left it. The known cost is the last case: a
+    satellite raised again later is measured to the higher orbit."""
+    launch = date(2025, 7, 10)  # 529 days before the last day
+    days = _days_to_operational(db_conn, [
+        ("holds", "A", launch, 2, CLIMB_TO_550),
+        ("lowered, then held", "B", launch, 2, [*CLIMB_TO_550, (200, 550), (230, 465)]),
+        ("being lowered now", "C", launch, 2, [*CLIMB_TO_550, (489, 550), (529, 430)]),
+        ("released higher", "D", launch, 2, [(8, 590), (24, 500)]),
+        ("raised again", "E", launch, 2, [(10, 330), (40, 450), (110, 450), (135, 550)]),
+    ])
+    assert days == {
+        "holds": 48, "lowered, then held": 48, "being lowered now": 48, "released higher": 22,
+        "raised again": 132,
+    }
+
+
+@pytest.mark.db
+def test_v_time_to_operational_needs_to_see_the_satellite_arrive(db_conn):
+    """Our record has a hole from 11 to 19 July 2026. Satellites that a rideshare launch of 7 July
+    had left in their working orbit all showed 14 days, the day the record resumed, and would have
+    led the TTO column. An arrival counts only if the satellite was seen, or launched, in the week
+    before it."""
+    days = _days_to_operational(db_conn, [
+        *((f"first seen after the hole {i}", "A", date(2026, 7, 7), 14, [(0, 592)])
+          for i in range(3)),
+        ("in the record twice before it", "B", date(2026, 6, 26), 11, [(0, 553)],
+         [12, 13, *range(15, 25)]),
+        ("climbed during it", "C", date(2026, 6, 12), 4, [(4, 300), (24, 419), (28, 419), (36, 465)],
+         range(29, 39)),
+        ("arrived just before it", "D", date(2026, 5, 30), 4, [(10, 300), (40, 465)],
+         range(42, 52)),
+        ("first seen in orbit on day 7", "E", date(2026, 9, 1), 7, [(0, 550)]),
+        ("first seen in orbit on day 8", "F", date(2026, 9, 1), 8, [(0, 550)]),
+    ])
+    assert days == {"arrived just before it": 38, "first seen in orbit on day 7": 7}
+
+
+@pytest.mark.db
+def test_v_time_to_operational_does_not_start_over_on_a_missing_day(db_conn):
+    """Many satellites have no element set on some days. Each such day started the count of seven
+    in-band days again: XSD-50 was in its orbit the day after launch and showed 16 days, because
+    days 7, 13 and 15 were missing. Only a day outside the band starts the count again."""
+    days = _days_to_operational(db_conn, [
+        ("in orbit from day 1", "A", date(2026, 8, 1), 1, [(0, 528)], [7, 13, 15]),
+        ("climbed", "B", date(2026, 7, 25), 2, CLIMB_TO_550, [50, 52, 55]),
+        ("left the band again", "C", date(2026, 7, 25), 2, [*CLIMB_TO_550, (51, 530), (52, 550)]),
+    ])
+    assert days == {"in orbit from day 1": 1, "climbed": 48, "left the band again": 52}
+
+
+@pytest.mark.db
+def test_v_time_to_operational_leaves_out_a_satellite_still_climbing(db_conn):
+    """OneWeb releases near 613 km, waits there for some weeks and climbs to 1,218 km for half a
+    year. The wait is an orbit held for 30 days, so on the way up it would count as the orbit
+    reached and the satellite would show 0 days. It has no value until it holds the higher one."""
+    launch, wait = date(2026, 6, 4), [(0, 613), (28, 613)]  # 200 days before the last day
+    days = _days_to_operational(db_conn, [
+        ("climbing without a stop", "A", launch, 0, [(0, 613), (460, 1217.7)]),
+        ("waited, now climbing", "B", launch, 0, [*wait, (460, 1217.7)]),
+        ("waited, arrived", "C", date(2025, 7, 10), 0, [*wait, (216, 1217.7)]),
+    ])
+    assert days == {"waited, arrived": 212}
+
+
+@pytest.mark.db
+def test_v_time_to_operational_leaves_out_an_orbit_outside_the_shell_band(db_conn):
+    """A shell is a 50 km altitude bin, wider than the 30 km band around its median. A satellite
+    that holds another orbit of the same bin only crosses the band on its way, so the day it
+    entered the band is not an arrival."""
+    launch = date(2026, 7, 25)
+    days = _days_to_operational(db_conn, [
+        *((f"at 550 km, {i}", "FLEET", launch, 2, CLIMB_TO_550) for i in range(3)),
+        *((f"at 571 km, {i}", "FLEET", launch, 2, [(10, 351), (65, 571)]) for i in range(2)),
+    ])
+    assert days == {f"at 550 km, {i}": 48 for i in range(3)}
 
 
 @pytest.mark.db
@@ -505,3 +696,142 @@ def test_v_deorbit_compliance_flags_late_deorbit(db_conn):
         assert compliant is False
     finally:
         db_conn.rollback()
+
+
+@pytest.mark.db
+def test_v_deorbit_compliance_waits_until_the_five_years_are_over(db_conn):
+    """Only a satellite that came down could have a verdict, and the status history is younger
+    than five years, so every rate on the site read 100%. A verdict now needs the five years since
+    the satellite was last seen ACTIVE to be over, and then one still in low Earth orbit has
+    failed. The rule says nothing about one retired above it."""
+    cases = [  # last seen ACTIVE, status now, reentry, last perigee, verdict
+        ("6 years", "DECAYED", "3 years", 200, True),
+        ("6 years", "DECAYED", "3 years", None, True),
+        ("6 years", "INACTIVE", None, 780, False),
+        ("6 years", "INACTIVE", None, 1999, False),
+        ("7 years", "DECAYED", "1 year", 200, False),
+        ("6 years", "INACTIVE", None, 36100, None),  # a graveyard above GEO
+        ("6 years", "INACTIVE", None, None, None),  # no orbit on record
+        ("2 months", "DECAYED", "1 month", 200, None),
+        ("2 months", "INACTIVE", None, 780, None),
+        (None, "DECAYED", "1 month", 200, None),  # never seen ACTIVE here
+    ]
+    try:
+        with db_conn.cursor() as cur:
+            cur.execute("""
+                CREATE TEMP TABLE satellite (
+                    satellite_id int, norad_id int, canonical_name text, decay_date date);
+                CREATE TEMP TABLE satellite_status_history (
+                    satellite_id int, canonical_status text, observed_at timestamptz);
+                CREATE TEMP TABLE mv_latest_satellite_status (
+                    satellite_id int, canonical_status text);
+                CREATE TEMP TABLE mv_latest_gp_element (norad_id int, perigee_km float);
+            """)
+            for i, (active, status, reentry, perigee, _) in enumerate(cases):
+                cur.execute(
+                    "INSERT INTO satellite VALUES (%s, %s, 'ZZ', (now() - %s::interval)::date)",
+                    (i, i, reentry),
+                )
+                cur.execute("INSERT INTO mv_latest_satellite_status VALUES (%s, %s)", (i, status))
+                if perigee is not None:
+                    cur.execute("INSERT INTO mv_latest_gp_element VALUES (%s, %s)", (i, perigee))
+                cur.execute(
+                    "INSERT INTO satellite_status_history SELECT %s, 'ACTIVE', now() - %s::interval"
+                    " WHERE %s::interval IS NOT NULL", (i, active, active),
+                )
+            _install_temp_view(cur, "v_deorbit_compliance")
+            cur.execute("SELECT compliant FROM v_deorbit_compliance ORDER BY satellite_id")
+            verdicts = [row[0] for row in cur.fetchall()]
+    finally:
+        db_conn.rollback()
+    assert verdicts == [case[-1] for case in cases]
+
+
+@pytest.mark.db
+def test_the_median_lifetime_leaves_out_what_the_iss_released(db_conn):
+    """The catalogs give a satellite released from the station the station's launch date, so a
+    cubesat that flew for months had lived for 28 years in its maker's median."""
+    satellites = [  # COSPAR id, launch, decay
+        ("2024-001A", "2024-01-01", "2026-01-01"),
+        (None, "2024-01-01", "2025-01-01"),
+        ("1998-067ZZ", "1998-11-20", "2026-11-03"),
+        ("1998-067A", "1998-11-20", "2026-11-20"),  # the station itself
+    ]
+    try:
+        build_bus.apply_definitions(db_conn)
+        with db_conn.cursor() as cur:
+            run = cur.execute(
+                "INSERT INTO ingest_run (source, endpoint, started_at) "
+                "VALUES ('gcat', 'test', now()) RETURNING ingest_run_id").fetchone()[0]
+            for i, (cospar, launch, decay) in enumerate(satellites):
+                sat_id = cur.execute(
+                    "INSERT INTO satellite (norad_id, cospar_id, canonical_name, object_type, "
+                    "launch_date, decay_date) VALUES (%s, %s, 'ZZ TEST CUBESAT', 'PAYLOAD', %s, %s)"
+                    " RETURNING satellite_id", (SAT_A + 10 + i, cospar, launch, decay)).fetchone()[0]
+                cur.execute(
+                    "INSERT INTO satellite_status_history (satellite_id, canonical_status, "
+                    "observed_at, source) VALUES (%s, 'DECAYED', now(), 'test')", (sat_id,))
+                cur.execute(
+                    "INSERT INTO satellite_bus (satellite_id, manufacturer_code, manufacturer_name,"
+                    " manufacturer_slug, source_key, ingest_run_id) "
+                    "VALUES (%s, 'ZZISS', 'ZZ Cubesat Maker', 'zz-cubesat-maker', %s, %s)",
+                    (sat_id, f"S{SAT_A + 10 + i}", run))
+            cur.execute("REFRESH MATERIALIZED VIEW mv_latest_satellite_status")
+            days = cur.execute(
+                "SELECT cospar_id, lifetime_days FROM v_bus_sat "
+                "WHERE manufacturer_slug = 'zz-cubesat-maker'").fetchall()
+            row = cur.execute(
+                "SELECT decayed_count, lifetime_n FROM v_bus_benchmarks_manufacturer "
+                "WHERE manufacturer_slug = 'zz-cubesat-maker'").fetchone()
+    finally:
+        db_conn.rollback()
+    assert dict(days) == {"2024-001A": 731, None: 366, "1998-067ZZ": None, "1998-067A": 10227}
+    assert row == (4, 3)
+
+
+@pytest.mark.db
+def test_no_disposal_rate_while_the_status_history_is_younger_than_five_years(db_conn):
+    """The leaderboard's side of the same rule, through the real views: a maker with one satellite
+    that came down after being ACTIVE and one that died in orbit had a rate of 100%, n 1."""
+    try:
+        with db_conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO ingest_run (source, endpoint, started_at) "
+                "VALUES ('gcat', 'test', now()) RETURNING ingest_run_id"
+            )
+            run = cur.fetchone()[0]
+            for norad, decay, status in (
+                (SAT_A + 2, date.today() - timedelta(days=30), "DECAYED"),
+                (SAT_A + 3, None, "INACTIVE"),
+            ):
+                cur.execute(
+                    "INSERT INTO satellite (norad_id, canonical_name, object_type, launch_date, "
+                    "decay_date) VALUES (%s, 'ZZ TEST SAT RETIRED', 'PAYLOAD', '2024-01-01', %s) "
+                    "RETURNING satellite_id",
+                    (norad, decay),
+                )
+                sat_id = cur.fetchone()[0]
+                cur.execute(
+                    "INSERT INTO satellite_status_history "
+                    "(satellite_id, canonical_status, observed_at, source) VALUES "
+                    "(%s, 'ACTIVE', now() - interval '90 days', 'test'), "
+                    "(%s, %s, now(), 'test')",
+                    (sat_id, sat_id, status),
+                )
+                cur.execute(
+                    "INSERT INTO satellite_bus (satellite_id, manufacturer_code, manufacturer_name,"
+                    " manufacturer_slug, source_key, ingest_run_id) "
+                    "VALUES (%s, 'ZZTEST', 'ZZ Test Maker', 'zz-test-maker', %s, %s)",
+                    (sat_id, f"S{norad}", run),
+                )
+            # Plain refreshes are transactional, so the rollback below undoes them too.
+            cur.execute("REFRESH MATERIALIZED VIEW mv_latest_satellite_status")
+            cur.execute("REFRESH MATERIALIZED VIEW mv_bus_behavior_sat")
+            cur.execute(
+                "SELECT fleet_total, decayed_count, disposal_n, disposal_compliance_pct "
+                "FROM v_bus_benchmarks_manufacturer WHERE manufacturer_slug = 'zz-test-maker'"
+            )
+            row = cur.fetchone()
+    finally:
+        db_conn.rollback()
+    assert row == (2, 1, 0, None)

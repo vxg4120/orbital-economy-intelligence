@@ -10,12 +10,12 @@ import {
   YAxis,
 } from "recharts";
 import type { LifeTrack as LifeTrackData } from "../api/types";
-import { fmtNum } from "../lib/format";
+import { fmtInt, fmtNum } from "../lib/format";
+import { plural, shortDate } from "../lib/stories";
 import { EmptyState } from "./States";
 
-const SIGNAL = "#4da6ff";
-const BAND = "rgba(77, 166, 255, 0.12)";
-const GRID = "#1b212c";
+const SIGNAL = "var(--signal)";
+const GRID = "var(--rule)";
 const EARTH_RADIUS_KM = 6378.137; // sma is a radius; subtract to plot it on the altitude axis
 /** The compact chart's height, so a slot held for it while it loads is the same size. */
 export const LIFETRACK_COMPACT_H = 220;
@@ -40,6 +40,27 @@ function fmtMonth(iso: string): string {
   return `${mon}'${String(d.getUTCFullYear()).slice(2)}`;
 }
 
+/** Even steps of 1, 2 or 5 times a power of ten, two to four of them, that hold every altitude
+    from `lo` to `hi`. A satellite that keeps its orbit gets no less than 4 km of scale, so that
+    its station keeping does not look like a fall. */
+export function altitudeTicks(lo: number, hi: number): number[] {
+  const half = Math.max(hi - lo, 4) / 2;
+  const raw = (2 * half) / 3;
+  const mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 5, 10].map((m) => m * mag).find((s) => s >= raw - 1e-9)!;
+  const first = Math.floor(((lo + hi) / 2 - half) / step);
+  const last = Math.ceil(((lo + hi) / 2 + half) / step);
+  return Array.from({ length: last - first + 1 }, (_, i) => (first + i) * step);
+}
+
+/** Which days the axis names, and how. A track over more than three months names each month once,
+    at its first day on record; evenly spaced labels printed "Aug'25" two and three times in a row.
+    A shorter one names days, and the chart picks as many as fit. */
+export function dayLabels(days: string[]): { ticks?: string[]; label: (iso: string) => string } {
+  const months = days.filter((d, i) => i === 0 || d.slice(0, 7) !== days[i - 1].slice(0, 7));
+  return months.length > 3 ? { ticks: months, label: fmtMonth } : { label: shortDate };
+}
+
 /** LifeTrack: one satellite's daily orbit history. The semi-major axis (signal line) rides inside a
     faint perigee..apogee band; a plateau then a clean break into decay is the "physics knows before
     the catalog" story made visible. Altitude framing (sma minus Earth radius) puts the line and the
@@ -51,7 +72,7 @@ export function LifeTrack({
   data: LifeTrackData;
   variant?: "compact" | "full";
 }) {
-  const { rows, domain } = useMemo(() => {
+  const { rows, ticks, days } = useMemo(() => {
     const rows: Row[] = data.points.map((p) => ({
       day: p.day,
       smaAlt: p.sma_km !== null ? p.sma_km - EARTH_RADIUS_KM : null,
@@ -71,9 +92,8 @@ export function LifeTrack({
         }
       }
     }
-    if (!Number.isFinite(lo)) return { rows, domain: [0, 1] as [number, number] };
-    const pad = Math.max((hi - lo) * 0.08, 2);
-    return { rows, domain: [Math.floor(lo - pad), Math.ceil(hi + pad)] as [number, number] };
+    const ticks = Number.isFinite(lo) ? altitudeTicks(lo, hi) : [0, 1];
+    return { rows, ticks, days: dayLabels(rows.map((r) => r.day)) };
   }, [data.points]);
 
   if (rows.length === 0) {
@@ -94,20 +114,21 @@ export function LifeTrack({
           <CartesianGrid vertical={false} stroke={GRID} strokeDasharray="2 3" />
           <XAxis
             dataKey="day"
-            tickFormatter={fmtMonth}
+            ticks={days.ticks}
+            tickFormatter={days.label}
             tickLine={false}
             axisLine={{ stroke: GRID }}
             minTickGap={variant === "compact" ? 44 : 60}
             tick={{ fontSize: 10 }}
           />
           <YAxis
-            domain={domain}
-            width={40}
+            domain={[ticks[0], ticks[ticks.length - 1]]}
+            ticks={ticks}
+            width={46}
             tickLine={false}
             axisLine={false}
             tick={{ fontSize: 10 }}
-            tickFormatter={(v: number) => String(Math.round(v))}
-            allowDecimals={false}
+            tickFormatter={fmtInt}
           />
           <Tooltip
             isAnimationActive={false}
@@ -118,11 +139,11 @@ export function LifeTrack({
               return (
                 <div className="hm-tip" style={{ position: "static" }}>
                   <div className="lifetrack__tipday num">{r.day}</div>
-                  <TipRow k="sma" v={`${fmtNum(r.sma, 1)} km`} />
-                  <TipRow k="mean alt" v={`${fmtNum(r.smaAlt, 1)} km`} />
+                  <TipRow k="mean altitude" v={`${fmtNum(r.smaAlt, 1)} km`} />
                   <TipRow k="perigee" v={`${fmtNum(r.perigee, 1)} km`} />
                   <TipRow k="apogee" v={`${fmtNum(r.apogee, 1)} km`} />
-                  <TipRow k="elsets" v={String(r.elsets)} />
+                  <TipRow k="semi-major axis" v={`${fmtNum(r.sma, 1)} km`} />
+                  <TipRow k="element sets" v={String(r.elsets)} />
                 </div>
               );
             }}
@@ -130,7 +151,8 @@ export function LifeTrack({
           <Area
             dataKey="band"
             stroke="none"
-            fill={BAND}
+            fill={SIGNAL}
+            fillOpacity={0.12}
             isAnimationActive={false}
             connectNulls
             activeDot={false}
@@ -140,7 +162,8 @@ export function LifeTrack({
             dataKey="smaAlt"
             stroke={SIGNAL}
             strokeWidth={1.5}
-            dot={false}
+            // a line needs two days: the only one there is gets a dot, or the chart is empty
+            dot={rows.length === 1}
             isAnimationActive={false}
             connectNulls
           />
@@ -149,7 +172,7 @@ export function LifeTrack({
       <LifeTrackFoot
         right={
           (data.norad_id !== null ? `NORAD ${data.norad_id} · ` : "") +
-          `${data.span_days} d · ${data.points.length} pts`
+          `${plural(data.span_days, "day")} · ${plural(data.points.length, "point")}`
         }
       />
     </div>
@@ -162,7 +185,7 @@ export function LifeTrack({
 export function LifeTrackFoot({ right }: { right: string }) {
   return (
     <div className="lifetrack__foot">
-      <span className="hint">semi-major axis (mean altitude) · faint band = perigee → apogee</span>
+      <span className="hint">mean altitude in km · shaded from perigee to apogee</span>
       <span className="hint num">{right}</span>
     </div>
   );

@@ -4,6 +4,7 @@ DB-marked: runs a FastAPI TestClient against the live dev DB (read-only, seeds n
 the exact field names from the spec's API contract plus spot checks on real data.
 """
 
+import datetime as dt
 import warnings
 
 import pytest
@@ -31,7 +32,7 @@ def test_stats_shape_and_spot_checks(client):
     assert r.status_code == 200
     body = r.json()
 
-    for key in ("satellites", "in_orbit_objects", "on_orbit_payloads", "operators",
+    for key in ("as_of", "satellites", "in_orbit_objects", "on_orbit_payloads", "operators",
                 "identifier_rows", "merge_events", "gp_elements", "coverage", "conflicts",
                 "ingest_runs"):
         assert key in body, f"missing top-level key {key}"
@@ -112,6 +113,45 @@ def test_stats_normalizes_inflight_spacetrack_runs(db_conn):
 
 
 @pytest.mark.db
+def test_as_of_is_the_newest_good_catalog_pull(db_conn):
+    """The footer of every view said "refreshed" with the newest run of any kind, so a night on
+    which the catalog pulls failed still read as fresh (audit 2026-12-22). as_of is the rule
+    /api/stories already had: neither a failed or skipped catalog pull nor a good pull of
+    something else, such as the space weather, moves it. A TEMP ingest_run shadows the ledger
+    for this connection only."""
+    db_conn.row_factory = dict_row
+
+    def as_of(runs):
+        with db_conn.cursor() as cur:
+            cur.execute("""
+                CREATE TEMP TABLE ingest_run (
+                    source text, endpoint text, status text, started_at timestamptz,
+                    finished_at timestamptz, rows_ingested bigint);
+            """)
+            cur.executemany(
+                "INSERT INTO ingest_run VALUES (%s, %s, %s, %s, %s, 1)",
+                [(source, endpoint, status, day, day) for source, endpoint, status, day in runs],
+            )
+        app.dependency_overrides[get_db] = lambda: db_conn
+        try:
+            return TestClient(app).get("/api/stats").json()["as_of"]
+        finally:
+            app.dependency_overrides.pop(get_db, None)
+            db_conn.rollback()
+
+    good = [("celestrak", "satcat_bulk", "ok", "2026-12-11T19:10:00Z"),
+            ("gcat", "gcat_satcat", "ok", "2026-12-12T19:10:00Z")]
+    bad_night = [("celestrak", "satcat_bulk", "error", "2026-12-21T19:10:00Z"),
+                 ("gcat", "gcat_satcat", "error", "2026-12-21T19:10:00Z"),
+                 ("celestrak", "satcat_bulk", "skipped_fresh", "2026-12-21T19:10:00Z"),
+                 ("celestrak", "space_weather", "ok", "2026-12-21T19:10:00Z")]
+    assert as_of(good) == "2026-12-12"
+    assert as_of(good + bad_night) == "2026-12-12"
+    # nothing pulled well yet: no date at all, rather than today's
+    assert as_of(bad_night) is None
+
+
+@pytest.mark.db
 def test_coverage_counts_catalogs_not_identifier_rows(db_conn):
     """Audit 2026-11-13: the "at least 2 source identifiers" meter read 100% because it counted
     identifier ROWS, and one SATCAT record alone writes three of them. 1,128 on-orbit payloads
@@ -157,7 +197,7 @@ def test_coverage_counts_catalogs_not_identifier_rows(db_conn):
 
 
 class _CannedCursor:
-    """Answers _build_stats's three queries in order, for a DB-free check of its keys."""
+    """Answers _build_stats's four queries in order, for a DB-free check of its keys."""
 
     def __init__(self):
         self._answers = iter([
@@ -165,6 +205,7 @@ class _CannedCursor:
              "gp_elements": 900},
             {"total_in_orbit": 6, "total_on_orbit": 4, "with_operator": 4, "with_status": 3,
              "with_2plus_ids": 4, "with_both_catalogs": 3},
+            {"as_of": dt.date(2026, 12, 21)},
         ])
 
     def __enter__(self):
@@ -201,6 +242,7 @@ def test_stats_payload_adds_keys_and_keeps_the_old_ones(monkeypatch):
         monkeypatch.setattr(stats, name, lambda _db: 0)
     body = stats._build_stats(_CannedDB())
 
+    assert body["as_of"] == "2026-12-21"
     assert body["satellites"] == 10
     assert body["in_orbit_objects"] == 6
     assert body["on_orbit_payloads"] == 4

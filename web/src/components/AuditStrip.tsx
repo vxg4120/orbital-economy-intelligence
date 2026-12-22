@@ -1,9 +1,10 @@
 import type { AuditSummary } from "../api/types";
-import { compact, fmtInt, fmtNum, fmtPct } from "../lib/format";
+import { fmtInt, fmtNum, fmtPct } from "../lib/format";
 import { daysToReach, deadlineStatus, monthYear, plusDays } from "../lib/deadline";
+import { longDate, plural } from "../lib/stories";
 import { Panel } from "./Panel";
 
-const INACTIVE = "#78828f"; // reserved status hue for INACTIVE — the loitering objects
+const INACTIVE = "var(--st-inactive)"; // reserved status hue for INACTIVE — the loitering objects
 
 /** The FCC's action on the July 2026 Kuiper milestone, read from the order itself (DA 26-553,
     released 2026-06-05). It applies to that one deadline, so the note shows only when the API's
@@ -20,7 +21,7 @@ const KUIPER_ORDER = {
 const LINGERING_FLEETS_NOTE =
   "Only the eight fleets whose Space-Track element history has been loaded since mid-2025 are counted: SpaceX, Eutelsat with OneWeb, Planet Labs, Spire, Iridium, ICEYE, Capella Space and Amazon.";
 
-/** The AUDIT row: three live reads that carry the auditor thesis — Kuiper's deployment gap, the
+/** The AUDIT row: three live reads that carry the auditor thesis — Amazon Leo's deployment gap, the
     inactive payloads left loitering high, and the objects the catalog still calls active while the
     physics says they are falling. */
 export function AuditStrip({ summary }: { summary: AuditSummary }) {
@@ -49,35 +50,25 @@ function KuiperMilestone({ summary }: { summary: AuditSummary }) {
   const short = !deadline.passed && projected < k.required;
   const missed = deadline.passed && shortfall > 0;
   const reachDays = daysToReach(k.deployed_total, k.required, k.deployed_last_30d);
-  const reachDate = reachDays === null ? null : plusDays(new Date(), reachDays);
-  const rate = `${fmtInt(k.deployed_last_30d)}/30d`;
-  const projTitle = deadline.passed
-    ? `Deadline ${k.deadline} passed ${deadline.daysSince}d ago with ${fmtInt(
-        atDeadline,
-      )} of ${fmtInt(k.required)} in orbit on that date (${fmtInt(k.deployed_total)} launched to date). At ${
-        rate
-      } the required count is reached ${
-        reachDate ? `~${reachDate}` : "never (no launches in the trailing 30 days)"
-      }.`
-    : `Linear projection: ${fmtInt(k.deployed_total)} now + ${rate} × ${
-        deadline.daysLeft
-      }d = ~${fmtInt(projected)} by ${k.deadline} (need ${fmtInt(k.required)}).`;
+  const due = `${longDate(k.deadline)}, ${k.deadline.slice(0, 4)}`;
+  const pace = (
+    <>
+      <span className="num">{fmtInt(k.deployed_last_30d)}</span> launched in the last 30 days
+    </>
+  );
 
   return (
-    <Panel title="Kuiper milestone" meta={`FCC 50% · ${fmtInt(k.required)} by ${monthYear(k.deadline)}`}>
+    <Panel title="Amazon Leo milestone" meta={`FCC 50% · ${fmtInt(k.required)} by ${monthYear(k.deadline)}`}>
       <div className="kuiper">
         <div className="kuiper__head">
           <span className="kuiper__count num">{fmtInt(k.deployed_total)}</span>
           <span className="kuiper__req num">/ {fmtInt(k.required)} required</span>
-          <span
-            className={`countdown-chip${short || missed ? " is-short" : ""}`}
-            title={projTitle}
-          >
+          <span className={`countdown-chip${short || missed ? " is-short" : ""}`}>
             {deadline.passed
               ? missed
-                ? `▲ deadline passed · ${deadline.daysSince}d ago`
+                ? `▲ missed ${plural(deadline.daysSince, "day", "days")} ago`
                 : "deadline met"
-              : `${short ? "▲ " : ""}${deadline.daysLeft}d left`}
+              : `${short ? "▲ " : ""}${plural(deadline.daysLeft, "day", "days")} left`}
           </span>
         </div>
         <div
@@ -86,7 +77,7 @@ function KuiperMilestone({ summary }: { summary: AuditSummary }) {
           aria-valuenow={Math.round(pct)}
           aria-valuemin={0}
           aria-valuemax={100}
-          aria-label={`Kuiper deployment toward ${fmtInt(k.required)}`}
+          aria-label={`Amazon Leo deployment toward ${fmtInt(k.required)}`}
         >
           <div
             className={`meter__fill${short || missed ? " is-warn" : ""}`}
@@ -97,47 +88,56 @@ function KuiperMilestone({ summary }: { summary: AuditSummary }) {
           <LegendDot label="at shell" n={k.at_shell} tone="active" />
           <LegendDot label="raising" n={k.raising} tone="signal" />
           <LegendDot label="deorbited" n={k.deorbited} tone="decayed" />
+          {k.other ? <LegendDot label="other" n={k.other} tone="other" /> : null}
+          <span className="hint kuiper__note">
+            At shell: within 15 km of 630 km.
+            {k.other ? " Other: above the shell, or no orbit on record yet." : ""}
+          </span>
         </div>
-        <p className="hint" title={projTitle}>
-          {fmtPct(pct)} of the obligation ·{" "}
-          {deadline.passed ? (
+        <p className="hint">
+          {fmtPct(pct)} of the obligation.{" "}
+          {!deadline.passed ? (
             <>
-              deadline {k.deadline} passed <span className="num">{deadline.daysSince}</span>d ago,{" "}
-              {missed ? (
-                <>
-                  <span className="audit-warn">
-                    missed by <span className="num">{fmtInt(shortfall)}</span>
-                  </span>{" "}
-                  (<span className="num">{fmtInt(atDeadline)}</span> in orbit on that date) · at{" "}
-                  <span className="num">{rate}</span>,{" "}
-                  {reachDate ? (
-                    <>
-                      {fmtInt(k.required)} reached ~<span className="num">{reachDate}</span>
-                    </>
-                  ) : (
-                    "no launches in the trailing 30 days"
-                  )}
-                </>
+              With {pace}, about <span className="num">{fmtInt(projected)}</span> would be launched by{" "}
+              {due}:{" "}
+              <span className={short ? "audit-warn" : "audit-ok"}>
+                {short ? "short of target" : "on track"}
+              </span>
+              .
+            </>
+          ) : missed ? (
+            <>
+              The deadline of {due} was{" "}
+              <span className="audit-warn">
+                missed by <span className="num">{fmtInt(shortfall)}</span>
+              </span>{" "}
+              (<span className="num">{fmtInt(atDeadline)}</span> in orbit on that date).{" "}
+              {reachDays === null ? (
+                "None was launched in the last 30 days."
+              ) : reachDays === 0 ? (
+                "The required count has been reached since."
               ) : (
-                <span className="audit-ok">
-                  obligation met with <span className="num">{fmtInt(atDeadline)}</span> in orbit
-                  on that date
-                </span>
+                <>
+                  With {pace}, the required count would be reached around{" "}
+                  {monthYear(plusDays(new Date(), reachDays))}.
+                </>
               )}
             </>
           ) : (
             <>
-              projecting <span className="num">~{compact(projected)}</span> by {k.deadline} at{" "}
-              <span className="num">{rate}</span> —{" "}
-              <span className={short ? "audit-warn" : "audit-ok"}>
-                {short ? "short of target" : "on track"}
+              Deadline of {due}:{" "}
+              <span className="audit-ok">
+                obligation met with <span className="num">{fmtInt(atDeadline)}</span> in orbit on that
+                date
               </span>
+              .
             </>
           )}
         </p>
         {missed && k.deadline === KUIPER_ORDER.deadline ? (
           <p className="hint">
-            The FCC did not extend this deadline, but its June 2026 order (
+            Amazon Leo was called Project Kuiper until November 2025, and the FCC&apos;s orders still
+            use that name. The FCC did not extend this deadline, but its June 2026 order (
             <a href={KUIPER_ORDER.url} target="_blank" rel="noreferrer">
               {KUIPER_ORDER.id}
             </a>
@@ -196,16 +196,21 @@ function LingeringLeaderboard({ summary }: { summary: AuditSummary }) {
 }
 
 /** A figure, not a link: no view lists these objects (the Conflicts tabs are cross-catalog
-    disagreements, a different dataset), so a link there landed on the wrong rows. */
+    disagreements, a different dataset), so a link there landed on the wrong rows. The two
+    distances are the ones _DECAYING_SQL counts by (api/routers/audit.py);
+    tests/test_orbital_pages_copy_claims.py fails if they drift. */
 function DecayTile({ count }: { count: number }) {
   return (
     <div
       className="decay-tile"
-      title="Objects the catalog calls ACTIVE whose daily orbit has left its plateau and is still sinking, from the GP element history"
+      title="Satellites the catalog calls ACTIVE whose mean altitude, from the GP element history, is at least 15 km below their first 90 days on record and fell by more than 0.25 km between the last two 14-day means"
     >
-      <span className="decay-tile__label">catalog says active, physics says decaying</span>
+      <span className="decay-tile__label">cataloged as active, and losing altitude</span>
       <span className="decay-tile__value num">{fmtInt(count)}</span>
-      <span className="decay-tile__sub">objects in post-plateau decay</span>
+      <span className="decay-tile__sub">
+        satellites at least 15 km below where this site first tracked them and still falling by
+        more than 0.25 km every two weeks, pulled down by the air or lowered by their operator
+      </span>
     </div>
   );
 }

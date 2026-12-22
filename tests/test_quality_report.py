@@ -10,6 +10,8 @@ import re
 
 import pytest
 
+from api.routers.conflicts import _STALE_SQL
+from quality.audit_report import _accountability
 from quality.report import (
     SUPGP_ENDPOINT,
     SUPGP_SOURCE,
@@ -33,6 +35,8 @@ NORAD_ON_ORBIT_RICH = 920200004
 NORAD_ON_ORBIT_BARE = 920200005
 NORAD_DECAYED = 920200006
 NORAD_SATCAT_ONLY = 920200007
+NORAD_GONE_BEFORE_DEAL = 920200008
+NORAD_GONE_ON_DEAL_DAY = 920200009
 
 
 def _insert_satellite(cur, norad_id, name, object_type="PAYLOAD", decay_date=None):
@@ -225,6 +229,30 @@ def test_report_contains_decay_conflict_and_stale_owner_and_supgp(seeded):
     supgp = next((r for r in supgp_rows if r[0] == NORAD_STATUS_DISAGREE), None)
     assert supgp is not None
     assert supgp[3] == "NO_MATCH"  # flag column
+
+
+@pytest.mark.db
+def test_a_satellite_gone_before_the_takeover_is_not_a_stale_owner(seeded):
+    """The catalog is right to name the old company for an object that reentered while the
+    company was independent, so none of the three lists of owners it has not updated holds one:
+    this report, the Conflicts page and the audit report. INTELSAT III F-5 (reentered in 1988)
+    was listed as a satellite SES had acquired in 2025."""
+    with seeded.cursor() as cur:
+        run = _insert_ingest_run(cur, "satcat", "https://celestrak.org/pub/satcat.csv")
+        for norad, decayed in ((NORAD_GONE_BEFORE_DEAL, "2022-12-31"),
+                               (NORAD_GONE_ON_DEAL_DAY, "2023-01-01")):
+            sat = _insert_satellite(cur, norad, "ZZ TEST GONE SAT", decay_date=decayed)
+            seed_claim(cur, sat, "satcat", "owner", "ZZTESTCHILD", run)
+        _, report_rows = _section_stale_post_ma_owners(cur)
+        cur.execute(_STALE_SQL + "SELECT norad_id FROM stale")
+        page_rows = cur.fetchall()
+        _, audit_rows = _accountability(cur, None, None)["stale"]
+
+    planted = {NORAD_STALE_OWNER, NORAD_GONE_BEFORE_DEAL, NORAD_GONE_ON_DEAL_DAY}
+    stale = {NORAD_STALE_OWNER, NORAD_GONE_ON_DEAL_DAY}
+    assert planted & {r[0] for r in report_rows} == stale
+    assert planted & {r[0] for r in page_rows} == stale
+    assert [r[3] for r in audit_rows if r[1] == "ZZ Test Child Co"] == [len(stale)]
 
 
 @pytest.mark.db

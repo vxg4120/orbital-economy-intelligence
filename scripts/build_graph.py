@@ -178,11 +178,14 @@ def summarize(conn, prob_stats, resolve_stats, review_csv, enrich_stats=None) ->
         "operator_aliases": operator_aliases,
         "enrich_stats": enrich_stats or {},
         "operator_resolved": resolve_stats.get("operator_resolved", 0),
+        "joint_satellites": resolve_stats.get("joint_satellites", 0),
         "status_resolved": resolve_stats.get("status_resolved", 0),
+        "status_withdrawn": resolve_stats.get("status_withdrawn", 0),
         "operator_coverage_pct": round(100 * resolve_stats.get("operator_resolved", 0) / total, 1),
         "status_coverage_pct": round(100 * resolve_stats.get("status_resolved", 0) / total, 1),
         "unmapped_status": resolve_stats.get("unmapped_status", []),
         "unmatched_owners": resolve_stats.get("unmatched_owners", []),
+        "gcat_owner_fell_to_country": resolve_stats.get("gcat_owner_fell_to_country"),
         "decay_messages_outvoted": outvoted_norad,
         "decay_dates_tracked_after": tracked_after_norad,
         "display_name_overrides": resolve_stats.get("display_name_overrides", 0),
@@ -367,7 +370,10 @@ def _print_summary(s: dict) -> None:
             f"subsidiary edges {es.get('relationships_added', 0)}"
         )
     print(f"operator coverage:       {s['operator_coverage_pct']}%  ({s['operator_resolved']})")
+    print(f"joint satellites:        {s.get('joint_satellites', 0)}")
     print(f"status coverage:         {s['status_coverage_pct']}%  ({s['status_resolved']})")
+    # Satellites whose sources stopped giving a status since the last build.
+    print(f"status withdrawn:        {s.get('status_withdrawn', 0)}")
     if "gcat_coverage" in s:
         print(_gcat_coverage_line(s["satellites"], s["gcat_coverage"]))
     print(f"unmapped status values:  {len(s['unmapped_status'])}")
@@ -376,6 +382,12 @@ def _print_summary(s: dict) -> None:
     print(f"unmatched owner values:  {len(s['unmatched_owners'])}")
     for val in s["unmatched_owners"][:20]:
         print(f"  {val!r}")
+    fell = s.get("gcat_owner_fell_to_country")
+    if fell is not None:
+        # An owner GCAT names but the graph does not know, so the card says a country instead.
+        print(f"GCAT owners credited to a country: {fell['satellites']} satellites")
+        for val in fell["values"][:20]:
+            print(f"  {val!r}")
     # Printed at 0 too, because a drop to 0 is how the log would show that Space-Track corrected
     # or withdrew the bad message.
     print(_outvoted_line(s.get("decay_messages_outvoted", [])))

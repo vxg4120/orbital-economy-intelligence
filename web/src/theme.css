@@ -34,6 +34,7 @@
   --signal: #82b4e8;
   --signal-dim: #5d87ad;
   --signal-wash: rgba(130, 180, 232, 0.1);
+  --track: #12202f; /* the empty part of a meter */
 
   /* ---- reserved status scale (state only; always paired with glyph+label) ---- */
   --st-active: #35d07a;
@@ -137,6 +138,11 @@ a:hover {
 :focus-visible {
   outline: 1.5px solid var(--signal);
   outline-offset: 1px;
+}
+/* a heading takes the focus when its page opens, for the screen reader; nothing can be done with
+   it, so it gets no ring */
+[tabindex="-1"]:focus-visible {
+  outline: none;
 }
 /* inside a scroller (overflow-x: auto clips to its box) a ring drawn 1px outside the control
    shows as two side ticks at best; these draw it inside the control instead */
@@ -246,6 +252,17 @@ button {
 }
 .topbar__tele::-webkit-scrollbar {
   display: none;
+}
+/* below this width the five figures do not fit between the name and the clock: the right edge
+   fades, as on every strip that scrolls, and the last one can come out from under the fade */
+@media (max-width: 1240px) {
+  .topbar__tele {
+    -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent);
+    mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent);
+  }
+  .tele:last-child {
+    padding-right: 36px;
+  }
 }
 .tele {
   display: flex;
@@ -504,6 +521,11 @@ button {
 .panel__body--flush {
   padding: 0;
 }
+/* a sentence above or below a list that runs to the panel's edges */
+.panel__lead {
+  margin: 0;
+  padding: 12px 14px;
+}
 
 /* layout helpers */
 .grid {
@@ -609,7 +631,7 @@ button {
 .meter__track {
   position: relative;
   height: 8px;
-  background: #12202f; /* dim step of the signal ramp */
+  background: var(--track); /* dim step of the signal ramp */
   overflow: hidden;
 }
 .meter__fill {
@@ -857,6 +879,39 @@ button {
 .dtable--zebra tbody tr:nth-child(even) {
   background: rgba(255, 255, 255, 0.012);
 }
+/* a heading between rows (DataTable's groups). It spans the table, and its words stay at the left
+   edge while the columns scroll sideways */
+.dtable tbody tr.dtable__group,
+.dtable tbody tr.dtable__group:hover {
+  background: var(--surface-2);
+}
+.dtable__group th {
+  padding: 9px 12px;
+  text-align: left;
+  font-weight: 400;
+  color: var(--ink);
+  border-bottom: 1px solid var(--rule-2);
+}
+.dtable__group th > span {
+  display: inline-block;
+  position: sticky;
+  left: 12px;
+}
+@media (max-width: 560px) {
+  /* it is its row's first cell, but spans it all: not the cell that stickyFirst pins */
+  .table-wrap--sticky-first .dtable__group th:first-child {
+    position: static;
+    max-width: none;
+    overflow: visible;
+    background: none;
+    box-shadow: none;
+  }
+  /* and it wraps at the edge of the screen, not at the edge of the table */
+  .dtable__group th > span {
+    max-width: calc(100vw - 2 * var(--pad) - 26px);
+    white-space: normal;
+  }
+}
 
 /* ingest ledger run state */
 .run-state {
@@ -954,7 +1009,8 @@ button {
 }
 .conflict-row {
   display: grid;
-  grid-template-columns: minmax(64px, max-content) 1fr auto;
+  /* wide enough for four figures, so that the labels of all rows start on one line */
+  grid-template-columns: minmax(76px, max-content) 1fr auto;
   align-items: center;
   gap: 12px;
   padding: 12px 2px;
@@ -1005,6 +1061,7 @@ button {
    Tabs
    ============================================================================= */
 .tabs {
+  position: relative; /* useOpenInStrip measures its tabs from here */
   display: flex;
   gap: 0;
   border-bottom: 1px solid var(--rule-2);
@@ -1086,15 +1143,27 @@ button {
 
 .conflict-headline {
   margin: 0;
-  padding: 12px 14px;
+  /* the text keeps to 80 characters, and the rule under it runs the whole width of the panel */
+  padding: 12px max(14px, 100% - 80ch) 12px 14px;
   font-size: var(--fs-xs);
   color: var(--ink-dim);
   border-bottom: 1px solid var(--rule);
-  max-width: 80ch;
 }
 .wrap-cell {
   white-space: normal;
   color: var(--ink-dim);
+}
+/* the line breaks between what two catalogs say, and not inside a date */
+.wrap-cell > span {
+  white-space: nowrap;
+}
+/* an object's name in the lists of conflicts. On one line the long ones pushed what the catalogs
+   say about the object off a phone's screen */
+.wrap-name {
+  display: block;
+  min-width: 11ch;
+  white-space: normal;
+  overflow-wrap: break-word;
 }
 .acq-arrow {
   /* faint, not --conflict: inside a clickable row an orange glyph read as a second link */
@@ -1176,6 +1245,12 @@ button {
   max-height: 620px;
   overflow-y: auto;
 }
+/* a list that is read from its first line to its last, like the definitions of the bus benchmarks:
+   on a phone the box cut them off in the middle of a sentence */
+.results--whole {
+  max-height: none;
+  overflow-y: visible;
+}
 .result-row {
   width: 100%;
   display: grid;
@@ -1215,6 +1290,11 @@ button {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* the name that matched, when it is not the one above: it wraps, because it is what was typed */
+.result-row__alias {
+  display: block;
+  white-space: normal;
 }
 .result-row .badge {
   grid-area: badge;
@@ -1282,6 +1362,10 @@ button {
   word-break: break-word;
   min-width: 0;
 }
+/* a date in the status history is not cut in two */
+.assert-val .num {
+  white-space: nowrap;
+}
 .assert-when {
   color: var(--ink-faint);
   font-size: var(--fs-micro);
@@ -1314,16 +1398,36 @@ button {
   line-height: 1.15;
   margin: 0 0 8px;
 }
+/* the names of the other catalogs, under the one shown */
+.idhead__aka {
+  margin: -4px 0 8px;
+  font-size: var(--fs-sm);
+  color: var(--ink-dim);
+}
 .idhead__badges {
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
   align-items: center;
 }
+/* a sentence under the badges; the measure keeps the facts beside it on a wide screen */
+.idhead__note {
+  max-width: 44ch;
+  margin: 10px 0 0;
+  font-size: var(--fs-sm);
+  color: var(--ink-dim);
+}
 .kv {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
   gap: 10px 22px;
+}
+/* beside the name the facts take the room that is left; without a width of their own they stood in
+   one tall column */
+.idhead .kv {
+  flex: 1 1 340px;
+  min-width: 0;
+  max-width: 540px;
 }
 .kv__item {
   display: flex;
@@ -1341,21 +1445,30 @@ button {
   color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
+.kv__more {
+  display: block;
+  font-size: var(--fs-xs);
+  color: var(--ink-dim);
+}
 
 /* orbit line */
 .orbit {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
   border: 1px solid var(--rule);
+  overflow: hidden;
 }
+/* each cell draws the rule on its right and below it, and those at the edge are cut off by the box */
 .orbit__cell {
-  flex: 1 1 120px;
+  margin: 0 -1px -1px 0;
   padding: 10px 12px;
-  border-right: 1px solid var(--rule);
+  border: solid var(--rule);
+  border-width: 0 1px 1px 0;
 }
-.orbit__cell:last-child {
-  border-right: none;
+@media (max-width: 560px) {
+  .orbit {
+    grid-template-columns: repeat(2, 1fr);
+  }
 }
 .orbit__k {
   font-size: var(--fs-micro);
@@ -1422,6 +1535,11 @@ button {
   grid-template-columns: 92px 1fr;
   align-items: center;
   gap: 12px;
+}
+/* the tag of a transfer hangs over the track, so its row keeps that much room above: without it
+   the rule under the panel's title ran straight through "transfer 2023-09-28" */
+.tl-row--tagged {
+  margin-top: 14px;
 }
 .tl-role {
   font-size: var(--fs-micro);
@@ -1548,9 +1666,22 @@ button {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  container-type: inline-size;
+}
+/* the map takes no more than its largest cells need (CongestionHeatmap measures this column), and
+   the fullest shells stand beside it where the panel has room for both */
+.heatmap__body {
+  display: grid;
+  gap: 16px 32px;
+}
+@container (min-width: 860px) {
+  .heatmap__body {
+    grid-template-columns: 532px minmax(0, 1fr);
+  }
 }
 .heatmap__plot {
   position: relative;
+  min-width: 0;
   overflow-x: auto;
 }
 /* the plot sizes its cells to the panel (CongestionHeatmap); when even 6px cells overflow, the
@@ -1589,6 +1720,40 @@ button {
   letter-spacing: 0.1em;
   text-transform: uppercase;
 }
+.shells {
+  min-width: 0;
+  max-width: 460px;
+}
+.shells__title {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  font-weight: 400;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+.shells__list {
+  list-style: none;
+  margin: 6px 0 10px;
+  padding: 0;
+}
+.shells__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 16px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--rule);
+  font-size: var(--fs-sm);
+}
+.shells__n {
+  color: var(--ink);
+}
+.shells__who {
+  grid-column: 1 / -1;
+  font-size: var(--fs-xs);
+  color: var(--ink-dim);
+}
 .hm-foot {
   display: flex;
   align-items: center;
@@ -1602,6 +1767,7 @@ button {
   gap: 8px;
 }
 .hm-legend__label {
+  white-space: nowrap;
   font-size: var(--fs-micro);
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -1642,6 +1808,58 @@ button {
   font-variant-numeric: tabular-nums;
 }
 
+/* a name in the operator league wraps, so the counts beside it stay in sight; its other names and
+   its parent go on quieter lines under it. The least width keeps a phone from setting it one word
+   to a line, and is what the pinned column has room for there */
+.op-name {
+  display: block;
+  min-width: min(20ch, calc(44vw - 24px));
+  max-width: 64ch;
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+.op-name > span {
+  display: block;
+}
+.op-name__sub {
+  color: var(--ink-faint);
+  font-size: var(--fs-xs);
+}
+
+/* the head of an operator's page: the catalog's own name under an English one, and the note on an
+   owner code */
+.op-id {
+  min-width: 0;
+}
+.op-id__catalog {
+  margin: -4px 0 8px;
+  font-size: var(--fs-sm);
+  color: var(--ink-dim);
+}
+.op-id .hint {
+  margin: 0;
+}
+.op-id .idhead__badges + .hint {
+  margin-top: 10px;
+}
+/* three short numbers fit side by side on a phone too */
+.fleet-tiles {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+@media (max-width: 560px) {
+  .fleet-tiles {
+    gap: 8px;
+  }
+  .fleet-tiles .stat {
+    padding: 12px 10px;
+  }
+  /* the day an object reentered stands last, so the line wraps instead of losing it */
+  .fleet-list .result-row__name,
+  .fleet-list .result-row__meta {
+    white-space: normal;
+  }
+}
+
 /* operator hierarchy */
 .hierarchy {
   display: flex;
@@ -1673,6 +1891,11 @@ button {
 .recharts-cartesian-axis-tick text {
   fill: var(--ink-faint);
   font-size: 10px;
+  font-family: var(--font-mono);
+}
+.minibar__val {
+  fill: var(--ink);
+  font-size: var(--fs-xs);
   font-family: var(--font-mono);
 }
 .recharts-tooltip-wrapper {
@@ -1759,8 +1982,11 @@ button {
     transform: none;
   }
 }
+/* no fill-mode: a finished animation that still holds `transform`, even at none, makes the view
+   the containing block of its position: fixed tooltips, which then sat a rail's width from the
+   pointer. The end state is the element's own style, so nothing is lost. */
 .fadein {
-  animation: fadein 0.35s ease both;
+  animation: fadein 0.35s ease;
 }
 
 /* small helpers */
@@ -1771,6 +1997,10 @@ button {
 }
 .stack--sm {
   gap: 8px;
+}
+/* the gap is the whole distance: a paragraph's own margins came on top of it */
+.stack > p {
+  margin: 0;
 }
 .inline {
   display: flex;
@@ -1930,8 +2160,7 @@ button {
   }
   /* the stat strip gets its own scrolling row under the brand line: inside the bar it
      had a clientWidth of 0 at 390px, so the five stats did not exist on a phone. The
-     chips go label-beside-value to keep the row short, and the right edge fades so the
-     scroll is discoverable. */
+     chips go label-beside-value to keep the row short. */
   .app {
     grid-template-rows: auto auto 1fr;
   }
@@ -1954,17 +2183,11 @@ button {
     flex: 1 0 100%;
     height: 32px;
     border-top: 1px solid var(--rule);
-    -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent);
-    mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent);
   }
   .tele {
     flex-direction: row;
     align-items: center;
     gap: 6px;
-  }
-  .tele:last-child {
-    /* room to scroll the last chip out from under the fade */
-    padding-right: 36px;
   }
   .topbar__help {
     margin: 0 2px;
@@ -1995,24 +2218,6 @@ button {
   .topbar__mark {
     font-size: var(--fs-base);
   }
-  /* review queue rows: stratum tag stacks above the subject */
-  .case-row {
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas:
-      "type open"
-      "body open";
-    row-gap: 6px;
-  }
-  .case-row__type {
-    grid-area: type;
-    justify-self: start;
-  }
-  .case-row__body {
-    grid-area: body;
-  }
-  .case-row__open {
-    grid-area: open;
-  }
   /* tables that name their rows in the first column (the buses leaderboard) keep that
      column pinned while the metrics scroll under it */
   .table-wrap--sticky-first {
@@ -2030,6 +2235,16 @@ button {
     text-overflow: ellipsis;
     background: var(--surface);
     box-shadow: 1px 0 0 var(--rule-2);
+  }
+  /* beside "Lockheed Martin" the pinned column has no room for "United States": what stands
+     beside a name goes on a line of its own under it, where it needs no dot */
+  .name-note {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .name-note__dot {
+    display: none;
   }
   .table-wrap--sticky-first tbody tr:hover td:first-child {
     background: var(--surface-2);
@@ -2086,6 +2301,11 @@ button {
     display: block;
     padding-top: 12px;
     padding-bottom: 12px;
+  }
+  /* and so does the link to a satellite's passes */
+  .idhead__note a {
+    display: inline-block;
+    padding-block: 12px;
   }
 }
 
@@ -2183,7 +2403,7 @@ button {
 .stratum-meter__track {
   position: relative;
   height: 6px;
-  background: #12202f;
+  background: var(--track);
   overflow: hidden;
 }
 .stratum-meter__fill {
@@ -2319,6 +2539,40 @@ button {
 }
 .case-row:hover .case-row__open {
   color: var(--signal);
+}
+/* phones: the stratum tag stacks above the subject. This stands after the rules it changes,
+   because a plain rule further down wins over one in a media query: from its place among the
+   other phone rules the columns never applied, and a question was cut after 150px. */
+@media (max-width: 560px) {
+  .case-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "type open"
+      "body open";
+    row-gap: 6px;
+  }
+  .case-row__type {
+    grid-area: type;
+    justify-self: start;
+  }
+  .case-row__body {
+    grid-area: body;
+  }
+  .case-row__open {
+    grid-area: open;
+  }
+  /* the kind on show wraps under the tabs, and stood on the rule below it */
+  .review-filters > .hint,
+  .review-filters > .chip {
+    margin: 6px 0;
+  }
+  /* one line holds only the words that every case of a kind begins with */
+  .case-row__q {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+  }
 }
 
 /* verdict badge */
@@ -3165,6 +3419,10 @@ button {
   flex-direction: column;
   gap: 10px;
 }
+/* the gap is the whole distance: a paragraph's own margins came on top of it */
+.kuiper > p {
+  margin: 0;
+}
 .kuiper__head {
   display: flex;
   align-items: baseline;
@@ -3210,6 +3468,11 @@ button {
   flex-wrap: wrap;
   gap: 14px;
 }
+/* a line of its own under the dots it explains */
+.kuiper__note {
+  flex-basis: 100%;
+  margin-top: -6px;
+}
 .kuiper__leg {
   display: inline-flex;
   align-items: center;
@@ -3232,6 +3495,9 @@ button {
 .kuiper__dot--decayed {
   background: var(--st-decayed);
 }
+.kuiper__dot--other {
+  background: var(--st-unknown);
+}
 .audit-warn {
   color: var(--conflict);
 }
@@ -3240,23 +3506,20 @@ button {
 }
 
 /* -- Lingering leaderboard (horizontal bars, INACTIVE hue) -- */
+/* one grid for all the rows: bars can only be compared on tracks of one length */
 .lingerbars {
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px 10px;
 }
 .lingerbar {
-  display: grid;
-  grid-template-columns: 84px 1fr auto;
-  align-items: center;
-  gap: 10px;
+  display: contents;
 }
 .lingerbar__op {
   font-size: var(--fs-xs);
   color: var(--ink-dim);
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .lingerbar__track {
   position: relative;
@@ -3409,7 +3672,8 @@ button {
   gap: 12px;
   flex-wrap: wrap;
 }
-.reach-coord {
+.reach-coord,
+.reach-floor {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -3418,6 +3682,48 @@ button {
   flex: none;
   width: 118px;
   min-width: 0;
+}
+/* the field that chooses a satellite keeps a phone's whole line, and the chip beside it wraps */
+.reach-controls .searchbar {
+  flex-basis: 300px;
+}
+.reach-controls .searchbar input {
+  min-width: 0;
+}
+/* a sentence of the page's own: which satellite waits for a place, when it comes over, why it
+   does not. One step up from the hints around it, because it is the answer */
+.reach-line {
+  margin: 0 0 10px;
+  font-size: var(--fs-base);
+  line-height: 1.5;
+  color: var(--ink);
+  max-width: 76ch;
+}
+.reach-results {
+  max-height: 300px;
+  margin-top: 6px;
+  border-top: 1px solid var(--rule);
+}
+/* the satellite chosen by name, under the field that chose it */
+.reach-chosen {
+  margin-top: 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--rule);
+}
+.reach-chosen__head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-bottom: 10px;
+}
+.reach-chosen__name {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--fs-lg);
+  font-weight: 560;
+  color: var(--ink);
+  overflow-wrap: anywhere;
 }
 /* the selected sweep row stays marked while its detail row is open below it */
 .dtable tbody tr.reach-row.is-open,
@@ -3441,13 +3747,26 @@ button {
   background: linear-gradient(180deg, var(--surface-2), var(--surface) 70%);
   padding: 14px;
 }
+@media (max-width: 560px) {
+  /* the sweep is wider than a phone and scrolls sideways; what a row opens stays in view */
+  .reach-detail {
+    position: sticky;
+    left: 0;
+    max-width: calc(100vw - 2 * var(--pad) - 2px);
+  }
+}
+/* the schedule beside the radio layers where its five columns fit, above them where they do not */
 .reach-detail__cols {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--pad);
 }
 .reach-detail__cols > * {
+  flex: 2 1 380px;
   min-width: 0;
+}
+.reach-detail__cols > :first-child {
+  flex: 3 1 620px;
 }
 .reach-detail__head {
   display: flex;
@@ -3466,6 +3785,8 @@ button {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  /* a SatNOGS citation can be a bare address of a hundred characters */
+  overflow-wrap: anywhere;
 }
 .tx:last-child {
   border-bottom: none;
@@ -3496,9 +3817,56 @@ button {
   border-top: 1px solid var(--rule);
   padding-top: 10px;
 }
-@media (max-width: 900px) {
-  .reach-detail__cols {
-    grid-template-columns: 1fr;
+
+/* =============================================================================
+   Predicted reentries (views/Reentries.tsx)
+   ============================================================================= */
+.reentries__intro {
+  padding: 14px 14px 0;
+}
+.reentries__intro .story__lead {
+  margin-bottom: 8px;
+}
+.reentries__intro .hint {
+  margin: 0 0 8px;
+}
+.reentries__filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 24px;
+  border-bottom: 1px solid var(--rule-2);
+}
+.reentries__filters .tabs {
+  border-bottom: none;
+  max-width: 100%;
+}
+/* an owner's name can run to sixty characters and would push the last columns off a tablet */
+.reentries__owner {
+  display: inline-block;
+  min-width: 22ch;
+  white-space: normal;
+}
+@media (pointer: coarse) {
+  /* the tap box of the other links in table cells (.dtable td a.mono-hi) */
+  .reentries td a {
+    display: inline-block;
+    max-width: 100%;
+    padding: 10px 0;
+    margin: -10px 0;
+  }
+  .reentries td:first-child a {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    vertical-align: bottom;
+  }
+}
+@media (max-width: 560px) {
+  /* most names are Starlinks that differ in the last digits, so the pinned column holds those */
+  .reentries .table-wrap--sticky-first {
+    scroll-padding-inline-start: 54vw;
+  }
+  .reentries .table-wrap--sticky-first td:first-child {
+    max-width: 54vw;
   }
 }
 
@@ -3659,6 +4027,19 @@ button {
 .story__hint {
   margin: 12px 0 0;
 }
+/* the way from a panel to the page that has all of it */
+.story__more {
+  display: inline-block;
+  margin-top: 12px;
+  font-size: var(--fs-sm);
+}
+@media (pointer: coarse) {
+  .story__more {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}
 .stories-row {
   align-items: start;
 }
@@ -3698,6 +4079,13 @@ button {
     45deg,
     var(--signal) 0 2px,
     var(--signal-wash) 2px 4px
+  );
+}
+.legend__swatch--ahead {
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--ink-ghost) 0 1px,
+    var(--surface-3) 1px 4px
   );
 }
 .seg--dim {
@@ -3858,6 +4246,27 @@ button {
     column-gap: 24px;
   }
 }
+/* what changed last night: a list for each kind of change, folded after its first rows */
+.changes {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  column-gap: 24px;
+}
+@media (min-width: 720px) {
+  .changes {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.downlist__more > summary {
+  width: fit-content;
+  padding: 8px 0;
+  font-size: var(--fs-xs);
+  color: var(--ink-dim);
+  cursor: pointer;
+}
+.downlist__more > summary:hover {
+  color: var(--ink);
+}
 
 /* the constellation race: small multiples on hairline gutters */
 .race {
@@ -3910,6 +4319,8 @@ button {
   color: var(--ink-faint);
 }
 .race__today .num {
+  /* a line of its own in every card: where only the longest number wrapped, its chart stood higher */
+  display: block;
   color: var(--ink-dim);
 }
 .race__chart {
@@ -4043,15 +4454,20 @@ button {
     align-items: center;
     min-height: 44px;
   }
+  /* here the link is the whole cell, name and note */
+  a.downlist__name {
+    justify-content: center;
+    min-height: 44px;
+  }
+  .downlist__more > summary {
+    padding: 14px 0;
+  }
 }
 
 /* =============================================================================
    Starlink hub (views/Starlink.tsx). Six tiles in three columns; the FAQ reads
    as question and answer pairs. Existing tokens only.
    ============================================================================= */
-.race__hub {
-  font-size: var(--fs-xs);
-}
 .grid--stats-3 {
   grid-template-columns: repeat(3, 1fr);
 }
@@ -4085,4 +4501,134 @@ button {
 }
 .faq__a + .faq__a {
   margin-top: 10px;
+}
+
+/* =============================================================================
+   Paper: ink on white, without the instrument around it. Browsers print no dark
+   backgrounds and keep the pale text that stood on them, so a printed page came
+   out as light gray values between black rules, with a black map in the middle.
+   ============================================================================= */
+@media print {
+  @page {
+    margin: 13mm 12mm;
+  }
+  :root {
+    --void: #fff;
+    --surface: #fff;
+    --surface-2: #fff;
+    --surface-3: #f1f3f5;
+    --rule: #d9dadd;
+    --rule-2: #aeb0b6;
+    --ink: #141414;
+    --ink-dim: #3b3a37;
+    --ink-faint: #5b5954;
+    --ink-ghost: #8f8c86;
+    --signal: #1d5a94;
+    --signal-dim: #7ba3c9;
+    --signal-wash: transparent;
+    --track: #e6ebf0;
+    --st-active: #11763f;
+    --st-partial: #146f7f;
+    --st-spare: #4e5d78;
+    --st-inactive: #55606e;
+    --st-graveyard: #5b4bb0;
+    --st-decayed: #9a3f28;
+    --st-unknown: #545f6e;
+    --conflict: #8f5300;
+    --ok: #11763f;
+    --err: #a83222;
+    /* the ramp turned round: the fullest shell is the darkest */
+    --seq-1: #dfe8f1;
+    --seq-2: #c0d3e6;
+    --seq-3: #94b4d3;
+    --seq-4: #6592bf;
+    --seq-5: #3a71a6;
+    --seq-6: #1d4f80;
+    /* sizes for paper: about 8 pt for a value and 7 pt for a label */
+    --fs-micro: 9px;
+    --fs-xs: 10px;
+    --fs-sm: 10.5px;
+    --fs-base: 11px;
+    --fs-md: 13px;
+    --fs-lg: 16px;
+    --fs-xl: 22px;
+    --fs-hero: 30px;
+    --pad: 14px;
+    color-scheme: light;
+  }
+  /* the few fills left (status marks, bars, the map) are data, so they print, and nothing moves,
+     glows or casts a shadow */
+  *,
+  *::before,
+  *::after {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+    animation: none !important;
+    transition: none !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+  }
+  /* what is for the hand and not for the eye */
+  body::before,
+  body::after,
+  .topbar,
+  .rail,
+  .btn,
+  .chip--clear,
+  .pager button,
+  .searchbar,
+  .hm-tip {
+    display: none !important;
+  }
+  /* with one satellite, operator or bus open, the page is about that one: the search, the league
+     and the whole field around it stay on the screen, and the bus methodology comes along */
+  .view--open > .vhead,
+  .view--open > .panel:not(.panel--keep),
+  .view--open .resolver-grid > .panel {
+    display: none;
+  }
+  html,
+  body,
+  #root {
+    height: auto;
+  }
+  .app {
+    display: block;
+  }
+  .main {
+    padding: 0;
+    overflow: visible;
+  }
+  /* a table is as wide as the paper, and a list as long as it is: nothing scrolls */
+  .table-wrap,
+  .results,
+  .heatmap__plot {
+    overflow: visible;
+    max-height: none;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  .dtable tbody td,
+  .dtable thead th {
+    position: static;
+    padding: 5px 7px;
+    white-space: normal;
+  }
+  /* no row, tile or chart is cut in two by the end of a page, and no title is left behind on one */
+  tr,
+  li,
+  .stat,
+  .grid > *,
+  .assert-line,
+  .colophon,
+  .heatmap,
+  svg {
+    break-inside: avoid;
+  }
+  .panel__head,
+  h1,
+  h2,
+  h3 {
+    break-after: avoid;
+  }
 }

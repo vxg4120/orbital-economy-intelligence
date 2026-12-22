@@ -15,7 +15,8 @@ ISS_NORAD = 25544
 ISS_COSPAR = "1998-067A"
 
 _SEARCH_ROW_KEYS = {"satellite_id", "norad_id", "cospar_id", "canonical_name", "object_type",
-                    "launch_date", "decay_date", "operator_name", "canonical_status"}
+                    "launch_date", "decay_date", "operator_name", "canonical_status",
+                    "matched_name"}
 
 
 @pytest.fixture
@@ -55,7 +56,8 @@ def test_search_by_name_returns_shaped_rows(client):
     assert len(results) <= 20
     for row in results:
         assert _SEARCH_ROW_KEYS <= set(row)
-        assert "starlink" in row["canonical_name"].lower()
+        # the name that matched, when it is not the one shown (tests/test_api_name_search.py)
+        assert "starlink" in (row["matched_name"] or row["canonical_name"]).lower()
 
 
 @pytest.mark.db
