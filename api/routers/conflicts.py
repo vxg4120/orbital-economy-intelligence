@@ -14,7 +14,7 @@ DESC, source_key) verbatim. The count_* helpers back the /api/stats conflict tal
 from fastapi import APIRouter, Depends, Query
 
 from api import cache
-from api.deps import get_db
+from api.deps import optional_db
 from identity.decay_claims import CURRENT_DECAY_CLAIMS_SQL
 from identity.normalize import parse_date_loose
 
@@ -171,7 +171,7 @@ def count_decay_conflicts(db) -> int:
 
 @router.get("/status")
 def conflicts_status(
-    db=Depends(get_db),
+    db=Depends(optional_db),
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0, le=1_000_000),
 ):
@@ -181,7 +181,7 @@ def conflicts_status(
 
 @router.get("/stale-owners")
 def conflicts_stale_owners(
-    db=Depends(get_db),
+    db=Depends(optional_db),
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0, le=1_000_000),
 ):
@@ -191,7 +191,7 @@ def conflicts_stale_owners(
 
 @router.get("/decay")
 def conflicts_decay(
-    db=Depends(get_db),
+    db=Depends(optional_db),
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0, le=1_000_000),
 ):

@@ -5,13 +5,11 @@ and never the shell. The XML itself is built in api/sitemap.py.
 """
 
 import functools
-from collections.abc import Iterator
 
-import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Response
 
-from api import cache, seo, sitemap
-from api.deps import get_db
+from api import seo, sitemap
+from api.deps import optional_db
 
 router = APIRouter(tags=["seo"])
 
@@ -21,26 +19,6 @@ _HEADERS = {"cache-control": "public, max-age=3600"}
 @functools.cache
 def _routes() -> seo.Routes:
     return seo.load_routes()
-
-
-def optional_db() -> Iterator[psycopg.Connection | None]:
-    """api.deps.get_db, or None when no connection can be opened (api.sitemap.entries then
-    serves what it can rather than a 500). With the process cache on, the entity list never reads
-    the request connection (api.cache.WarmCache.get), so none is opened: a warm sitemap costs no
-    connect, and a database outage cannot hold the response up."""
-    if cache.is_enabled():
-        yield None
-        return
-    gen = get_db()
-    try:
-        conn = next(gen)
-    except psycopg.OperationalError:
-        yield None
-        return
-    try:
-        yield conn
-    finally:
-        gen.close()
 
 
 def _xml(body: str | None) -> Response:

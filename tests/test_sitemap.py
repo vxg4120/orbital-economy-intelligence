@@ -168,11 +168,11 @@ def test_head_is_answered_like_get(client_with):
 def test_with_the_cache_on_no_request_connection_is_opened(monkeypatch):
     """The warm list never reads the request connection, so none is opened: a warm sitemap
     costs no connect and an outage cannot hold it up."""
-    from api.routers import sitemap as router
+    from api import deps
 
     monkeypatch.setattr(cache, "_enabled", True)
-    monkeypatch.setattr(router, "get_db", lambda: pytest.fail("must not connect"))
-    assert list(router.optional_db()) == [None]
+    monkeypatch.setattr(deps, "get_conn", lambda: pytest.fail("must not connect"))
+    assert list(deps.optional_db(request=None)) == [None]
 
 
 def test_with_the_database_down_the_sections_are_still_served(client_with):
