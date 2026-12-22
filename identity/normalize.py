@@ -180,6 +180,11 @@ def has_day(s) -> bool:
     return _parse_date_and_precision(s)[1] == "day"
 
 
+def date_precision(s) -> str | None:
+    """How much of its date a source gave: 'day', 'month' or 'year'; None if it does not parse."""
+    return _parse_date_and_precision(s)[1]
+
+
 def last_possible_day(s) -> dt.date | None:
     """The last day a source's date can mean: the date itself when it gives a day, the last day
     of the month for 'YYYY Mon', December 31 for a bare year. None if it does not parse."""

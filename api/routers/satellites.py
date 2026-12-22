@@ -17,7 +17,13 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from api.deps import get_db
 from identity.decay_claims import GCAT_DECAY_KEYS_SQL, tracked_after
-from identity.normalize import canonical_object_type, dates_disagree, norm_name
+from identity.normalize import (
+    canonical_object_type,
+    date_precision,
+    dates_disagree,
+    norm_name,
+    parse_date_loose,
+)
 
 
 def gcat_phase(value: str) -> str:
@@ -93,6 +99,41 @@ def _conflict_attributes(assertions, status_map: dict) -> list[str]:
         conflicts.append("decay_date")
     return sorted(conflicts)
 
+
+def other_names(shown: str, claims) -> list[str]:
+    """The names SATCAT and GCAT file a satellite under besides the one shown: VOYAGER 1 for the
+    card that says Voyager 77-2. Two names are one when the conflict badge and the search both
+    take them for one, so another case or hyphen is no other name, and one with "(EARLY BIRD)"
+    behind it is: what stands in brackets is often the name people know."""
+    given = {a["source"]: " ".join(str(a["value"]).split()) for a in claims
+             if a["attribute"] == "name" and a["value"]}
+    names, seen = [], {(norm_name(shown), _name_key(shown))}
+    for name in filter(None, (given.get("satcat"), given.get("gcat"))):
+        key = (norm_name(name), _name_key(name))
+        if key not in seen:
+            seen.add(key)
+            names.append(name)
+    return names
+
+
+def decay_precision(decay_date, claims) -> str | None:
+    """How exactly a satellite's decay date is known: "day", "month" or "year", None without a
+    date. GCAT's "2023?" is kept as 2023-01-01, a day that no catalog names."""
+    if decay_date is None:
+        return None
+    given = {date_precision(a["value"]) for a in claims
+             if a["attribute"] == "decay_date" and parse_date_loose(a["value"]) == decay_date}
+    return next((p for p in ("day", "month", "year") if p in given), "day")
+
+
+# When Space-Track expects a satellite `s` to come down (docs/specs/spacetrack-reentry-
+# predictions.md), for its card and its page head. As on the Overview's list, a date that has
+# passed predicts nothing any more, and an object that is down needs no prediction.
+PREDICTION_JOIN = """
+LEFT JOIN v_reentry_prediction_latest pr
+       ON pr.norad_cat_id = s.norad_id AND s.decay_date IS NULL
+      AND pr.predicted_date >= (now() AT TIME ZONE 'UTC')::date
+"""
 
 router = APIRouter(prefix="/satellites", tags=["satellites"])
 
@@ -293,13 +334,18 @@ def track(satellite_id: int, db=Depends(get_db)):
 def detail(satellite_id: int, db=Depends(get_db)):
     with db.cursor() as cur:
         cur.execute(
-            f"SELECT {_RESOLVED_COLS} FROM satellite s WHERE s.satellite_id = %s",
+            f"SELECT {_RESOLVED_COLS}, pr.predicted_date, pr.msg_epoch "
+            f"FROM satellite s {PREDICTION_JOIN} WHERE s.satellite_id = %s",
             (satellite_id,),
         )
         satellite = cur.fetchone()
         if satellite is None:
             raise HTTPException(status_code=404, detail="satellite not found")
         norad_id = satellite["norad_id"]
+        prediction = {key: satellite.pop(key) for key in ("predicted_date", "msg_epoch")}
+        # GCAT can count an object as down without knowing when
+        if prediction["predicted_date"] is None or satellite["canonical_status"] == "DECAYED":
+            prediction = None
 
         cur.execute(
             "SELECT id_type, id_value, source, confidence, valid_from, valid_to "
@@ -366,6 +412,7 @@ def detail(satellite_id: int, db=Depends(get_db)):
         status_map = {(r["source"], r["source_value"]): r["canonical_status"]
                       for r in cur.fetchall()}
     conflicts = _conflict_attributes(_comparable_claims(assertions, gcat_decay_keys), status_map)
+    satellite["decay_precision"] = decay_precision(satellite["decay_date"], assertions)
     latest_epoch = latest_elements["epoch"] if latest_elements else None
     for a in assertions:
         # The row sits under "decay_date" on the card, so the response says when it is not one,
@@ -378,6 +425,8 @@ def detail(satellite_id: int, db=Depends(get_db)):
 
     return {
         "satellite": satellite,
+        "other_names": other_names(satellite["canonical_name"], assertions),
+        "reentry_prediction": prediction,
         "identifiers": identifiers,
         "ownership": ownership,
         "status_history": status_history,
