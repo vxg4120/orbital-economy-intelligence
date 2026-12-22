@@ -105,6 +105,13 @@ describe("country or placeholder owners", () => {
     expect(out).toContain("sometimes a placeholder such as To Be Determined.");
     expect(out).not.toContain("owners that are a country code");
   });
+  // Audit 2026-12-22: "whose owner is known only by a SATCAT owner code" was false for JWST and
+  // the other payloads in the row whose owner GCAT names in a form the graph had not matched.
+  it("says what the graph matched, not that the owner is unknown elsewhere", () => {
+    const out = html(<FleetShare s={base} />);
+    expect(out).toContain("payloads that could be matched only to a SATCAT owner code,");
+    expect(out).not.toContain("known only by a SATCAT owner code");
+  });
   it("says pending constellation payloads carry a country or placeholder code", () => {
     const out = html(<ConstellationRace s={base} />);
     expect(out).toContain("still carry only a country or placeholder code as owner");

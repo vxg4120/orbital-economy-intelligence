@@ -316,7 +316,8 @@ def test_conflict_sql_keeps_order_provenance_and_counts(db_conn):
                 SELECT satellite_id, source, source_key, attribute, value,
                        observed_at AS observed_to FROM seeded_claim;
             CREATE TEMP TABLE status_mapping (source text, source_value text, canonical_status text);
-            CREATE TEMP TABLE satellite (satellite_id int PRIMARY KEY, norad_id int, canonical_name text);
+            CREATE TEMP TABLE satellite (
+                satellite_id int PRIMARY KEY, norad_id int, canonical_name text, decay_date date);
             CREATE TEMP TABLE operator (operator_id int PRIMARY KEY, canonical_name text);
             CREATE TEMP TABLE operator_alias (operator_id int, source text, alias text);
             CREATE TEMP TABLE operator_relationship (

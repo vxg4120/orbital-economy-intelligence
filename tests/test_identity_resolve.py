@@ -122,6 +122,62 @@ def test_unmapped_status_resolves_unknown_and_is_counted(db_conn):
     db_conn.rollback()
 
 
+def test_a_status_lost_with_its_link_is_unknown_before_the_feed_runs_again(db_conn):
+    """A retired link takes the satellite's claims away on a night its feed did not run, so the
+    withdrawal is observed at the very time the old row was. The old row is corrected in place:
+    a second row for that source and time cannot exist, and skipping it would leave the
+    satellite reentered until the feed's next run."""
+    build_graph.seed_status_map(db_conn)
+    with db_conn.cursor() as cur:
+        sat = _sat(cur, 910000371)
+        _assert_row(cur, sat, "status", "R", "gcat", _run(cur))
+        resolve.resolve(db_conn)
+        cur.execute("UPDATE satellite_identifier SET valid_to = current_date "
+                    "WHERE satellite_id = %s AND source = 'gcat'", (sat,))
+        stats = resolve.resolve(db_conn)
+        cur.execute("SELECT canonical_status, source, observed_at FROM satellite_status_history "
+                    "WHERE satellite_id = %s", (sat,))
+        assert cur.fetchall() == [("UNKNOWN", "gcat", OBS)]
+    assert stats["status_withdrawn"] >= 1
+    db_conn.rollback()
+
+
+def test_an_owner_code_is_matched_by_case_first_and_an_operator_name_last(db_conn):
+    """Within its own catalog's codes a claim takes the code spelled exactly like it before one
+    that differs in case, and any of them before an operator that is merely named like it. The
+    name still matches when no code does."""
+    with db_conn.cursor() as cur:
+        run = _run(cur)
+        operators = {}
+        for name, alias, source in (
+            ("OEI Code Lower", "Zzqx", "gcat_orgs"), ("OEI Code Upper", "ZZQX", "gcat_orgs"),
+            ("OEI Other Catalog", "ZZQX", "satcat_sources"), ("ZZQX", "ZZQX by name", "seed"),
+        ):
+            cur.execute("INSERT INTO operator (canonical_name) VALUES (%s) RETURNING operator_id",
+                        (name,))
+            operators[name] = cur.fetchone()[0]
+            cur.execute("INSERT INTO operator_alias (operator_id, alias, source) "
+                        "VALUES (%s, %s, %s)", (operators[name], alias, source))
+        expected = {}
+        for i, (source, value, name) in enumerate((
+            ("gcat", "ZZQX", "OEI Code Upper"), ("gcat", "Zzqx", "OEI Code Lower"),
+            ("gcat", "zzqx", "OEI Code Lower"),  # neither spelling: the older operator's code
+            ("satcat", "zzqx", "OEI Other Catalog"), ("gcat", "zzqx by name", "ZZQX"),
+            ("ucs", "ZZQX", "ZZQX"), ("ucs", "Zzqx", "ZZQX"),  # UCS writes names, not codes
+        )):
+            sat = _sat(cur, 910000361 + i, launch=dt.date(2020, 1, 1))
+            _assert_row(cur, sat, "owner", value, source, run)
+            expected[sat] = operators[name]
+
+    resolve.resolve(db_conn)
+
+    with db_conn.cursor() as cur:
+        cur.execute("SELECT satellite_id, operator_id FROM satellite_operator "
+                    "WHERE satellite_id = ANY(%s)", (list(expected),))
+        assert dict(cur.fetchall()) == expected
+    db_conn.rollback()
+
+
 def test_scd2_split_for_pre_acquisition_launch(db_conn):
     build_graph.seed_operators(db_conn)
     with db_conn.cursor() as cur:
@@ -144,6 +200,36 @@ def test_scd2_split_for_pre_acquisition_launch(db_conn):
         (oneweb, dt.date(2020, 1, 1), dt.date(2023, 9, 28)),
         (eutelsat, dt.date(2023, 9, 28), None),
     ]
+    db_conn.rollback()
+
+
+def test_a_satellite_gone_before_the_takeover_stays_with_its_owner(db_conn):
+    """The buyer gets what was still up on the day the deal closed. INTELSAT V F9 reentered in
+    1984 and was shown as owned by SES, which bought Intelsat in 2025."""
+    build_graph.seed_operators(db_conn)
+    launch, deal = dt.date(2021, 2, 1), dt.date(2023, 9, 28)
+    with db_conn.cursor() as cur:
+        run = _run(cur)
+        oneweb, eutelsat = _operator_id(cur, "OneWeb"), _operator_id(cur, "Eutelsat")
+        kept = [(oneweb, launch, None)]
+        handed_over = [(oneweb, launch, deal), (eutelsat, deal, None)]
+        expected = {}
+        for norad, decayed, periods in ((910000361, "2022-03-05", kept),
+                                        (910000362, "2023-09-27", kept),
+                                        (910000363, "2023-09-28", handed_over),
+                                        (910000364, "2024-06-01", handed_over)):
+            sat = _sat(cur, norad, launch=launch)
+            _assert_row(cur, sat, "owner", "ONEWEB", "gcat", run)
+            _assert_row(cur, sat, "decay_date", decayed, "satcat", run)
+            expected[sat] = periods
+
+    resolve.resolve(db_conn)
+
+    with db_conn.cursor() as cur:
+        for sat, periods in expected.items():
+            cur.execute("SELECT operator_id, valid_from, valid_to FROM satellite_operator "
+                        "WHERE satellite_id = %s ORDER BY valid_from", (sat,))
+            assert cur.fetchall() == periods
     db_conn.rollback()
 
 

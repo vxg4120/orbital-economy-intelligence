@@ -4,7 +4,7 @@
 after the 2026-11-21 19:10 UTC run. Decided by Vib on 2026-11-19 ("Yes sounds good go for"), built 2026-11-20 UTC.
 **Owner:** Vib
 **Repos touched:** space
-**Last updated:** 2026-11-22
+**Last updated:** 2026-12-22
 
 ## Goal
 An element set is a measurement of an object in orbit. When an object's latest element set is
@@ -124,7 +124,9 @@ values against the raw files). All ten hold, with these refinements:
 - One source's date is contradicted and another's is not: the other's date is resolved, and the
   card still shows the disagreement between them.
 - The set-aside source is the only one with a status: its old DECAYED rows are deleted and the
-  status is left unresolved.
+  status is left unresolved. If that uncovers the older row of a source that has stopped giving a
+  status, an UNKNOWN row follows it (since 2026-12-22), so the old status is not the answer
+  either.
 - A satellite holding two keys for one source: the skip is by satellite and source, so a stale
   date on one key also mutes a DECAYED status on the other. None of the three is such a case.
 - The card reads the live element table, where the resolver reads the view, so the mark can

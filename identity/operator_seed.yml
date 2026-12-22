@@ -3,8 +3,9 @@
 # Schema:
 #   operators:
 #     - name:         canonical operator name (UNIQUE; becomes operator.canonical_name)
-#       country:      ISO-ish country of the operating entity
-#       class:        commercial | civil | defense | academic | mixed  (operator.operator_class)
+#       country:      country of the operating entity, by the name identity/countries.py gives it
+#       class:        commercial | civil | defense | academic | mixed  (operator.operator_class);
+#                     an operator without one is a country or a placeholder to the rest of the site
 #       aliases:      free-text names seen in catalogs / press (source tag 'seed')
 #       satcat_codes: CelesTrak SATCAT owner/source codes  (source tag 'satcat')
 #                     from https://celestrak.org/satcat/sources.php
@@ -30,14 +31,14 @@ operators:
   # GCAT owner path (e.g. OneWeb ONEWEB/ONEWEBN -> Eutelsat, Intelsat INTELU -> SES). Codes were
   # read off the live orgs.tsv <-> satcat.tsv join; ambiguous joint ventures were left unassigned.
   - name: SpaceX
-    country: US
+    country: United States
     class: commercial
     aliases: [Starlink, Space Exploration Technologies, SpaceX Starlink]
     satcat_codes: []
     gcat_codes: [SPXS, SPX, SPXES, SPXTX]
 
   - name: OneWeb
-    country: UK
+    country: United Kingdom
     class: commercial
     aliases: [OneWeb, Eutelsat OneWeb, WorldVu, WorldVu Satellites]
     satcat_codes: []
@@ -51,35 +52,35 @@ operators:
     gcat_codes: [EUTSA, EUTAM, ONEWEBE]
 
   - name: Amazon
-    country: US
+    country: United States
     class: commercial
     aliases: [Kuiper, Project Kuiper, Amazon Kuiper, Kuiper Systems]
     satcat_codes: []
     gcat_codes: [KUIP, AMAZ]
 
   - name: Planet Labs
-    country: US
+    country: United States
     class: commercial
     aliases: [Planet, Planet Labs, Cosmogia, Terra Bella, Skybox Imaging, BlackBridge, RapidEye]
     satcat_codes: []
     gcat_codes: [PLAN, PLABS, PLABST, TBELLA, COSMOG, SKYBOX]
 
   - name: Spire
-    country: US
+    country: United States
     class: commercial
     aliases: [Spire, Spire Global, Nanosatisfi]
     satcat_codes: []
     gcat_codes: [SPIRE, SPIREL, NANSFI]
 
   - name: Iridium
-    country: US
+    country: United States
     class: commercial
     aliases: [Iridium, Iridium Communications, Iridium NEXT, Iridium Satellite LLC]
     satcat_codes: [IRID]
     gcat_codes: [IRIDS, IRID]
 
   - name: Globalstar
-    country: US
+    country: United States
     class: commercial
     aliases: [Globalstar, Globalstar LP]
     satcat_codes: [GLOB]
@@ -93,7 +94,7 @@ operators:
     gcat_codes: [ICEYE, ICEUS]
 
   - name: Capella Space
-    country: US
+    country: United States
     class: commercial
     aliases: [Capella, Capella Space]
     satcat_codes: []
@@ -107,21 +108,21 @@ operators:
     gcat_codes: [TCAN, TCANL, TSKY, TSKYB, TMI, TSKYBR]
 
   - name: Inmarsat
-    country: UK
+    country: United Kingdom
     class: commercial
     aliases: [Inmarsat, Inmarsat Global]
     satcat_codes: [IM]
     gcat_codes: [INMAR, INMRL]
 
   - name: Viasat
-    country: US
+    country: United States
     class: commercial
     aliases: [Viasat, ViaSat]
     satcat_codes: []
     gcat_codes: [VIA]
 
   - name: Intelsat
-    country: US
+    country: United States
     class: commercial
     aliases: [Intelsat, PanAmSat, Intelsat SA]
     satcat_codes: [ITSO]
@@ -135,11 +136,21 @@ operators:
     gcat_codes: [SESSA, SESSL, SESA, SESGL, SESS, SESSAP, AMCS, O3BS, O3B]
 
   - name: EchoStar
-    country: US
+    country: United States
     class: commercial
     aliases: [EchoStar, Hughes, HughesNet, Hughes Network Systems, Dish, EchoStar Hughes]
     satcat_codes: []
-    gcat_codes: [ECHO, ECHOC, ECHOM, ECHOAU, EHNS, DISH, HNS, HCI, HCG, HSES]
+    gcat_codes: [ECHO, ECHOC, ECHOM, ECHOAU, EHNS, DISH, HNS, HCG, HSES]
+
+  # Not EchoStar's: this Hughes launched the Galaxy, Leasat, SBS 6 and first UHF Follow-On
+  # satellites between 1983 and 1996. EchoStar bought a later company of the same name in 2011
+  # (migration 0030 removes the aliases HCI left on EchoStar).
+  - name: Hughes Communications Inc.
+    country: United States
+    class: commercial
+    aliases: []
+    satcat_codes: []
+    gcat_codes: [HCI]
 
   - name: Sky Perfect JSAT
     country: Japan
@@ -147,6 +158,27 @@ operators:
     aliases: [JSAT, Sky Perfect JSAT, SKY Perfect JSAT, SJC]
     satcat_codes: []
     gcat_codes: [SKPJ, SCCJ]
+
+  # SATCAT gives these seven organisations an owner code of their own, and no GCAT name matches
+  # theirs, so they came from CelesTrak's list of codes without a class, like the countries on
+  # it. The classes are GCAT's for the same organisations under its own names (it has none for
+  # RascomStar-QAF, a company). The names are CelesTrak's, slips included, because the operators
+  # already exist under them; identity/enrich_operators.py attaches the codes (AB, ABS, AC, EUME,
+  # NICO, RASC, SEAL) by name.
+  - name: Arab Satellite Communications Organization
+    class: commercial
+  - name: Asia Broadcast Satellite
+    class: commercial
+  - name: Asia Satellite Telecommunications Company (ASIASAT)
+    class: commercial
+  - name: European Organization for theExploitation of Meteorological Satellites (EUMETSAT)
+    class: civil
+  - name: New ICO
+    class: commercial
+  - name: RascomStar-QAF
+    class: commercial
+  - name: Sea Launch
+    class: commercial
 
 relationships:
   - child: OneWeb

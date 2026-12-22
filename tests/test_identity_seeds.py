@@ -49,6 +49,15 @@ def test_ma_chains_present_with_verified_dates():
     assert chains[("Intelsat", "SES")] == "2025-07-17"
 
 
+def test_hughes_communications_is_not_echostar():
+    """HCI is the Hughes Communications Inc. of the Galaxy, Leasat and first UHF Follow-On
+    satellites (1983 to 1996). EchoStar bought a later company of the same name in 2011, and
+    listing the code under it put US Navy satellites at the top of EchoStar's page."""
+    operators = {op["name"]: op for op in _load(OPERATOR_SEED)["operators"]}
+    assert "HCI" not in operators["EchoStar"]["gcat_codes"]
+    assert operators["Hughes Communications Inc."]["gcat_codes"] == ["HCI"]
+
+
 def test_status_map_loads_and_uses_only_canonical_statuses():
     doc = _load(STATUS_MAP)
     assert set(doc) >= {"satcat", "gcat", "ucs"}

@@ -1,7 +1,7 @@
 """Data-driven operator enrichment — the fix for ~4% operator coverage.
 
 Ownership in the raw catalogs is expressed as org CODES (GCAT `SPXS`, SATCAT `ITSO`), while the
-hand-curated seed lists only ~17 operators by human name, so the resolver's alias lookup misses
+hand-curated seed lists only 25 operators by human name, so the resolver's alias lookup misses
 almost everything. This module closes the gap: every GCAT org that actually appears as an Owner
 code (plus every documented SATCAT owner code) becomes an operator row, with the code attached as
 an `operator_alias`. Because the resolver matches an owner assertion's raw value (the code) against
@@ -28,7 +28,8 @@ from pathlib import Path
 
 import yaml
 
-from identity.normalize import norm_name, parse_date_loose
+from identity.countries import COUNTRY_NAMES, country_name
+from identity.normalize import gcat_owner_codes, norm_name, parse_date_loose, tex_accents
 
 # operator_relationship.valid_from is part of the PRIMARY KEY, so Postgres makes it implicitly
 # NOT NULL — a genuine "unknown start" can't be stored as NULL. GCAT-parent subsidiary edges are
@@ -92,6 +93,9 @@ def _load_orgs(conn) -> dict[str, dict]:
 
 
 def _distinct_owner_codes(conn, table: str) -> set[str]:
+    """Every owner code in the table's newest OK snapshot. GCAT's joint and doubtful owners are
+    taken apart as the resolver takes them apart, so an org named only in joint values still gets
+    an operator to be credited to."""
     run = _latest_run(conn, table)
     if run is None:
         return set()
@@ -100,7 +104,10 @@ def _distinct_owner_codes(conn, table: str) -> set[str]:
             f"SELECT DISTINCT owner FROM {table} WHERE ingest_run_id = %s AND owner IS NOT NULL",
             (run,),
         )
-        return {r[0] for r in cur.fetchall()}
+        owners = {r[0] for r in cur.fetchall()}
+    if table == "raw_gcat_satcat":
+        return {code for owner in owners for code in gcat_owner_codes(owner)}
+    return owners
 
 
 def _op_id_by_canonical(conn) -> dict[str, int]:
@@ -117,15 +124,17 @@ def _nkey(s) -> str:
 
 
 def _all_names_cf(conn) -> dict[str, int]:
-    """normalized(name) -> operator_id across canonical names + every alias (first row wins)."""
+    """normalized(name) -> operator_id across canonical names + every alias. The oldest operator
+    wins a name that several share; without an order it was whichever row the table gave first,
+    and updating a row moves it."""
     out: dict[str, int] = {}
     with conn.cursor() as cur:
-        cur.execute("SELECT canonical_name, operator_id FROM operator")
+        cur.execute("SELECT canonical_name, operator_id FROM operator ORDER BY operator_id")
         for name, oid in cur.fetchall():
             key = _nkey(name)
             if key:
                 out.setdefault(key, oid)
-        cur.execute("SELECT alias, operator_id FROM operator_alias")
+        cur.execute("SELECT alias, operator_id FROM operator_alias ORDER BY operator_id")
         for alias, oid in cur.fetchall():
             key = _nkey(alias)
             if key:
@@ -170,6 +179,12 @@ def _load_satcat_codes(path) -> dict[str, str]:
 # --- helpers ------------------------------------------------------------------
 
 
+def _plain_name(name: str) -> str:
+    """GCAT's spelling of a name as a reader expects it: accents in place of TeX marks, and no
+    comma at the end, where GCAT cut off an address."""
+    return tex_accents(name).rstrip(", ")
+
+
 def _display_name(org: dict) -> str:
     """orgs.tsv Name, but EName when Name is non-ASCII and an EName exists; fall back to the code."""
     name = org.get("name")
@@ -177,7 +192,7 @@ def _display_name(org: dict) -> str:
         name = org["e_name"]
     if not name:
         name = org.get("e_name") or org.get("short_name") or org["code"]
-    return name
+    return _plain_name(name)
 
 
 def _attach_alias(cur, operator_id: int, alias: str, source: str) -> None:
@@ -212,6 +227,26 @@ def _insert_operator(cur, desired: str, code: str, country, opclass, op_by_name:
         row = cur.fetchone()
     op_by_name[name] = row[0]
     return row[0]
+
+
+def _correct_stored_operators(cur, op_by_name: dict[str, int]) -> None:
+    """Give the operators of earlier builds the country and the name they would get today.
+    Enrichment does not touch an operator it finds, so without this only new ones would follow
+    the rules above. The old spelling stays as an alias, and a name another operator already has
+    is left alone, because names are unique."""
+    cur.execute(
+        "UPDATE operator SET country = n.name FROM unnest(%s::text[], %s::text[]) AS n(code, name) "
+        "WHERE operator.country = n.code",
+        (list(COUNTRY_NAMES), list(COUNTRY_NAMES.values())),
+    )
+    for stored, operator_id in list(op_by_name.items()):
+        name = _plain_name(stored)
+        if name == stored or name in op_by_name:
+            continue
+        cur.execute("UPDATE operator SET canonical_name = %s WHERE operator_id = %s",
+                    (name, operator_id))
+        _attach_alias(cur, operator_id, stored, "gcat_orgs")
+        op_by_name[name] = op_by_name.pop(stored)
 
 
 def _upsert_relationship(cur, child_id: int, parent_id: int, org: dict, source: str) -> bool:
@@ -252,6 +287,8 @@ def enrich(conn, operator_seed_path=_OPERATOR_SEED, satcat_codes_path=_SATCAT_CO
     """Enrich operators from GCAT orgs + SATCAT owner codes. Idempotent; returns build stats."""
     orgs = _load_orgs(conn)
     op_by_name = _op_id_by_canonical(conn)
+    with conn.cursor() as cur:
+        _correct_stored_operators(cur, op_by_name)
     seed = _load_seed(operator_seed_path, op_by_name)
     all_codes = set(orgs)
 
@@ -285,7 +322,7 @@ def enrich(conn, operator_seed_path=_OPERATOR_SEED, satcat_codes_path=_SATCAT_CO
             else:
                 before = len(op_by_name)
                 target = _insert_operator(
-                    cur, _display_name(org), code, org.get("state_code"),
+                    cur, _display_name(org), code, country_name(org.get("state_code")),
                     _operator_class(org.get("org_type"), org.get("org_class")), op_by_name,
                 )
                 if len(op_by_name) > before:

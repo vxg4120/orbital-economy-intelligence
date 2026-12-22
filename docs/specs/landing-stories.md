@@ -4,7 +4,7 @@
 **Owner:** Vib
 **Repos touched:** space (web/, api/), exodossier (web/, api/)
 **Branch:** `landing/stories-20261016` in both repos (worktrees `space-wt-stories`, `exodossier-wt-stories`)
-**Last updated:** 2026-10-16
+**Last updated:** 2026-12-22
 
 ## Goal
 Vib asked for landing pages that "use the data to tell stories of what's happened/happening
@@ -191,3 +191,9 @@ giant >= 6, unknown radius.
   (api/deps.get_db), which costs about 5 to 6 s through the tunnel, so a full landing load over
   the tunnel can trip the SPA's 30 s timeout on one or two panels; that is a tunnel artifact,
   not something the box sees.
+- 2026-12-22 (Claude) Two corrections to which owners count as country-level. A satellite GCAT
+  gives several owners ("GSFC/ESA") is now credited to the first of them that the graph knows,
+  where it used to fall through to SATCAT's country code. And seven owners from SATCAT's list
+  that are organisations and not countries (Arabsat, Asia Broadcast Satellite, AsiaSat, EUMETSAT,
+  New ICO, RascomStar-QAF, Sea Launch) now have a class, so operator_class IS NULL means a
+  country or a placeholder such as "To Be Determined" and nothing else.

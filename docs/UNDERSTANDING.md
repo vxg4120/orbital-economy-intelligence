@@ -117,11 +117,15 @@ logged, never silent.** Live numbers below are from the running DB.
   object." **~417k rows** (139,583 cospar, 69,878 gcat_id, 69,705 norad, etc.). *Prevents:* the
   CannMenus disease — the same object living as N unlinked list-entries with no way to join them.
 - **`operator` + `operator_alias` + `operator_relationship`** — the MSO tree. `operator` is
-  canonical companies (**1,435** live, seeded by 17 hand-curated + data-driven from GCAT orgs);
-  `operator_alias` maps every catalog spelling to one operator (**4,391** aliases); 
+  canonical companies (**1,435** live, seeded by 25 hand-curated + data-driven from GCAT orgs);
+  `operator_alias` maps every catalog spelling to an operator, with the catalog it came from,
+  because the same code can mean different owners in two catalogs (**4,391** aliases);
   `operator_relationship` is the parentage graph — `child_id`, `parent_id`, `relationship`
-  (acquired_by | merged_into | subsidiary_of), with `valid_from` (**131** edges). *Prevents:*
-  attributing OneWeb's fleet to a dead brand instead of Eutelsat.
+  (acquired_by | merged_into | subsidiary_of), with `valid_from` (**131** edges). An operator with
+  no `operator_class` is not an organisation: it is one of SATCAT's owner codes for a country, or
+  a placeholder such as "To Be Determined". `country` holds an English name, which
+  `identity/countries.py` looks up from GCAT's state code. *Prevents:* attributing OneWeb's fleet
+  to a dead brand instead of Eutelsat.
 - **`satellite_operator`** — **temporal ownership, SCD Type 2.** A **Slowly Changing Dimension**
   is a dimension (a descriptive attribute like "owner") whose value changes over time. **Type 2**
   means you don't overwrite the old value — you **close the old row and open a new one**, each
@@ -130,16 +134,18 @@ logged, never silent.** Live numbers below are from the running DB.
   Bird, `satellite_id` 1317) has *two* rows — `Intelsat [1965-04-06, 2025-07-17)` and
   `SES [2025-07-17, NULL)` — because SES's acquisition of Intelsat closed 2025-07-17. Ask "who
   owned this in 1990?" → Intelsat. "Who owns it now?" → SES. One satellite, two truths, both
-  correct, split at the deal-close date. *Prevents:* the single-value overwrite that makes all
-  historical analysis silently wrong after any merger.
+  correct, split at the deal-close date. A satellite that had come down before the deal closed
+  keeps its one row: INTELSAT V F9 reentered in 1984 and never belonged to SES. *Prevents:* the
+  single-value overwrite that makes all historical analysis silently wrong after any merger.
 - **`status_mapping` + `satellite_status_history`** — the canonical status taxonomy. Canonical set
   is exactly seven: ACTIVE | PARTIAL | SPARE | INACTIVE | GRAVEYARD | DECAYED | UNKNOWN.
   `status_mapping` translates each source's raw codes into that set (SATCAT `+` → ACTIVE, GCAT `R`
   → DECAYED), populated **only from source documentation**, never a random blog. Crucially GCAT's
   in-orbit phases map to **UNKNOWN** (GCAT asserts physical presence, not operational health), so
   the resolver falls through to SATCAT's operational code. `satellite_status_history` holds the
-  resolved winner over time (**53,426 rows**). *Prevents:* comparing `+` to `O` to `operational`
-  as if they were the same alphabet.
+  resolved winner over time (**53,426 rows**), and an UNKNOWN row when the sources stop giving a
+  status, because every reader takes the newest row and an old ACTIVE would otherwise stand for
+  good. *Prevents:* comparing `+` to `O` to `operational` as if they were the same alphabet.
 - **`source_assertion`** — **per-attribute provenance.** *Every claim every source makes, before
   resolution.* One row per (satellite_id, source, attribute, value, observed_at, ingest_run_id) —
   "SATCAT says owner=US; GCAT says owner=ONEWEB; UCS says owner=OneWeb." **613,421 rows.** The
@@ -164,7 +170,10 @@ The matcher (`identity/match.py`) runs in two phases, cheap-and-certain first.
 
 **Deterministic passes (authoritative, confidence 1.0):**
 1. **NORAD exact** — same NORAD number = same object, full stop. Set-based: COPY the snapshot into
-   a temp table, upsert satellites, link norad/cospar/name in a handful of SQL statements.
+   a temp table, upsert satellites, link norad/cospar/name in a handful of SQL statements. The
+   satellite's COSPAR id and launch date follow SATCAT's newest snapshot (GCAT only fills a blank),
+   and a COSPAR id SATCAT has replaced is retired: the pieces of a rideshare are still being sorted
+   out for days after the launch.
 2. **COSPAR exact** — for NORAD-less rows, match on the normalized international designator. But a
    COSPAR can map to **more than one satellite** (48 such cases live — multiple pieces from one
    launch), so `_find_by_cospar` picks the lowest satellite_id **deterministically** and returns an
@@ -217,9 +226,11 @@ flew at 482 km). **Worked example, one satellite
 resolving through conflict:** take an ex-OneWeb bird. Its assertions: SATCAT says `owner=UK`
 (country code), GCAT says `owner=ONEWEB`, and status: SATCAT `+` (ACTIVE), GCAT `O` (in-orbit →
 UNKNOWN). Resolution:
-- **owner** — no operator_seed assertion, so GCAT wins: `ONEWEB`. The `_alias_map` resolves
-  `ONEWEB` → operator OneWeb. Then SCD2 kicks in: OneWeb `merged_into` Eutelsat on 2023-09-28, so
-  `_write_owner` splits ownership — OneWeb `[launch, 2023-09-28)`, Eutelsat `[2023-09-28, NULL)`.
+- **owner** — no operator_seed assertion, so GCAT wins: `ONEWEB`. `_owner_operator` looks it up
+  among GCAT's own codes, then among operator names → operator OneWeb. (SATCAT's codes are a
+  separate vocabulary: the two catalogs use some of the same letters for different owners.) Then
+  SCD2 kicks in: OneWeb `merged_into` Eutelsat on 2023-09-28, so `_write_owner` splits ownership —
+  OneWeb `[launch, 2023-09-28)`, Eutelsat `[2023-09-28, NULL)`.
 - **status** — GCAT is first in precedence but maps to UNKNOWN, so it **falls through** to SATCAT's
   `+` = ACTIVE. That fall-through is the whole reason GCAT's physical phase doesn't clobber
   SATCAT's operational health.
@@ -304,9 +315,13 @@ number *is* the pitch.
   the current pull; I don't yet have status *transitions* over time, which weakens deorbit
   compliance (it needs a real last-active date).
 - **Single-machine.** One Postgres/TimescaleDB instance. Fine at 10M rows; not sharded, not HA.
-- **Alias search gap.** Operator resolution is exact-alias-map lookup after casefolding; there's no
-  fuzzy operator matching, so a novel spelling of a known operator falls to "unmatched owner"
-  rather than being resolved. (Backlog is down to a handful of joint-venture combined codes.)
+- **Alias search gap.** Operator resolution is a lookup (exact case first, then casefolded);
+  there's no fuzzy operator matching, so a novel spelling of a known operator is not resolved. A
+  GCAT owner that misses falls through to SATCAT's code, usually a country, and the build summary
+  counts those satellites ("GCAT owners credited to a country").
+- **One owner per satellite.** GCAT gives some satellites two (`GSFC/ESA` for JWST). The first
+  listed that resolves gets the credit. That is a convention of mine, the same one the bus
+  attribution uses: GCAT does not document what the order means. The claim keeps both.
 
 ---
 
