@@ -1,7 +1,8 @@
 {
   "site": {
     "name": "Orbital Economy Terminal",
-    "origin": "https://orbital.vibcreates.com",
+    "origin": "https://orbitinspace.com",
+    "formerOrigins": ["https://orbital.vibcreates.com"],
     "description": "The Orbital Economy Intelligence terminal: one resolved record per physical satellite, stitched from SATCAT, GCAT and Space-Track decay messages, in a read-only public catalog with identifier crosswalks, operator attribution, cross-source conflicts, bus benchmarks, reachability and pending FCC filings.",
     "image": {
       "path": "/og.png?v=20261222",
