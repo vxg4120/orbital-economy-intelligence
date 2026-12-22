@@ -220,7 +220,10 @@ def test_hughes_communications_satellites_leave_echostar_on_the_night_after_migr
         db_conn, tmp_path, monkeypatch):
     """Night 1 runs the seed as it was, with HCI among EchoStar's codes, and leaves the aliases
     that production holds. Migration 0030 and the corrected seed then move the satellite, and
-    only that one: EchoStar keeps its own codes, and a name that one of them shares with HCI."""
+    only that one: EchoStar keeps its own codes, and a name that one of them shares with HCI.
+
+    A rollback runs the old seed once more. The migration counts as applied by then, so after the
+    next deploy the corrected seed has to move the satellite back on its own."""
     seed = yaml.safe_load((REPO_ROOT / "identity" / "operator_seed.yml").read_text())
     [echostar] = [op for op in seed["operators"] if op["name"] == "EchoStar"]
     echostar["gcat_codes"].append("HCI")
@@ -240,13 +243,17 @@ def test_hughes_communications_satellites_leave_echostar_on_the_night_after_migr
         cur.execute("DELETE FROM operator_alias USING operator o "
                     "WHERE operator_alias.operator_id = o.operator_id "
                     "AND o.canonical_name = 'Hughes Communications Inc.'")
-    with monkeypatch.context() as patched:
-        patched.setattr(build_graph, "seed_operators",
-                        partial(build_graph.seed_operators, path=old_seed))
-        patched.setattr(enrich_operators, "enrich",
-                        partial(enrich_operators.enrich, operator_seed_path=old_seed))
-        _night(db_conn, tmp_path, 1, **night)
-    assert _owner(db_conn, 910001031) == "EchoStar"
+
+    def old_night(number):
+        with monkeypatch.context() as patched:
+            patched.setattr(build_graph, "seed_operators",
+                            partial(build_graph.seed_operators, path=old_seed))
+            patched.setattr(enrich_operators, "enrich",
+                            partial(enrich_operators.enrich, operator_seed_path=old_seed))
+            _night(db_conn, tmp_path, number, **night)
+        assert _owner(db_conn, 910001031) == "EchoStar"
+
+    old_night(1)
     assert {"HCI", "Hughes Communications Inc."} <= _aliases(db_conn, "EchoStar", "gcat_orgs")
 
     migration = (REPO_ROOT / "db/migrations/0030_hughes_communications.sql").read_text()
@@ -260,6 +267,11 @@ def test_hughes_communications_satellites_leave_echostar_on_the_night_after_migr
         assert _aliases(db_conn, "EchoStar", "gcat_orgs") >= {"HNS", "Hughes"}
         assert not {"HCI", "Hughes Communications Inc."} & _aliases(db_conn, "EchoStar",
                                                                     "gcat_orgs")
+
+    old_night(4)
+    _night(db_conn, tmp_path, 5, **night)
+    assert _owner(db_conn, 910001031) == "Hughes Communications Inc."
+    assert _owner(db_conn, 910001032) == "EchoStar"
     db_conn.rollback()
 
 
