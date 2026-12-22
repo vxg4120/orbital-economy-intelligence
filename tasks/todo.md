@@ -954,3 +954,14 @@ fact check of what the pages say. Their repairs are in the commits of this day; 
 - [x] Rows and search results are real links; the keyboard can skip the rail.
 - [ ] Only three operators have a curated English name, so the meaning of an owner code can be in
       the owner's language ("Voenno-vozdushnye kosmicheskie voyska").
+- [x] A tab left open over a deploy loads the new version of the page it is going to. It met
+      "Terminal fault", because every build gives the pages' scripts new names. Tried in a browser
+      with two builds under one open tab.
+- [ ] The Overview's "Payloads reentered" and "Coming down" still count a landing on the Moon as a
+      reentry, a few objects a year.
+- [ ] While the app restarts, Caddy answers with an empty 502. A page that says "back in a minute"
+      and reloads itself would be kinder; it belongs into the Caddyfile once the held Caddy change
+      has landed.
+- [ ] The tests that pin numbers of the real catalog (tests/test_slug_stability.py among them) skip on
+      a small database and fail on a planted one: run them on a copy of production after its first
+      night on the new version.

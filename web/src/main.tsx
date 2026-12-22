@@ -2,6 +2,7 @@ import { Component, StrictMode, type ErrorInfo, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import App from "./App";
+import { loadNewVersion, reloading } from "./lib/newVersion";
 import "@fontsource-variable/fraunces/full.css";
 import "./theme.css";
 
@@ -20,6 +21,7 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | 
   }
 
   render() {
+    if (this.state.error && reloading) return null;
     if (this.state.error) {
       return (
         <div className="fault" role="alert">
@@ -40,6 +42,9 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | 
     return this.props.children;
   }
 }
+
+// Vite's word for "a page's script could not be loaded"
+window.addEventListener("vite:preloadError", () => loadNewVersion());
 
 const container = document.getElementById("root");
 if (!container) throw new Error("root element missing");
