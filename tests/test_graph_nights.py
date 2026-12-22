@@ -118,6 +118,67 @@ def test_a_joint_gcat_owner_goes_to_the_first_listed_org_that_resolves(db_conn, 
     db_conn.rollback()
 
 
+def _periods(conn, norad) -> list[tuple]:
+    """(role, name, from, to) of every ownership row the build wrote for the satellite."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT so.role, o.canonical_name, so.valid_from, so.valid_to FROM satellite s "
+            "JOIN satellite_operator so USING (satellite_id) JOIN operator o USING (operator_id) "
+            "WHERE s.norad_id = %s ORDER BY so.role, so.valid_from, o.canonical_name", (norad,))
+        return cur.fetchall()
+
+
+def test_the_other_owners_of_a_joint_satellite_are_its_partners(db_conn, tmp_path):
+    """Each organisation GCAT lists is named once: the first as owner, the rest as partners. A
+    code that is only a country, and one GCAT does not describe, name no partner. The next night
+    writes the same rows again, and takes a partner off that GCAT no longer lists."""
+    orgs = [_org("GSFC", "NASA Goddard Space Flight Center"), _org("NOAA", "NOAA"),
+            _org("ESA", "European Space Agency", state="I-ESA"),
+            _org("ZZLAND", "Test Country", org_class="ZZ")]
+    satellites = {910001071: "GSFC/ESA", 910001072: "ZZXXXX/ESA?/GSFC/ESA",
+                  910001073: "ESA/ZZLAND", 910001074: "GSFC"}
+    satcat = [_satcat(n) for n in satellites]
+    summary = _night(db_conn, tmp_path, 1, orgs=orgs, satcat=satcat,
+                     gcat=[_gcat(n, owner) for n, owner in satellites.items()])
+    launch = dt.date(2020, 1, 1)
+    goddard, esa = "NASA Goddard Space Flight Center", "European Space Agency"
+    joint = [("owner", goddard, launch, None), ("partner", esa, launch, None)]
+    assert _periods(db_conn, 910001071) == joint
+    assert _periods(db_conn, 910001072) == [
+        ("owner", esa, launch, None), ("partner", goddard, launch, None)]
+    assert _periods(db_conn, 910001073) == [("owner", esa, launch, None)]
+    assert _periods(db_conn, 910001074) == [("owner", goddard, launch, None)]
+    assert summary["joint_satellites"] == 2
+
+    _night(db_conn, tmp_path, 2, orgs=orgs, satcat=satcat,
+           gcat=[_gcat(910001071, "GSFC/ESA"), _gcat(910001072, "NOAA/GSFC"),
+                 _gcat(910001073, "ESA"), _gcat(910001074, "GSFC")])
+    assert _periods(db_conn, 910001071) == joint
+    assert _periods(db_conn, 910001072) == [
+        ("owner", "NOAA", launch, None), ("partner", goddard, launch, None)]
+
+
+def test_a_partner_that_buys_the_owner_is_the_owner_from_then_on(db_conn, tmp_path):
+    """The card must not say "SES, with SES"."""
+    orgs = [_org("ZZOLD", "Test Old Owner", org_class="B"),
+            _org("ZZBUY", "Test Buyer", org_class="B")]
+    feeds = {"orgs": orgs, "satcat": [_satcat(910001081)],
+             "gcat": [_gcat(910001081, "ZZOLD/ZZBUY")]}
+    _night(db_conn, tmp_path, 1, **feeds)
+    with db_conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO operator_relationship (parent_id, child_id, relationship, valid_from, "
+            "source) SELECT p.operator_id, c.operator_id, 'acquired_by', '2024-07-01', 'test' "
+            "FROM operator p, operator c "
+            "WHERE p.canonical_name = 'Test Buyer' AND c.canonical_name = 'Test Old Owner'")
+        assert cur.rowcount == 1
+    _night(db_conn, tmp_path, 2, **feeds)
+    launch, deal = dt.date(2020, 1, 1), dt.date(2024, 7, 1)
+    assert _periods(db_conn, 910001081) == [
+        ("owner", "Test Old Owner", launch, deal), ("owner", "Test Buyer", deal, None),
+        ("partner", "Test Buyer", launch, deal)]
+
+
 def test_a_gcat_code_is_not_hidden_by_an_operator_named_like_it(db_conn, tmp_path):
     """GCAT's code MDA is the US Missile Defense Agency; the Canadian company named "MDA" has the
     code MDABC2. With names and codes in one table, names first, the agency's ten satellites moved

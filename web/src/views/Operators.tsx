@@ -159,8 +159,8 @@ export function Operators() {
         <div>
           <h1 className="vhead__title">Operators</h1>
           <p className="vhead__desc">
-            The MSO league table over the resolved ownership graph. Select an operator to read its
-            hierarchy, its whole fleet, and the acquisitions that reshaped it.
+            Every operator in the catalogs, ranked by the size of its fleet. Select one to see its
+            parent and its subsidiaries, all of its satellites, and the companies it bought.
           </p>
         </div>
       </header>
@@ -424,8 +424,7 @@ export function OperatorDetailPanel({
             <table className="dtable">
               <thead>
                 <tr>
-                  <th>Counterparty</th>
-                  <th>Relationship</th>
+                  <th>Deal</th>
                   <th>From</th>
                   <th>To</th>
                 </tr>
@@ -433,8 +432,7 @@ export function OperatorDetailPanel({
               <tbody>
                 {detail.acquisitions.map((a, i) => (
                   <tr key={i}>
-                    <td className="mono-hi">{counterparty(a, o.canonical_name)}</td>
-                    <td>{a.relationship}</td>
+                    <td className="mono-hi">{deal(a, o.canonical_name)}</td>
                     <td className="num">{fmtDate(a.valid_from)}</td>
                     <td className="num">{fmtRangeEnd(a.valid_to)}</td>
                   </tr>
@@ -444,6 +442,38 @@ export function OperatorDetailPanel({
           </div>
         )}
       </Panel>
+
+      {detail.partner_in && detail.partner_in.total > 0 ? (
+        <Panel title="Joint satellites" meta={`a partner in ${fmtInt(detail.partner_in.total)}`} flush>
+          <p className="hint panel__lead">
+            The catalogs name {name} beside another owner. These count in the owner&apos;s fleet, not
+            in the numbers above.
+          </p>
+          <ul className="results">
+            {detail.partner_in.rows.map((s) => (
+              <li key={s.satellite_id}>
+                <Link className="result-row" to={`/resolver/${s.satellite_id}`}>
+                  <span className="result-row__name">{s.canonical_name}</span>
+                  <span className="result-row__meta">
+                    {[
+                      s.norad_id === null ? "no NORAD id" : `NORAD ${s.norad_id}`,
+                      s.owner_name ? `owned by ${operatorName(s.owner_name)}` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </span>
+                  <StatusBadge status={s.canonical_status} />
+                </Link>
+              </li>
+            ))}
+          </ul>
+          {detail.partner_in.total > detail.partner_in.rows.length ? (
+            <p className="hint panel__lead">
+              And {fmtInt(detail.partner_in.total - detail.partner_in.rows.length)} more.
+            </p>
+          ) : null}
+        </Panel>
+      ) : null}
 
       <Panel title="Fleet" meta="newest launch first" flush>
         {statusData.length === 0 ? (
@@ -456,10 +486,12 @@ export function OperatorDetailPanel({
   );
 }
 
-/** The other side of an acquisition: the API names both, and one of them is this page's operator. */
-function counterparty(a: Acquisition, self: string): string {
-  if (a.child === self) return a.parent ? `↑ ${operatorName(a.parent)}` : "—";
-  return a.child ? `↓ ${operatorName(a.child)}` : "—";
+/** A deal as this page's operator saw it: the API names both sides, and one of them is it. */
+function deal(a: Acquisition, self: string): string {
+  const merged = a.relationship === "merged_into";
+  if (a.child === self) return `${merged ? "Merged into" : "Bought by"} ${operatorName(a.parent ?? null)}`;
+  const other = operatorName(a.child ?? null);
+  return merged ? `${other} merged into it` : `Bought ${other}`;
 }
 
 /** Every object the operator owns, by status. The page and the status are in the address, so the

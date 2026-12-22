@@ -259,6 +259,32 @@ def test_a_fleet_that_is_all_down_has_no_regime(planted):
 
 
 @pytest.mark.db
+def test_a_partner_sees_the_joint_satellites_and_does_not_count_them(planted):
+    """GCAT gives JWST to "GSFC/ESA". ESA's page names it with its owner; its fleet does not grow,
+    and a partnership that ended when the partner bought the owner is not listed."""
+    db, client = planted
+    with db.cursor() as cur:
+        _operators(cur, (ALPHA, "Alpha", None, "civil"), (BETA, "Beta", None, "civil"))
+        for n, status in ((1, "DECAYED"), (2, "ACTIVE"), (3, None), (4, "ACTIVE")):
+            _satellite(cur, n, ALPHA, status, launched=f"202{n}-01-01")
+        cur.execute("INSERT INTO satellite_operator (satellite_id, operator_id, role, valid_from, "
+                    "valid_to, source) VALUES (1, 2, 'partner', '2020-01-01', NULL, 'resolve'), "
+                    "(2, 2, 'partner', '2020-01-01', NULL, 'resolve'), "
+                    "(3, 2, 'partner', '2020-01-01', NULL, 'resolve'), "
+                    "(4, 2, 'partner', '2020-01-01', '2024-07-01', 'resolve')")
+    beta = client.get(f"/api/operators/{BETA}").json()
+    assert beta["operator"]["fleet_total"] == 0 and beta["fleet_by_status"] == {}
+    assert beta["partner_in"]["total"] == 3
+    assert [r["satellite_id"] for r in beta["partner_in"]["rows"]] == [3, 2, 1]  # what is up first
+    assert beta["partner_in"]["rows"][1] == {
+        "satellite_id": 2, "norad_id": 990000002, "canonical_name": "SAT 2", "owner_id": ALPHA,
+        "owner_name": "Alpha", "canonical_status": "ACTIVE"}
+    alpha = client.get(f"/api/operators/{ALPHA}").json()
+    assert alpha["operator"]["fleet_total"] == 4
+    assert alpha["partner_in"] == {"total": 0, "rows": []}
+
+
+@pytest.mark.db
 def test_the_league_and_the_detail_count_one_fleet_the_same(planted):
     """Both read the latest status from mv_latest_satellite_status, so the row a reader clicks
     and the page it opens say the same numbers."""

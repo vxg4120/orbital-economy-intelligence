@@ -97,7 +97,7 @@ export interface Identifier {
 export interface OwnershipSegment {
   operator_id: number;
   operator_name: string;
-  role: string; // owner | operator | manufacturer
+  role: string; // owner | partner
   valid_from: string | null;
   valid_to: string | null;
   source: string;
@@ -259,6 +259,18 @@ export interface OperatorDetail {
   /** Shared shells in the congestion field (docs/specs/congestion-exposure.md). Null when none
       of the operator's objects is in the field; absent from an API that predates it. */
   congestion?: OperatorCongestion | null;
+  /** Joint satellites that another operator owns, twelve of them at most: no count above includes
+      them. Absent from an API that predates it. */
+  partner_in?: { total: number; rows: JointSatellite[] };
+}
+
+export interface JointSatellite {
+  satellite_id: number;
+  norad_id: number | null;
+  canonical_name: string;
+  owner_id: number | null;
+  owner_name: string | null;
+  canonical_status: string;
 }
 
 /** Averages are per object of the operator's in the field: how many other tracked objects share

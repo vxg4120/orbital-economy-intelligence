@@ -504,6 +504,11 @@ button {
 .panel__body--flush {
   padding: 0;
 }
+/* a sentence above or below a list that runs to the panel's edges */
+.panel__lead {
+  margin: 0;
+  padding: 12px 14px;
+}
 
 /* layout helpers */
 .grid {
@@ -1395,6 +1400,11 @@ button {
   font-size: var(--fs-sm);
   color: var(--ink);
   font-variant-numeric: tabular-nums;
+}
+.kv__more {
+  display: block;
+  font-size: var(--fs-xs);
+  color: var(--ink-dim);
 }
 
 /* orbit line */

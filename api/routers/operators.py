@@ -194,6 +194,27 @@ WHERE f.canonical_status <> 'DECAYED' AND e.perigee_km IS NOT NULL AND e.apogee_
 GROUP BY 1
 """
 
+# The joint satellites that another organization owns and this one is a partner in: GCAT gives JWST
+# to "GSFC/ESA". They are the owner's fleet, so no count of this page includes them.
+_PARTNER_SQL = """
+SELECT s.satellite_id, s.norad_id, s.canonical_name,
+       ow.operator_id AS owner_id, ow.canonical_name AS owner_name,
+       COALESCE(ls.canonical_status, 'UNKNOWN') AS canonical_status,
+       count(*) OVER () AS total
+FROM (SELECT DISTINCT satellite_id FROM satellite_operator
+      WHERE operator_id = %(operator_id)s AND role = 'partner' AND valid_to IS NULL) p
+JOIN satellite s ON s.satellite_id = p.satellite_id
+LEFT JOIN LATERAL (
+    SELECT o.operator_id, o.canonical_name
+    FROM satellite_operator so JOIN operator o ON o.operator_id = so.operator_id
+    WHERE so.satellite_id = p.satellite_id AND so.role = 'owner' AND so.valid_to IS NULL
+    ORDER BY so.valid_from DESC LIMIT 1) ow ON true
+LEFT JOIN mv_latest_satellite_status ls ON ls.satellite_id = p.satellite_id
+ORDER BY (ls.canonical_status = 'DECAYED') NULLS FIRST, s.launch_date DESC NULLS LAST,
+         s.satellite_id
+LIMIT 12
+"""
+
 # The canonical taxonomy (db/migrations/0004_identity.sql, status_mapping).
 _STATUSES = ("ACTIVE", "PARTIAL", "SPARE", "INACTIVE", "GRAVEYARD", "DECAYED", "UNKNOWN")
 
@@ -262,6 +283,11 @@ def detail(operator_id: int, db=Depends(get_db)):
         )
         top_satellites = cur.fetchall()
 
+        cur.execute(_PARTNER_SQL, {"operator_id": operator_id})
+        joint = cur.fetchall()
+        partner_in = {"total": joint[0]["total"] if joint else 0,
+                      "rows": [{k: v for k, v in r.items() if k != "total"} for r in joint]}
+
     fleet_total = sum(fleet_by_status.values())
     operator["fleet_total"] = fleet_total
     operator["fleet_on_orbit"] = sum(
@@ -282,6 +308,7 @@ def detail(operator_id: int, db=Depends(get_db)):
         "fleet_by_regime": fleet_by_regime,
         "acquisitions": acquisitions,
         "top_satellites": top_satellites,
+        "partner_in": partner_in,
         # Shared shells in the congestion field (docs/specs/congestion-exposure.md); None when
         # none of the operator's objects is in the field.
         "congestion": operator_exposure(db, operator_id),

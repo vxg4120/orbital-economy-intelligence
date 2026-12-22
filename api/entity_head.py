@@ -80,6 +80,10 @@ _SATELLITE_SQL = f"""
 SELECT s.satellite_id, s.norad_id, s.cospar_id, s.canonical_name, s.object_type,
        s.launch_date, s.decay_date, pr.predicted_date, pr.msg_epoch, op.operator_class,
        op.operator_id, op.operator_name,
+       (SELECT coalesce(array_agg(o.canonical_name ORDER BY o.canonical_name), '{{}}')
+          FROM satellite_operator so JOIN operator o ON o.operator_id = so.operator_id
+          WHERE so.satellite_id = s.satellite_id AND so.role = 'partner'
+            AND so.valid_to IS NULL) AS partners,
        el.perigee_km, el.apogee_km, el.epoch AS elements_epoch,
        (SELECT ssh.canonical_status
           FROM satellite_status_history ssh
@@ -158,7 +162,8 @@ def _owner(row: dict, owned_by: str = "owned by ") -> str | None:
         return None
     name = display_name(row["operator_name"])
     if row.get("operator_class"):
-        return f"{owned_by}{name}"
+        partners = [display_name(p) for p in row.get("partners") or []]
+        return f"{owned_by}{name}" + (f" with {_join(partners)}" if partners else "")
     return None if name in _NO_OWNER else f"cataloged under {name}"
 
 

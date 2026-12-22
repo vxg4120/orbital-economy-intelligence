@@ -417,21 +417,22 @@ def _find_operator(steps, value: str) -> int | None:
     return None
 
 
-def _owner_operator(lookups, source: str, value: str) -> int | None:
-    """The operator an owner claim names, or None when it matches none.
+def _owner_operators(lookups, source: str, value: str) -> list[int]:
+    """The operators an owner claim names, the one that gets the credit first; empty when it
+    matches none.
 
     GCAT gives some satellites two owners ("GSFC/ESA" for JWST) or a doubtful one ("NROC?"). Such
     a value matches nothing as a whole, so it is taken apart and the first code that matches an
     operator gets the credit. Crediting the first-listed organisation is a convention of ours, as
-    in identity/bus.py: GCAT does not document what the order means. The claim itself is left as
-    GCAT wrote it, and the satellite's card shows it."""
+    in identity/bus.py: GCAT does not document what the order means. The others are its partners.
+    The claim itself is left as GCAT wrote it, and the satellite's card shows it."""
     steps = lookups.get(source, lookups[None])
+    whole = _find_operator(steps, value)
+    if whole is not None:
+        return [whole]
     codes = gcat_owner_codes(value) if source == "gcat" else []
-    for candidate in [value, *codes]:
-        oid = _find_operator(steps, candidate)
-        if oid is not None:
-            return oid
-    return None
+    found = (_find_operator(steps, code) for code in codes)
+    return list(dict.fromkeys(oid for oid in found if oid is not None))
 
 
 def _country_level_operators(conn) -> set[int]:
@@ -463,7 +464,8 @@ def _lifetimes(conn) -> dict[int, tuple]:
 
 
 def _resolve_owner(conn, order, stats) -> None:
-    """Resolve each satellite's owner by source precedence and write its ownership periods.
+    """Resolve each satellite's owner by source precedence and write its ownership periods, and the
+    partners of a joint satellite beside them.
 
     A GCAT owner that matches no operator falls through to SATCAT's code, usually a country.
     Those satellites are counted with their GCAT values, because the card then names a country
@@ -476,62 +478,74 @@ def _resolve_owner(conn, order, stats) -> None:
     unmatched = set()
     fell_to_country = []
     resolved = 0
+    joint = 0
     with conn.cursor() as cur:
         for sat_id, by_source in data.items():
-            operator_id = None
+            named = []
             missed = {}
             for src in order:
                 if src not in by_source:
                     continue
                 value = by_source[src][0]
-                operator_id = _owner_operator(lookups, src, value)
-                if operator_id is not None:
+                named = _owner_operators(lookups, src, value)
+                if named:
                     break
                 missed[src] = value
-            if operator_id is None:
+            if not named:
                 unmatched.update(list(missed.values())[:1])  # the most trusted source's value
                 continue
+            operator_id, *others = named
             if "gcat" in missed and operator_id in country_level:
                 fell_to_country.append(missed["gcat"])
-            if _write_owner(cur, sat_id, operator_id, *lifetimes[sat_id], rel):
+            partners = [other for other in others if other not in country_level]
+            if _write_owner(cur, sat_id, operator_id, partners, *lifetimes[sat_id], rel):
                 resolved += 1
+                joint += bool(partners)
     stats["unmatched_owners"] = sorted(unmatched)
     stats["gcat_owner_fell_to_country"] = {
         "satellites": len(fell_to_country), "values": sorted(set(fell_to_country))}
     stats["operator_resolved"] = resolved
+    stats["joint_satellites"] = joint
 
 
-def _write_owner(cur, sat_id, operator_id, launch, decay, rel) -> bool:
+def _write_owner(cur, sat_id, operator_id, partners, launch, decay, rel) -> bool:
     """Write the satellite's ownership periods: its owner from launch on and, when that owner was
     taken over, the buyer from the day the deal closed. A satellite that had come down by then
     never belonged to the buyer (INTELSAT V F9 reentered in 1984, SES bought Intelsat in 2025),
     so it keeps the one period. api/routers/conflicts.py and the two reports in quality/ draw the
-    line for a stale owner at the same place."""
+    line for a stale owner at the same place.
+
+    A partner gets a row of its own, role 'partner', from launch on. Every count on the site reads
+    the role 'owner', so a joint satellite is still counted once. A partner that buys the owner is
+    the owner from that day and no partner any more."""
     cur.execute(
         "DELETE FROM satellite_operator WHERE satellite_id = %s AND source = 'resolve' "
-        "AND role = 'owner'",
+        "AND role IN ('owner', 'partner')",
         (sat_id,),
     )
     if launch is None:
         return False  # cannot time-bound ownership without a launch date
     parent_id, split = rel.get(operator_id, (None, None))
-    if split and launch < split and (decay is None or decay >= split):
-        _insert_owner(cur, sat_id, operator_id, launch, split)
-        _insert_owner(cur, sat_id, parent_id, split, None)
-    else:
-        _insert_owner(cur, sat_id, operator_id, launch, None)
+    if not (split and launch < split and (decay is None or decay >= split)):
+        parent_id = split = None
+    _insert_role(cur, sat_id, operator_id, "owner", launch, split)
+    if split:
+        _insert_role(cur, sat_id, parent_id, "owner", split, None)
+    for partner_id in partners:
+        _insert_role(cur, sat_id, partner_id, "partner", launch,
+                     split if partner_id == parent_id else None)
     return True
 
 
-def _insert_owner(cur, sat_id, operator_id, valid_from, valid_to) -> None:
+def _insert_role(cur, sat_id, operator_id, role, valid_from, valid_to) -> None:
     cur.execute(
         """
         INSERT INTO satellite_operator
             (satellite_id, operator_id, role, valid_from, valid_to, source, confidence)
-        VALUES (%s, %s, 'owner', %s, %s, 'resolve', 1.00)
+        VALUES (%s, %s, %s, %s, %s, 'resolve', 1.00)
         ON CONFLICT (satellite_id, operator_id, role, valid_from) DO NOTHING
         """,
-        (sat_id, operator_id, valid_from, valid_to),
+        (sat_id, operator_id, role, valid_from, valid_to),
     )
 
 

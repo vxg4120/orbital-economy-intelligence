@@ -130,13 +130,38 @@ describe("the other side of an acquisition", () => {
       acquisitions: [over],
     }));
 
+  const bought = { child: "Intelsat", parent: "SES", relationship: "acquired_by", valid_from: "2025-07-17", valid_to: null };
+
   it("is the buyer on the page of the company that was bought", () => {
-    expect(page("OneWeb")).toContain("↑ Eutelsat");
-    expect(page("OneWeb")).not.toContain("↓ OneWeb");
+    expect(page("OneWeb")).toContain(">Merged into Eutelsat<");
+    expect(page("Intelsat", bought)).toContain(">Bought by SES<");
   });
   it("is the company that was bought on the page of the buyer", () => {
-    expect(page("Eutelsat")).toContain("↓ OneWeb");
-    expect(page("Eutelsat")).not.toContain("↑ Eutelsat");
+    expect(page("Eutelsat")).toContain(">OneWeb merged into it<");
+    expect(page("SES", bought)).toContain(">Bought Intelsat<");
+  });
+  it("is never called what the database calls it", () => {
+    expect(page("OneWeb") + page("SES", bought)).not.toMatch(/merged_into|acquired_by/);
+  });
+});
+
+/** GCAT gives JWST to "GSFC/ESA": the first is the owner, and the others' pages did not know it. */
+describe("the satellites an operator is a partner in", () => {
+  const jwst = {
+    satellite_id: 50463, norad_id: 50463, canonical_name: "James Webb Space Telescope", owner_id: 7,
+    owner_name: "NASA Goddard Space Flight Center", canonical_status: "ACTIVE",
+  };
+  it("are listed with their owner, and said to be in no count above", () => {
+    const html = renderDetail(detail({ partner_in: { total: 14, rows: [jwst] } }));
+    expect(html).toContain("a partner in 14");
+    expect(html).toContain('href="/resolver/50463"');
+    expect(html).toContain("NORAD 50463 · owned by NASA Goddard Space Flight Center");
+    expect(html).toContain("not in the numbers above");
+    expect(html).toContain("And 13 more.");
+  });
+  it("take no room where there are none, or where the API is older", () => {
+    expect(renderDetail(detail({ partner_in: { total: 0, rows: [] } }))).not.toContain("Joint satellites");
+    expect(renderDetail(detail({}))).not.toContain("Joint satellites");
   });
 });
 

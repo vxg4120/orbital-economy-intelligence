@@ -1,9 +1,10 @@
-import { useMemo, type RefObject } from "react";
+import { Fragment, useMemo, type RefObject } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { MOCK, getSatellite, getSatelliteTrack, searchSatellites } from "../api/client";
 import type {
   Assertion,
   Identifier,
+  OwnershipSegment,
   SatelliteDetail,
   SatelliteSummary,
   SearchResponse,
@@ -15,7 +16,7 @@ import { useRevealDetail } from "../hooks/useRevealDetail";
 import { useSearchBox } from "../hooks/useSearchBox";
 import { satelliteTitle, useDocumentTitle } from "../seo";
 import { fmtDate, fmtDateTime, fmtNum, fmtYear } from "../lib/format";
-import { longDate, monthYear, plural } from "../lib/stories";
+import { longDate, monthYear, operatorName, plural } from "../lib/stories";
 import { Panel } from "../components/Panel";
 import { StatusBadge } from "../components/StatusBadge";
 import { SourceBadge } from "../components/SourceBadge";
@@ -24,7 +25,7 @@ import { LifeTrack } from "../components/LifeTrack";
 import { Async, EmptyState, ErrorState, Loading } from "../components/States";
 
 const EXAMPLES = [
-  { id: 45440, label: "OneWeb L3-015 · SCD2 transfer" },
+  { id: 45440, label: "OneWeb L3-015 · changed owner in 2023" },
   { id: 23728, label: "Enhanced CRYSTAL 2105 · status conflict" },
   { id: 25544, label: "ISS (ZARYA)" },
   { id: 10321, label: "Voyager 1 · two names, one object" },
@@ -267,7 +268,7 @@ export function ResultsList({
                 <span className="result-row__alias">also cataloged as {r.matched_name}</span>
               ) : null}
               <span className="num">{r.norad_id !== null ? r.norad_id : "—"}</span>
-              <span className="muted"> · {r.operator_name ?? "unattributed"}</span>
+              <span className="muted"> · {r.operator_name ? operatorName(r.operator_name) : "unattributed"}</span>
             </span>
             <StatusBadge status={r.canonical_status} />
           </button>
@@ -292,6 +293,34 @@ export function AssertionLine({ a }: { a: Assertion }) {
       </span>
       <span className="assert-when num">{fmtDate(a.observed_at)}</span>
     </div>
+  );
+}
+
+/** Who holds the satellite today: the owner, and the partners of a joint one, each with a link to
+    its fleet. */
+export function Holders({ segments, name }: { segments: OwnershipSegment[]; name: string | null }) {
+  if (!name) return <span className="dash">—</span>;
+  const now = segments.filter((s) => s.valid_to === null);
+  const owner = now.find((s) => s.role === "owner" && s.operator_name === name);
+  const partners = now.filter((s) => s.role === "partner");
+  const link = (s: OwnershipSegment) => (
+    <Link to={`/operators/${s.operator_id}`}>{operatorName(s.operator_name)}</Link>
+  );
+  return (
+    <>
+      {owner ? link(owner) : operatorName(name)}
+      {partners.length > 0 ? (
+        <span className="kv__more">
+          with{" "}
+          {partners.map((p, i) => (
+            <Fragment key={p.operator_id}>
+              {i === 0 ? null : i === partners.length - 1 ? " and " : ", "}
+              {link(p)}
+            </Fragment>
+          ))}
+        </span>
+      ) : null}
+    </>
   );
 }
 
@@ -350,7 +379,9 @@ function IdentityCard({
           </div>
           <div className="kv__item">
             <span className="kv__k">Operator</span>
-            <span className="kv__v">{s.operator_name ?? <span className="dash">—</span>}</span>
+            <span className="kv__v">
+              <Holders segments={detail.ownership} name={s.operator_name} />
+            </span>
           </div>
           <div className="kv__item">
             <span className="kv__k">Launch</span>
@@ -395,16 +426,16 @@ function IdentityCard({
         )}
       </Panel>
 
-      <Panel title="Ownership timeline" meta="SCD type-2 · role segments">
+      <Panel title="Ownership timeline" meta="who has owned it, and since when">
         <OwnershipTimeline segments={detail.ownership} />
       </Panel>
 
-      <Panel title="Life track" meta="daily orbit history · sma + perigee/apogee">
+      <Panel title="Life track" meta="its altitude, day by day">
         <LifeTrackSection satelliteId={s.satellite_id} />
       </Panel>
 
       <div className="grid grid--2">
-        <Panel title="Source assertions" meta="raw claims, pre-resolution" flush>
+        <Panel title="Source assertions" meta="what each catalog says" flush>
           {assertionGroups.length === 0 ? (
             <EmptyState title="No assertions" />
           ) : (

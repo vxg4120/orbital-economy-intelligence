@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import type { OwnershipSegment } from "../api/types";
 import { fmtDate, fmtRangeEnd, fmtYear } from "../lib/format";
+import { operatorName } from "../lib/stories";
 import { EmptyState } from "./States";
 
 const DAY = 86_400_000;
@@ -11,10 +12,11 @@ function toMs(iso: string | null, fallback: number): number {
   return Number.isNaN(t) ? fallback : t;
 }
 
-/** Horizontal SCD Type-2 ownership bar — one track per role. Each segment is
-    labeled with operator + valid range; the boundary between consecutive owner
-    segments (an acquisition / transfer of custody) is marked with a dashed rule
-    and its date. This is the OneWeb→Eutelsat problem made visible. */
+/** Horizontal ownership bar: one track for the owners, one after the other, and one for each
+    partner of a joint satellite, because partners hold it at the same time. Each segment is
+    labeled with operator + valid range; the boundary between consecutive owner segments (an
+    acquisition) is marked with a dashed rule and its date. This is the OneWeb→Eutelsat problem
+    made visible. */
 export function OwnershipTimeline({ segments }: { segments: OwnershipSegment[] }) {
   const now = Date.now();
 
@@ -29,11 +31,13 @@ export function OwnershipTimeline({ segments }: { segments: OwnershipSegment[] }
     const padded = max + span * 0.02;
     const domain = Math.max(padded - min, DAY);
 
-    const roles = Array.from(new Set(segments.map((s) => s.role)));
-    const byRole = roles.map((role) => ({
-      role,
+    const trackOf = (s: OwnershipSegment) => (s.role === "owner" ? s.role : `${s.role} ${s.operator_id}`);
+    const keys = Array.from(new Set(segments.map(trackOf)));
+    const tracks = keys.map((key) => ({
+      key,
+      role: key.split(" ")[0],
       segs: segments
-        .filter((s) => s.role === role)
+        .filter((s) => trackOf(s) === key)
         .sort((a, b) => toMs(a.valid_from, min) - toMs(b.valid_from, min))
         .map((s) => {
           const from = toMs(s.valid_from, min);
@@ -47,9 +51,9 @@ export function OwnershipTimeline({ segments }: { segments: OwnershipSegment[] }
         }),
     }));
 
-    // internal boundaries (transfers) on the owner role only: a second operator or
-    // manufacturer segment is not a change of custody and must not draw a transfer mark
-    const boundaries = byRole
+    // internal boundaries (transfers) on the owner role only: a partner is no change of custody
+    // and must not draw a transfer mark
+    const boundaries = tracks
       .filter((r) => r.role === "owner")
       .flatMap((r) =>
         r.segs
@@ -58,7 +62,7 @@ export function OwnershipTimeline({ segments }: { segments: OwnershipSegment[] }
       );
     const open = segments.some((s) => s.valid_to === null);
 
-    return { min, max, domain, padded, byRole, boundaries, open };
+    return { min, max, domain, padded, tracks, boundaries, open };
   }, [segments, now]);
 
   if (!model) {
@@ -71,8 +75,8 @@ export function OwnershipTimeline({ segments }: { segments: OwnershipSegment[] }
 
   return (
     <div className="timeline">
-      {model.byRole.map((r) => (
-        <div className="tl-row" key={r.role}>
+      {model.tracks.map((r) => (
+        <div className="tl-row" key={r.key}>
           <span className="tl-role">{r.role}</span>
           <div className="tl-track">
             {r.segs.map((s, i) => (
@@ -80,11 +84,11 @@ export function OwnershipTimeline({ segments }: { segments: OwnershipSegment[] }
                 key={`${s.seg.operator_id}-${i}`}
                 className={`tl-seg${s.current ? " is-current" : ""}`}
                 style={{ left: `${s.left}%`, width: `${s.width}%` }}
-                title={`${s.seg.operator_name} · ${fmtDate(s.seg.valid_from)} → ${fmtRangeEnd(
+                title={`${operatorName(s.seg.operator_name)} · ${fmtDate(s.seg.valid_from)} → ${fmtRangeEnd(
                   s.seg.valid_to,
                 )} · source ${s.seg.source}`}
               >
-                <span className="tl-seg__op">{s.seg.operator_name}</span>
+                <span className="tl-seg__op">{operatorName(s.seg.operator_name)}</span>
                 {/* a segment too narrow for two full dates shows their years instead (theme.css
                     picks the form from the label's own width); the full dates stay in the
                     title and in the status table */}

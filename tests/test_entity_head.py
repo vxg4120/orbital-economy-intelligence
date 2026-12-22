@@ -274,6 +274,16 @@ def test_an_owner_is_called_what_its_own_page_calls_it():
     assert head.card.line == "payload · China Satellite Network Group"
 
 
+def test_a_joint_satellite_names_its_partners():
+    joint = {**ISS, "partners": ["European Space Agency"]}
+    assert "owned by NASA with European Space Agency. " in _description(joint)
+    assert "owned by NASA with European Space Agency and Alpha. " in _description(
+        {**joint, "partners": ["European Space Agency", "Alpha"]})
+    head = entity_head.satellite_head(joint, ORIGIN, SITE)
+    assert head.card.line == "payload · NASA with European Space Agency"
+    assert head.jsonld["mentions"]["name"] == "NASA"
+
+
 def test_a_country_or_a_placeholder_does_not_own_a_satellite():
     """Audit 2026-12-22 (api.A8): SATCAT's owner codes are mostly countries, and one of them is
     "To Be Determined". The class is set for every real organisation."""
@@ -688,6 +698,13 @@ def test_heads_from_the_lookup_statements_against_a_seeded_graph(conn):
         cur.execute("INSERT INTO satellite_operator (satellite_id, operator_id, role, "
                     "valid_from, source) VALUES (%s, %s, 'owner', '2026-01-01', 'test')",
                     (sat, op))
+        # two partners, of which one has since become the owner
+        cur.execute("INSERT INTO operator (canonical_name, operator_class) VALUES "
+                    "('Test Head Partner', 'civil') RETURNING operator_id")
+        cur.execute("INSERT INTO satellite_operator (satellite_id, operator_id, role, valid_from, "
+                    "valid_to, source) VALUES (%s, %s, 'partner', '2026-01-01', NULL, 'test'), "
+                    "(%s, %s, 'partner', '2026-01-01', '2026-02-01', 'test')",
+                    (sat, cur.fetchone()[0], sat, op))
         cur.execute("INSERT INTO status_mapping (source, source_value, canonical_status) VALUES "
                     "('satcat', 'Xtest+', 'ACTIVE'), ('gcat', 'Xtest-', 'INACTIVE')")
         seed_claim(cur, sat, "satcat", "status", "Xtest+", run, key="990000501")
@@ -700,7 +717,8 @@ def test_heads_from_the_lookup_statements_against_a_seeded_graph(conn):
     assert head.title == "TEST HEADSAT (NORAD 990000501) · Orbital Economy Terminal"
     assert head.description.startswith(
         "TEST HEADSAT (NORAD 990000501, COSPAR 2026-999A) is a payload launched on 2026-01-02 "
-        "and owned by Test Head Operator. Status: active. The catalogs disagree on its status.")
+        "and owned by Test Head Operator with Test Head Partner. Status: active. The catalogs "
+        "disagree on its status.")
 
     head = entity_head.lookup("/operators/:operatorId?", {"operatorId": str(op)}, ORIGIN, SITE,
                               connect=lambda: _Borrowed(conn))

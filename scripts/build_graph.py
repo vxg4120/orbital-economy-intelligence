@@ -178,6 +178,7 @@ def summarize(conn, prob_stats, resolve_stats, review_csv, enrich_stats=None) ->
         "operator_aliases": operator_aliases,
         "enrich_stats": enrich_stats or {},
         "operator_resolved": resolve_stats.get("operator_resolved", 0),
+        "joint_satellites": resolve_stats.get("joint_satellites", 0),
         "status_resolved": resolve_stats.get("status_resolved", 0),
         "status_withdrawn": resolve_stats.get("status_withdrawn", 0),
         "operator_coverage_pct": round(100 * resolve_stats.get("operator_resolved", 0) / total, 1),
@@ -369,6 +370,7 @@ def _print_summary(s: dict) -> None:
             f"subsidiary edges {es.get('relationships_added', 0)}"
         )
     print(f"operator coverage:       {s['operator_coverage_pct']}%  ({s['operator_resolved']})")
+    print(f"joint satellites:        {s.get('joint_satellites', 0)}")
     print(f"status coverage:         {s['status_coverage_pct']}%  ({s['status_resolved']})")
     # Satellites whose sources stopped giving a status since the last build.
     print(f"status withdrawn:        {s.get('status_withdrawn', 0)}")

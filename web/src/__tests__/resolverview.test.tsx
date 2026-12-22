@@ -185,6 +185,35 @@ describe("the identity card", () => {
     expect(card()).toContain("Also cataloged as INTELSAT 1-F1 (EARLY BIRD) and Early Bird");
   });
 
+  it("names the owner and the partners of today, each with a link to its page", async () => {
+    const seg = (operator_id: number, operator_name: string, role: string, valid_to: string | null = null) => ({
+      operator_id, operator_name, role, valid_from: "2021-12-25", valid_to, source: "resolve", confidence: 1,
+    });
+    const owner = seg(7, "NASA Goddard Space Flight Center", "owner");
+    const operator = () => [...host.querySelectorAll(".kv__item")].find((i) => i.textContent!.startsWith("Operator"))!;
+    const links = () => [...operator().querySelectorAll("a")].map((a) => a.getAttribute("href"));
+    const with_ = async (...others: ReturnType<typeof seg>[]) => {
+      vi.mocked(getSatellite).mockResolvedValue(
+        detail({ ownership: [owner, ...others] }, { operator_name: owner.operator_name }),
+      );
+      await reload("/resolver/50463");
+    };
+    await open("/resolver/10321");
+    expect(operator().textContent).toBe("OperatorJet Propulsion Lab");
+
+    await with_(seg(8, "European Space Agency", "partner"));
+    expect(operator().textContent).toBe("OperatorNASA Goddard Space Flight Centerwith European Space Agency");
+    expect(links()).toEqual(["/operators/7", "/operators/8"]);
+    await with_(seg(8, "European Space Agency", "partner"), seg(9, "Zhongguo Weixing Wangluo Jituan YG", "partner"));
+    expect(operator().textContent).toContain("with European Space Agency and China Satellite Network Group");
+    // the partners hold it at the same time, so each has a line of its own
+    const lines = [...host.querySelectorAll(".tl-row")].map((r) => r.textContent);
+    expect(lines.map((l) => l!.slice(0, 20))).toEqual(["ownerNASA Goddard Sp", "partnerEuropean Spac", "partnerChina Satelli"]);
+
+    await with_(seg(8, "Former Partner", "partner", "2024-07-01"));
+    expect(operator().textContent).toBe("OperatorNASA Goddard Space Flight Center");
+  });
+
   it("says when it is expected to come down, until that day has passed", async () => {
     const inDays = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString();
     const with_ = (n: number) =>
