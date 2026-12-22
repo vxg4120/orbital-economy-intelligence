@@ -12,9 +12,10 @@
   font-weight:300 700; font-style:italic; font-display:swap;
 }
 :root{
-  --paper:#FBF7EC; --plate:#FFFDF6; --ink:#1E2A48; --muted:#475678; --faint:#6F7790;
+  --paper:#FBF7EC; --plate:#FFFDF6; --ink:#1E2A48; --muted:#475678; --faint:#666E87;
   --line:#DFD8C2; --line-2:#BFB79D;
-  --gold:#B8860B; --accent:#B03A74; --go:#2F6B3A;
+  /* The same gold, dark enough for small text; --gold is for stars and rules. */
+  --gold:#B8860B; --gold-ink:#8C6508; --accent:#B03A74; --go:#2F6B3A;
   --serif:'Fraunces',Georgia,'Times New Roman',serif;
   --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
   --mono:ui-monospace,"SF Mono","JetBrains Mono",Menlo,Consolas,monospace;
@@ -31,7 +32,7 @@ body{
 .wrap{max-width:var(--w); margin:0 auto; padding:0 24px}
 a{color:inherit}
 a:focus-visible, button:focus-visible{outline:2px solid var(--gold); outline-offset:3px}
-::selection{background:var(--gold); color:var(--paper)}
+::selection{background:var(--gold-ink); color:var(--paper)}
 .k{font-family:var(--mono); font-size:.72rem; letter-spacing:.14em; text-transform:uppercase; color:var(--muted)}
 .num{font-family:var(--mono); font-variant-numeric:tabular-nums}
 h1,h2,h3{font-family:var(--serif); font-weight:600; letter-spacing:-.015em; line-height:1.15; margin:0}
@@ -102,7 +103,7 @@ section{padding:64px 0; border-top:1px solid var(--line)}
 /* process */
 .steps{counter-reset:s; list-style:none; padding:0; margin:22px 0 0; display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:18px}
 .steps li{counter-increment:s; border-top:2px solid var(--ink); padding-top:12px; font-size:.97rem}
-.steps li::before{content:counter(s,decimal-leading-zero); font-family:var(--mono); font-size:.75rem; color:var(--gold); display:block; margin-bottom:4px}
+.steps li::before{content:counter(s,decimal-leading-zero); font-family:var(--mono); font-size:.75rem; color:var(--gold-ink); display:block; margin-bottom:4px}
 .steps b{display:block; font-family:var(--serif); font-size:1.1rem; margin-bottom:4px}
 @media (max-width:900px){ .steps{grid-template-columns:1fr 1fr} }
 @media (max-width:520px){ .steps{grid-template-columns:1fr} }
@@ -121,7 +122,7 @@ section{padding:64px 0; border-top:1px solid var(--line)}
 .faq details:last-child{border-bottom:1px solid var(--line)}
 .faq summary{cursor:pointer; font-family:var(--serif); font-size:1.15rem; font-weight:600; list-style:none}
 .faq summary::-webkit-details-marker{display:none}
-.faq summary::after{content:"+"; float:right; font-family:var(--mono); color:var(--gold)}
+.faq summary::after{content:"+"; float:right; font-family:var(--mono); color:var(--gold-ink)}
 .faq details[open] summary::after{content:"\2212"}
 .faq details p{margin:10px 0 0; max-width:48em}
 
@@ -148,7 +149,7 @@ footer .row{display:flex; flex-wrap:wrap; gap:10px 26px; justify-content:space-b
 .article li ul{margin-top:8px}
 .article code{font-family:var(--mono); font-size:.88em; background:var(--plate); padding:1px 5px}
 .stats{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; margin:24px 0}
-.stats div{background:var(--plate); border:1px solid var(--line-2); padding:16px 18px}
+.stats > div{background:var(--plate); border:1px solid var(--line-2); padding:16px 18px}
 .stats .v{font-family:var(--serif); font-size:1.6rem; font-weight:600}
 .stats .v small{font-size:1rem; color:var(--muted); font-weight:400}
 .stats .l{font-size:.93rem; color:var(--muted)}

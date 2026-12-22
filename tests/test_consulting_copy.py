@@ -23,6 +23,7 @@ DB-free; it reads only the files.
 import json
 import os
 import re
+import struct
 from datetime import date
 from html import unescape
 from html.parser import HTMLParser
@@ -39,6 +40,7 @@ SHOPPING = LANDING / "blog/google-shopping-free-listings/index.html"
 CHECKUP = LANDING / "checkup/index.html"
 TRACKING = LANDING / "tracking/index.html"
 CHATGPT = LANDING / "chatgpt/index.html"
+CARD = LANDING.parent / "og-card/card.html"
 OFFER_PAGES = (CHECKUP, TRACKING, CHATGPT)
 PAGES = (HOME, CASE, ARTICLE, SHOPPING, *OFFER_PAGES)
 CASE_PATH = "/work/mattress-central-shopify/"
@@ -152,12 +154,26 @@ def test_root_keeps_search_console_verification():
 
 
 def test_internal_links_resolve():
-    for path in PAGES:
-        for href in re.findall(r'href="(/[^"#?]*)', path.read_text(encoding="utf-8")):
-            target = LANDING / href.lstrip("/")
-            if href.endswith("/") or href == "/":
+    """Every link to a page or file of this site, and to a place on one, in every page."""
+    for path in sorted(LANDING.rglob("*.html")):
+        for href in re.findall(r'href="([/#][^"]*)"', path.read_text(encoding="utf-8")):
+            url, _, anchor = href.partition("#")
+            target = LANDING / url.partition("?")[0].lstrip("/") if url else path
+            if target.is_dir():
                 target = target / "index.html"
-            assert target.exists(), f"{path.name}: {href} has no file behind it"
+            assert target.exists(), f"{path.relative_to(LANDING)}: {href} has no file behind it"
+            if anchor:
+                assert f'id="{anchor}"' in target.read_text(encoding="utf-8"), (
+                    f"{path.relative_to(LANDING)}: {href} names a place that is not on that page")
+
+
+def test_404_page_sends_atlas_links_to_the_atlas():
+    # The portfolio moved to /lab/ and the homepage became the consulting page. /fun/ and
+    # /splitstep/ already send the same words there.
+    html = (LANDING / "404.html").read_text(encoding="utf-8")
+    links = {text: href for href, text in re.findall(r'<a [^>]*?href="([^"]+)"[^>]*>([^<]+)</a>', html)}
+    assert links["back to the atlas"] == links["the atlas"] == "/lab/"
+    assert links["the work"] == "/lab/#work"
 
 
 def test_sitemap_lists_the_consulting_pages():
@@ -193,6 +209,43 @@ def test_sitemap_lastmod_is_not_in_the_future():
 def _meta(html: str, attr: str, name: str) -> str:
     match = re.search(rf'<meta {attr}="{name}" content="([^"]*)"', html)
     return match[1] if match else ""
+
+
+def test_a_shared_link_shows_the_consulting_card(page):
+    # og.png is the picture a chat or a feed shows for a link. The date in its URL is what makes
+    # the networks fetch a new one, because they keep a picture by its URL.
+    html, _ = page
+    assert _meta(html, "name", "twitter:card") == "summary_large_image"
+    image = _meta(html, "property", "og:image")
+    assert re.fullmatch(r"https://vibcreates\.com/og\.png\?v=\d{8}", image)
+    for ld_image in re.findall(r'"image":"([^"]*og[^"]*)"', html):
+        assert ld_image == image
+
+
+def test_consulting_card_says_what_the_homepage_says():
+    # Every line of the card is a line of the homepage. When the homepage's headline changes, this
+    # fails: change deploy/og-card/card.html too, run render.sh and raise the ?v= date.
+    card = re.sub(r"<style>.*?</style>", "", CARD.read_text(encoding="utf-8"), flags=re.S)
+    lines = [unescape(t).strip() for t in re.findall(r">([^<>]+)<", card)]
+    lines = [t for t in lines if t and t != "✦"]
+    home = _text(HOME)
+    assert re.search(r"<h1>([^<]+)</h1>", card)[1] in home
+    for line in lines:
+        assert line in home, f"the homepage does not say {line!r}"
+
+
+@pytest.mark.parametrize("name", ["lab", "fun", "splitstep"])
+def test_a_shared_portfolio_link_keeps_the_portfolio_card(name):
+    html = (LANDING / name / "index.html").read_text(encoding="utf-8")
+    images = re.findall(r'(?:og:image|twitter:image)" content="([^"]+)"', html)
+    assert images and set(images) == {"https://vibcreates.com/og-lab.png"}
+
+
+@pytest.mark.parametrize("name", ["og.png", "og-lab.png"])
+def test_share_cards_are_the_size_the_networks_expect(name):
+    data = (LANDING / name).read_bytes()
+    assert data[:8] == b"\x89PNG\r\n\x1a\n"
+    assert struct.unpack(">II", data[16:24]) == (1200, 630)
 
 
 def test_head_snippets_follow_the_headline_rule(page):
