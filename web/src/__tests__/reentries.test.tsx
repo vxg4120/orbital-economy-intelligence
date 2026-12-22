@@ -119,7 +119,7 @@ describe("the page of predicted reentries", () => {
     expect(host.textContent).toContain("Space-Track predicts that 7 objects will reenter by February 14, 2027");
     expect(host.textContent).toContain("These are predictions issued by Space-Track, not reentries");
     expect(host.textContent).toContain(
-      "The newest one here was issued 6 days ago, on December 16. 1 object is only in an older set, as the last column shows.",
+      "The newest one here was issued 6 days ago, on December 16. Of the objects, 1 is only in an older set, as the last column shows.",
     );
   });
 
