@@ -192,7 +192,7 @@ export function Operators() {
       </form>
 
       <Panel title="Operator league" meta={leagueMeta(sort, league.data, league.data?.q)} flush>
-        <Async state={league} loadingLabel="Loading operators" loadingRows={10}>
+        <Async state={league} loadingLabel="Loading operators" loadingRows={40}>
           {(data) => (
             <>
               {data.total === 0 ? (

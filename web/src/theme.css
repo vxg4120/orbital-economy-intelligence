@@ -3975,6 +3975,11 @@ button {
 .colophon .num {
   color: var(--ink-faint);
 }
+/* While something still loads, the page is short, so the colophon would stand in the middle of the
+   screen until what comes pushes it off. It keeps its place unseen until then. */
+main:has(.state--loading, .state--skeleton) > .colophon {
+  visibility: hidden;
+}
 
 /* touch sizes for rules declared after the main pointer:coarse block */
 @media (pointer: coarse) {
