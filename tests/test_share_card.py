@@ -144,6 +144,14 @@ def test_a_satellite_without_a_norad_id_says_so():
     assert [f.label for f in _sat(norad_id=None, cospar_id=None).facts][0] == "Launched"
 
 
+@pytest.mark.parametrize("country", ["United States", "United Kingdom"])
+def test_an_operators_country_and_kind_stay_together(layout, country):
+    """On the card of SpaceX "commercial" stood alone under "United States": the two were 4 px too
+    long for their place beside the status."""
+    drawn = [t for *_, t in layout(_op(country=country, operator_class="commercial"))]
+    assert f"{country} · commercial" in drawn
+
+
 def test_an_owner_too_long_to_stand_beside_the_status_gets_a_line_of_its_own(layout):
     """It was left out: the card of the James Webb Space Telescope named no owner at all."""
     def texts(owner, **over):

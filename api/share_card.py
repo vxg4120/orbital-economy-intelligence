@@ -552,11 +552,13 @@ def draw(card: Card, host: str) -> bytes:
     pen.text(_LEFT + 26, y, card.status, _MONO_BOLD, 25, ink)
     after = _LEFT + 26 + pen.width(card.status, _MONO_BOLD, 25) + 18
     room = _LEFT + column - after
-    # beside the status as many parts as fit there, and the others on a line of their own
+    # beside the status as many parts as fit there, and the others on a line of their own. A little
+    # smaller if that keeps them together: "United States · commercial" is 4 px too long
     parts = card.line.split(" · ")
+    side = next((s for s in (25, 23) if pen.width(card.line, _MONO, s) <= room), 25)
     n = next((n for n in range(len(parts), 0, -1)
-              if pen.width(" · ".join(parts[:n]), _MONO, 25) <= room), 0)
-    pen.text(after, y, " · ".join(parts[:n]), _MONO, 25, DIM)
+              if pen.width(" · ".join(parts[:n]), _MONO, side) <= room), 0)
+    pen.text(after, y, " · ".join(parts[:n]), _MONO, side, DIM)
     if parts[n:]:
         below = " · ".join(parts[n:])
         small = _fit(pen, below, _MONO, (23, 21, 19), column - 26)
