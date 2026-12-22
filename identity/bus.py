@@ -45,6 +45,8 @@ from pathlib import Path
 
 import yaml
 
+from identity.countries import COUNTRY_NAMES
+
 # The benchmark methodology version. Bump whenever a metric definition, threshold, inclusion
 # rule, or attribution rule changes, together with the Changelog in
 # docs/BUS_BENCHMARKS_METHODOLOGY.md. Monthly snapshots record the version that produced them,
@@ -294,6 +296,10 @@ name_fix AS (
     SELECT * FROM unnest(%(name_codes)s::text[], %(name_values)s::text[],
                          %(name_countries)s::text[]) AS t(code, name, country)
 ),
+country AS (
+    -- identity/countries.py: the name for a GCAT state code.
+    SELECT * FROM unnest(%(country_codes)s::text[], %(country_names)s::text[]) AS t(code, name)
+),
 resolved AS (
     -- The curated alias applies to the walked group code and takes the surviving org's
     -- display values; a curated name or country for that code wins over the org row.
@@ -304,7 +310,7 @@ resolved AS (
            COALESCE(ga.target, ru.group_code, p.primary_code) AS manufacturer_group_code,
            COALESCE(nf.name, grp_org.display_name, leaf_org.display_name,
                     p.primary_code) AS manufacturer_name,
-           COALESCE(nf.country, grp_org.state_code) AS manufacturer_country,
+           COALESCE(nf.country, co.name, grp_org.state_code) AS manufacturer_country,
            CASE WHEN ga.target IS NULL THEN ru.path
                 ELSE COALESCE(ru.path, ARRAY[p.primary_code]) || ga.target
            END AS rollup_path,
@@ -324,6 +330,7 @@ resolved AS (
     LEFT JOIN orgs grp_org ON grp_org.code = COALESCE(ga.target, ru.group_code)
     LEFT JOIN name_fix nf ON nf.code = COALESCE(ga.target, ru.group_code, p.primary_code)
     LEFT JOIN name_fix nfl ON nfl.code = p.primary_code
+    LEFT JOIN country co ON co.code = grp_org.state_code
     WHERE bd.bus_model IS NOT NULL OR p.primary_code IS NOT NULL
 ),
 rule1 AS (
@@ -670,6 +677,8 @@ def build(conn) -> dict:
                 "name_codes": list(curated.display),
                 "name_values": [name for name, _ in curated.display.values()],
                 "name_countries": [country for _, country in curated.display.values()],
+                "country_codes": list(COUNTRY_NAMES),
+                "country_names": list(COUNTRY_NAMES.values()),
             },
         )
         cur.execute(

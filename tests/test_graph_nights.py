@@ -20,7 +20,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 import build_graph  # noqa: E402
 
-from identity import enrich_operators  # noqa: E402
+from identity import bus, enrich_operators  # noqa: E402
 
 pytestmark = pytest.mark.db
 
@@ -194,6 +194,25 @@ def test_hughes_communications_satellites_leave_echostar_on_the_night_after_migr
         assert _aliases(db_conn, "EchoStar", "gcat_orgs") >= {"HNS", "Hughes"}
         assert not {"HCI", "Hughes Communications Inc."} & _aliases(db_conn, "EchoStar",
                                                                     "gcat_orgs")
+    db_conn.rollback()
+
+
+def test_an_operator_and_a_manufacturer_name_their_country(db_conn, tmp_path):
+    """Both pages printed GCAT's state code ("ArkEdge · J") beside a few countries that were
+    spelled out. A code identity/countries.py does not list is shown as it is."""
+    orgs = [_org("ZZKAI", "ZZ Kaisha", state="J", org_class="B"),
+            _org("ZZNEW", "ZZ Newland Space", state="XQZ", org_class="B")]
+    _night(db_conn, tmp_path, 1, orgs=orgs, satcat=[_satcat(910001081), _satcat(910001082)],
+           gcat=[_gcat(910001081, "ZZKAI", manufacturer="ZZKAI"),
+                 _gcat(910001082, "ZZNEW", manufacturer="ZZNEW")])
+    bus.build(db_conn)
+    with db_conn.cursor() as cur:
+        cur.execute(
+            "SELECT sb.manufacturer_slug, sb.manufacturer_country, o.country FROM satellite_bus sb "
+            "JOIN satellite_operator so ON so.satellite_id = sb.satellite_id "
+            "JOIN operator o ON o.operator_id = so.operator_id "
+            "WHERE sb.manufacturer_slug IN ('zzkai', 'zznew') AND so.valid_to IS NULL ORDER BY 1")
+        assert cur.fetchall() == [("zzkai", "Japan", "Japan"), ("zznew", "XQZ", "XQZ")]
     db_conn.rollback()
 
 

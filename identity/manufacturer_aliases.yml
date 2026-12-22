@@ -30,7 +30,7 @@ manufacturers:
   - codes: [NPOPMR, RESH]
     group: NPOPM
     name: "ISS Reshetnev (NPO PM)"
-    country: RU
+    country: Russia
     note: "one design bureau: GCAT UCode NPOPM for all three codes; renamed ISS Reshetnev in 2008"
   # Lockheed Aircraft Corporation (LAC, GCAT TStop 1995 Mar 15) and Lockheed Martin (LM, TStart
   # the same day): the same Sunnyvale works, credited under the undated current-state rule to

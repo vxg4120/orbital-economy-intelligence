@@ -121,7 +121,8 @@ logged, never silent.** Live numbers below are from the running DB.
   `operator_alias` maps every catalog spelling to an operator, with the catalog it came from,
   because the same code can mean different owners in two catalogs (**4,391** aliases);
   `operator_relationship` is the parentage graph — `child_id`, `parent_id`, `relationship`
-  (acquired_by | merged_into | subsidiary_of), with `valid_from` (**131** edges). *Prevents:*
+  (acquired_by | merged_into | subsidiary_of), with `valid_from` (**131** edges). `country` holds an
+  English name, which `identity/countries.py` looks up from GCAT's state code. *Prevents:*
   attributing OneWeb's fleet to a dead brand instead of Eutelsat.
 - **`satellite_operator`** — **temporal ownership, SCD Type 2.** A **Slowly Changing Dimension**
   is a dimension (a descriptive attribute like "owner") whose value changes over time. **Type 2**

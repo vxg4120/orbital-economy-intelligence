@@ -1,6 +1,6 @@
 {
   "3": {
-    "operator": { "operator_id": 3, "canonical_name": "Eutelsat", "country": "FR", "operator_class": "commercial" },
+    "operator": { "operator_id": 3, "canonical_name": "Eutelsat", "country": "France", "operator_class": "commercial" },
     "parents": [],
     "children": [
       { "operator_id": 2, "canonical_name": "OneWeb", "relationship": "acquired_by", "valid_from": "2023-09-28", "valid_to": null }
@@ -18,7 +18,7 @@
     "congestion": {"fleet_in_field": 708, "shells": 25, "neighbours_per_satellite": 340.6, "own_per_satellite": 297.6, "others_per_satellite": 43.0, "unattributed_per_satellite": 0.0, "top_neighbours": [{"operator_id": 9004, "canonical_name": "Zhongguo Weixing Wangluo Jituan YG", "per_satellite": 27.1}, {"operator_id": 10, "canonical_name": "SES", "per_satellite": 2.4}, {"operator_id": 9005, "canonical_name": "Indian Space Research Organization", "per_satellite": 0.7}], "main_shell": {"alt_km_from": 1200, "alt_km_to": 1250, "inc_deg_from": 85, "inc_deg_to": 90, "operator_objects": 334, "objects": 335, "tied_shells": 1, "tied_crowded_shells": 1}, "exposure_score": 0.0201, "field_objects": 16997}
   },
   "10": {
-    "operator": { "operator_id": 10, "canonical_name": "SES", "country": "LU", "operator_class": "commercial" },
+    "operator": { "operator_id": 10, "canonical_name": "SES", "country": "Luxembourg", "operator_class": "commercial" },
     "parents": [],
     "children": [
       { "operator_id": 11, "canonical_name": "Intelsat", "relationship": "acquired_by", "valid_from": "2025-07-17", "valid_to": null }
@@ -36,7 +36,7 @@
     "congestion": {"fleet_in_field": 111, "shells": 7, "neighbours_per_satellite": 306.2, "own_per_satellite": 52.8, "others_per_satellite": 253.4, "unattributed_per_satellite": 0.0, "top_neighbours": [{"operator_id": 3, "canonical_name": "Eutelsat", "per_satellite": 15.4}, {"operator_id": 9005, "canonical_name": "Indian Space Research Organization", "per_satellite": 12.9}, {"operator_id": 9006, "canonical_name": "ZRJ Zhanlue Zhichi Budui", "per_satellite": 10.9}], "main_shell": {"alt_km_from": 35750, "alt_km_to": 35800, "inc_deg_from": 0, "inc_deg_to": 5, "operator_objects": 71, "objects": 464, "tied_shells": 1, "tied_crowded_shells": 1}, "exposure_score": 0.0181, "field_objects": 16997}
   },
   "1": {
-    "operator": { "operator_id": 1, "canonical_name": "SpaceX", "country": "US", "operator_class": "commercial" },
+    "operator": { "operator_id": 1, "canonical_name": "SpaceX", "country": "United States", "operator_class": "commercial" },
     "parents": [],
     "children": [],
     "fleet_by_status": { "ACTIVE": 7681, "SPARE": 41, "INACTIVE": 120, "DECAYED": 5169 },
@@ -50,7 +50,7 @@
     "congestion": {"fleet_in_field": 10622, "shells": 35, "neighbours_per_satellite": 2893.7, "own_per_satellite": 2755.3, "others_per_satellite": 138.3, "unattributed_per_satellite": 0.0, "top_neighbours": [{"operator_id": 9001, "canonical_name": "United States", "per_satellite": 66.7}, {"operator_id": 9002, "canonical_name": "Planet Labs", "per_satellite": 6.9}, {"operator_id": 9003, "canonical_name": "People's Republic of China", "per_satellite": 3.8}], "main_shell": {"alt_km_from": 450, "alt_km_to": 500, "inc_deg_from": 50, "inc_deg_to": 55, "operator_objects": 4057, "objects": 4177, "tied_shells": 1, "tied_crowded_shells": 1}, "exposure_score": 0.1703, "field_objects": 16997}
   },
   "2": {
-    "operator": { "operator_id": 2, "canonical_name": "OneWeb", "country": "UK", "operator_class": "commercial" },
+    "operator": { "operator_id": 2, "canonical_name": "OneWeb", "country": "United Kingdom", "operator_class": "commercial" },
     "parents": [
       { "operator_id": 3, "canonical_name": "Eutelsat", "relationship": "acquired_by", "valid_from": "2023-09-28", "valid_to": null }
     ],

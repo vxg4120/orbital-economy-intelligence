@@ -171,7 +171,7 @@ def test_no_banned_gcat_short_name_reaches_a_cohort_name(db_conn):
             "SELECT manufacturer_name, manufacturer_country FROM v_bus_benchmarks_manufacturer "
             "WHERE manufacturer_slug = 'npopm'"
         )
-        assert cur.fetchone() == ("ISS Reshetnev (NPO PM)", "RU")
+        assert cur.fetchone() == ("ISS Reshetnev (NPO PM)", "Russia")
         cur.execute(
             "SELECT manufacturer_name FROM v_bus_benchmarks_manufacturer "
             "WHERE manufacturer_slug = 'lm'"

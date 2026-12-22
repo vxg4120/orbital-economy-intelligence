@@ -159,7 +159,7 @@ Manufacturer leaderboard rows are grouped at the corporate-group level, resolved
   under an explicitly named survivor. The walk cannot make these joins because the codes share
   no business-class parent, and GCAT's own unified code column (`UCode`) is the evidence for
   them. Current entries: `NPOPMR` (NPO PM, Russian era) and `RESH` (ISS Reshetnev, the same
-  Zheleznogorsk bureau since 2008) join `NPOPM`, displayed as "ISS Reshetnev (NPO PM)", RU;
+  Zheleznogorsk bureau since 2008) join `NPOPM`, displayed as "ISS Reshetnev (NPO PM)", Russia;
   `LAC` (Lockheed Aircraft, to 1995) joins `LM` (Lockheed Martin), the same works under the
   undated current-state rule. Rows rewritten this way carry `rollup_source = 'curated_alias'`
   and a `rollup_path` ending in the surviving code. Every retired slug is recorded in
@@ -169,6 +169,8 @@ Manufacturer leaderboard rows are grouped at the corporate-group level, resolved
   "Resehetnev ISS" reads ISS Reshetnev) at display only; the raw assertion is unchanged.
 * Display names prefer the orgs short name, then the English name, then the native name.
   Cycle-guarded, depth-capped at 10.
+* A manufacturer's country is the group org's state in GCAT, shown by name
+  (`identity/countries.py`). A state code that table does not list is shown as GCAT writes it.
 
 ### 4.3 Bus model normalization
 

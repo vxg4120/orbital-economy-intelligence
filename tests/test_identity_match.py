@@ -184,7 +184,8 @@ def test_gcat_fills_a_blank_cospar_id_or_launch_date_and_never_replaces_one(db_c
         _gcat(cur, _new_run(cur, "gcat"), "S910000504", 910000504, "2026-282B", "Blank", "2026 Dec")
         match.deterministic(db_conn)
         assert _card(cur, 910000504)[:2] == ("2026-282B", "2026-12-01")
-        _satcat(cur, _new_run(cur, "satcat"), 910000504, "BLANK", "2026-282A", "2026-12-04", 540, 560)
+        _satcat(cur, _new_run(cur, "satcat"), 910000504, "BLANK", "2026-282A", "2026-12-04",
+                540, 560)
         match.deterministic(db_conn)
         assert _card(cur, 910000504) == ("2026-282A", "2026-12-04", ["2026-282A"])
     db_conn.rollback()

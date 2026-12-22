@@ -11,6 +11,7 @@ from identity.normalize import (
     norm_name,
     orbital_regime,
     parse_date_loose,
+    tex_accents,
 )
 
 
@@ -65,6 +66,22 @@ def test_norm_cospar_forms(raw, expected, standard):
 )
 def test_gcat_owner_codes(raw, codes):
     assert gcat_owner_codes(raw) == codes
+
+
+@pytest.mark.parametrize(
+    "raw,text",
+    [
+        (r"Ecole Polytechnique F\'ed\'erale", "Ecole Polytechnique Fédérale"),
+        (r'Deutsche Agentur f\"{u}r Raumfahrtangelegenheiten',
+         "Deutsche Agentur für Raumfahrtangelegenheiten"),
+        (r'Messerschmitt-B\"olkow-Blohm GMbH (MBB)', "Messerschmitt-Bölkow-Blohm GMbH (MBB)"),
+        (r"Tecnologia e Inova\,cao", "Tecnologia e Inovaçao"),  # GCAT's "\," is a cedilla
+        ("Centre National d'Etudes Spatiales, Paris", "Centre National d'Etudes Spatiales, Paris"),
+        (r"A\B 7\'9", r"A\B 7\'9"),  # a backslash that marks no accent on a letter stays
+    ],
+)
+def test_tex_accents(raw, text):
+    assert tex_accents(raw) == text
 
 
 @pytest.mark.parametrize(
