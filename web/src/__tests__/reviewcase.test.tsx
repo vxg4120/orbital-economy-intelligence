@@ -150,3 +150,32 @@ describe("the Queue link of a case", () => {
     expect(queue()).toBe("/review?type=status_conflict&only=all&page=2");
   });
 });
+
+/** The amber rows are where a reviewer looks first, so each has to be a disagreement. */
+/** The verdict buttons are on the screen from the start, so what they judge has to be as well. */
+it("opens with the question and the answer that a verdict is about", async () => {
+  await open("/review/206");
+  const titles = [...host.querySelectorAll(".rc-grid .panel__title")].map((t) => t.textContent);
+  expect(titles.slice(0, 2)).toEqual(["The question", "System answer"]);
+  expect(titles).toContain("Claims");
+});
+
+describe("the claims of a case", () => {
+  it("are flagged where the sources contradict each other, not where they spell one thing in two ways", async () => {
+    // SATCAT's PAY and GCAT's "P ------C" are both a payload, and US beside NROC/CIA is a country
+    // beside an agency: comparing the raw values flagged four of the five rows.
+    await open("/review/206");
+    const flagged = [...host.querySelectorAll("tr.is-conflict .claims__attr")].map((e) => e.textContent);
+    expect(host.querySelectorAll(".claims__attr")).toHaveLength(5);
+    expect(flagged).toEqual(["name", "status"]);
+  });
+});
+
+it("asks for the review token by its name, not by its HTTP header's", async () => {
+  localStorage.removeItem("oei_review_token");
+  await open("/review/206");
+  await press("c");
+  await press("Enter");
+  expect(submitVerdict).not.toHaveBeenCalled();
+  expect(host.querySelector<HTMLInputElement>('input[type="password"]')!.placeholder).toBe("Review token");
+});

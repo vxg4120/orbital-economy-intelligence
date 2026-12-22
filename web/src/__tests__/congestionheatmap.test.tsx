@@ -54,3 +54,12 @@ describe("the fullest shells beside the congestion map", () => {
     expect(draw(2000)).not.toContain("fullest shells");
   });
 });
+
+/** The line under the map called the whole field a "LEO focus" and its shells bins, and gave the
+    fullest one a third time. The two ends of the colour scale said "low" and "high (log)". */
+it("says what a cell is and what the ends of its colours stand for", () => {
+  const html = text(draw(2000, FULLEST));
+  expect(html).toContain("|Each cell is a shell of 50 km by 5°, and 5 of the 1,440 hold objects.|");
+  expect(html).toContain("|1|3,811 objects (log)|");
+  expect(html).not.toMatch(/bins|LEO focus|peak/);
+});

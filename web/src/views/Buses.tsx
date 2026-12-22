@@ -11,6 +11,7 @@ import type {
   BusDetail,
   BusGroup,
   BusMethodology,
+  BusReceiptRow,
   BusRow,
   BusSnapshot,
 } from "../api/types";
@@ -93,7 +94,7 @@ export function Buses() {
   );
   const heading = useRevealDetail({
     id: slug ? `${kind}/${slug}` : null,
-    ready: !board.loading && !detail.loading && detail.data !== null,
+    ready: !board.loading && !detail.loading,
   });
   const cohortName = detail.data?.benchmark.name;
   useDocumentTitle(cohortName ? `${cohortName} · Bus benchmarks · ${SITE_NAME}` : undefined);
@@ -355,7 +356,9 @@ export function Buses() {
       </Panel>
 
       {slug === undefined ? null : detail.error ? (
-        <ErrorState message={detail.error} onRetry={detail.reload} />
+        <div ref={heading}>
+          <ErrorState message={detail.error} onRetry={detail.reload} />
+        </div>
       ) : detail.loading && detail.data === null ? (
         <Loading label="Loading benchmark detail" />
       ) : detail.data ? (
@@ -711,12 +714,14 @@ export function MonthlyRecord({ snapshots }: { snapshots: BusSnapshot[] }) {
   );
 }
 
-const RECEIPT_METRICS: { key: string; label: string }[] = [
+/** `value` heads the column of each satellite's own figure. The fleet's is the status, which has a
+    column already. */
+const RECEIPT_METRICS: { key: string; label: string; value?: string }[] = [
   { key: "fleet", label: "Fleet" },
-  { key: "station_keeping", label: "Station-keeping" },
-  { key: "tto", label: "Time to operational" },
-  { key: "lifetime", label: "Lifetime" },
-  { key: "coverage", label: "GP coverage" },
+  { key: "station_keeping", label: "Station-keeping", value: "Altitude spread, km" },
+  { key: "tto", label: "Time to operational", value: "Days from launch" },
+  { key: "lifetime", label: "Lifetime", value: "Days in orbit" },
+  { key: "coverage", label: "GP coverage", value: "Days with data" },
 ];
 
 /** Under a receipts table: which satellites the metric counts, and that this group has none when
@@ -729,6 +734,53 @@ export function ReceiptsCohort({ total, cohort }: { total: number; cohort: strin
         <span className="hint">Cohort: {cohort}.</span>
       </div>
     </>
+  );
+}
+
+export function ReceiptsTable({ metric, rows }: { metric: string; rows: BusReceiptRow[] }) {
+  const value = RECEIPT_METRICS.find((m) => m.key === metric)?.value;
+  return (
+    <div className="table-wrap">
+      <table className="dtable dtable--zebra">
+        <thead>
+          <tr>
+            <th>Satellite</th>
+            <th className="is-num">NORAD</th>
+            <th>Status</th>
+            {value ? <th className="is-num">{value}</th> : null}
+            <th>Source row</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.satellite_id}>
+              <td>
+                <Link className="mono-hi" to={`/resolver/${r.satellite_id}`}>
+                  {r.canonical_name}
+                </Link>
+              </td>
+              <td className="is-num">
+                <Cell>{r.norad_id}</Cell>
+              </td>
+              <td>
+                <StatusBadge status={r.canonical_status} />
+              </td>
+              {value ? (
+                <td className="is-num">
+                  <Cell>{r.value === null ? null : String(r.value)}</Cell>
+                </td>
+              ) : null}
+              <td>
+                <span className="hint">
+                  {r.source} {r.source_key} · run #{r.ingest_run_id}
+                  {r.bus_uncertain || r.manufacturer_uncertain ? " · uncertain" : ""}
+                </span>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
@@ -769,45 +821,7 @@ function ReceiptsPanel({ slug, kind }: { slug: string; kind: BusGroup }) {
       <Async state={receipts} loadingLabel="Loading receipts">
         {(data) => (
           <>
-            <div className="table-wrap">
-              <table className="dtable dtable--zebra">
-                <thead>
-                  <tr>
-                    <th>Satellite</th>
-                    <th className="is-num">NORAD</th>
-                    <th>Status</th>
-                    <th className="is-num">Value</th>
-                    <th>Source row</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.rows.map((r) => (
-                    <tr key={r.satellite_id}>
-                      <td>
-                        <Link className="mono-hi" to={`/resolver/${r.satellite_id}`}>
-                          {r.canonical_name}
-                        </Link>
-                      </td>
-                      <td className="is-num">
-                        <Cell>{r.norad_id}</Cell>
-                      </td>
-                      <td>
-                        <StatusBadge status={r.canonical_status} />
-                      </td>
-                      <td className="is-num">
-                        <Cell>{r.value === null ? null : String(r.value)}</Cell>
-                      </td>
-                      <td>
-                        <span className="hint">
-                          {r.source} {r.source_key} · run #{r.ingest_run_id}
-                          {r.bus_uncertain || r.manufacturer_uncertain ? " · uncertain" : ""}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ReceiptsTable metric={data.metric} rows={data.rows} />
             <ReceiptsCohort total={data.total} cohort={data.cohort} />
             <Pager offset={offset} limit={limit} total={data.total} shown={data.rows.length} onOffset={setOffset} />
           </>
@@ -817,7 +831,7 @@ function ReceiptsPanel({ slug, kind }: { slug: string; kind: BusGroup }) {
   );
 }
 
-function MethodologyPanel({ m }: { m: BusMethodology }) {
+export function MethodologyPanel({ m }: { m: BusMethodology }) {
   return (
     <Panel
       className="panel--keep"
@@ -833,7 +847,7 @@ function MethodologyPanel({ m }: { m: BusMethodology }) {
       <div className="grid grid--2">
         <div>
           <span className="label">Metric definitions</span>
-          <ul className="results" style={{ marginTop: 6 }}>
+          <ul className="results results--whole" style={{ marginTop: 6 }}>
             {m.metrics.map((x) => (
               <li key={x.key} style={{ padding: "6px 0", borderBottom: "1px solid var(--rule)" }}>
                 <span className="mono-hi">{x.label}</span>
@@ -844,7 +858,7 @@ function MethodologyPanel({ m }: { m: BusMethodology }) {
         </div>
         <div>
           <span className="label">Known limitations</span>
-          <ul className="results" style={{ marginTop: 6 }}>
+          <ul className="results results--whole" style={{ marginTop: 6 }}>
             {m.limitations.map((x, i) => (
               <li key={i} style={{ padding: "6px 0", borderBottom: "1px solid var(--rule)" }}>
                 <span className="hint">{x}</span>

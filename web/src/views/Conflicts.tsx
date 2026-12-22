@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   getConflictsDecay,
@@ -13,6 +14,7 @@ import type {
 } from "../api/types";
 import { useApi } from "../hooks/useApi";
 import { useListParams } from "../hooks/useListParams";
+import { useOpenInStrip } from "../hooks/useRailScroll";
 import { fmtDate, fmtInt } from "../lib/format";
 import { CONFLICT_TABS, type ConflictTab } from "../lib/conflicts";
 import { Panel } from "../components/Panel";
@@ -61,6 +63,8 @@ export function Conflicts() {
 
   const open = (satelliteId: number) => navigate(`/resolver/${satelliteId}`);
   const counts = stats.data?.conflicts;
+  // the counts make the tabs wider when they arrive
+  const strip = useOpenInStrip<HTMLDivElement>(".tab.is-active", `${tab} ${counts !== undefined}`);
 
   return (
     <div className="view fadein">
@@ -68,14 +72,14 @@ export function Conflicts() {
         <div>
           <h1 className="vhead__title">Conflicts</h1>
           <p className="vhead__desc">
-            The disagreements the resolver had to adjudicate — straight from the data-quality
-            report. Every row deep-links into the resolver so you can read the underlying claims.
+            Where the catalogs contradict each other about one object. Every row opens that object
+            in the resolver, where you can read what each source says about it.
           </p>
         </div>
       </header>
 
       <Panel title="Cross-source conflicts" flush>
-        <div className="tabs">
+        <div className="tabs" ref={strip}>
           {CONFLICT_TABS.map((t) => {
             const count = counts?.[t.statsKey];
             return (
@@ -151,26 +155,37 @@ const noradCell = (norad: number | null) => (
   </span>
 );
 
+const nameCell = (name: string) => <span className="wrap-name mono-hi">{name}</span>;
+
 const STATUS_COLS: Column<StatusConflictRow>[] = [
   { key: "norad", header: "NORAD", num: true, render: (r) => noradCell(r.norad_id) },
-  { key: "name", header: "Object", render: (r) => <span className="mono-hi">{r.canonical_name}</span> },
+  { key: "name", header: "Object", render: (r) => nameCell(r.canonical_name) },
   { key: "satcat", header: "SATCAT", render: (r) => <StatusBadge status={r.satcat_status} /> },
   { key: "gcat", header: "GCAT", render: (r) => <StatusBadge status={r.gcat_status} /> },
 ];
 
 const DECAY_COLS: Column<DecayConflictRow>[] = [
   { key: "norad", header: "NORAD", num: true, render: (r) => noradCell(r.norad_id) },
-  { key: "name", header: "Object", render: (r) => <span className="mono-hi">{r.canonical_name}</span> },
+  { key: "name", header: "Object", render: (r) => nameCell(r.canonical_name) },
   {
     key: "dates",
     header: "Sources and dates",
-    render: (r) => <span className="wrap-cell">{r.sources_and_dates}</span>,
+    render: (r) => (
+      <span className="wrap-cell">
+        {r.sources_and_dates.split("; ").map((claim, i, all) => (
+          <Fragment key={claim}>
+            {i > 0 ? " " : null}
+            <span>{i < all.length - 1 ? `${claim};` : claim}</span>
+          </Fragment>
+        ))}
+      </span>
+    ),
   },
 ];
 
 const STALE_COLS: Column<StaleOwnerRow>[] = [
   { key: "norad", header: "NORAD", num: true, render: (r) => noradCell(r.norad_id) },
-  { key: "name", header: "Object", render: (r) => <span className="mono-hi">{r.canonical_name}</span> },
+  { key: "name", header: "Object", render: (r) => nameCell(r.canonical_name) },
   { key: "catalog", header: "Catalog owner", render: (r) => r.catalog_owner },
   { key: "resolved", header: "Resolves to", render: (r) => <span className="mono-hi">{r.resolved_operator}</span> },
   {

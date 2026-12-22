@@ -4,7 +4,9 @@ GCAT files a Chinese company under its transliterated name, so the owner of the 
 is "Zhongguo Weixing Wangluo Jituan YG" in the graph. The pages print the English name first and
 the catalog's own name after it. The API needs the same table to find an operator by the name on
 the page (api/routers/operators.py) and to write that name into the served head
-(api/entity_head.py).
+(api/entity_head.py). Two names of CelesTrak's list of owner codes are misspelt there ("Morroco",
+"theExploitation"); the graph keeps them as its keys (identity/satcat_owner_codes.yml), and the
+table spells them right.
 
 The table is ``web/public/operator-names.json``, catalog name to English name, because that is the
 one place both sides can read, as with ``seo-routes.json``: the web build sees nothing outside

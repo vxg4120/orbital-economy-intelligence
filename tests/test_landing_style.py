@@ -76,3 +76,25 @@ def test_the_header_button_can_be_read_under_the_pointer():
     selectors = {selector for selector, _ in _rules((LANDING / "css/site.css").read_text())}
     assert ".nav a:not(.btn):hover" in selectors
     assert ".nav a:hover" not in selectors
+
+
+def test_the_labels_of_the_lab_figure_are_dark_enough_to_read():
+    # The figure is drawn on a canvas, so the check of the rules above does not see its text. The
+    # hue of a star is too light for a label of 10 px: the green one had a contrast of 3.2.
+    source = (LANDING / "lab/index.html").read_text(encoding="utf-8")
+    palette = dict(re.findall(r"(--[\w-]+):(#[0-9A-Fa-f]{6})\b", source))
+    hues = set(re.findall(r"h:'(--[\w-]+)'", source))
+    assert len(hues) == 4
+    assert "x.fillStyle=css(S.h+'-ink')||hue;" in source
+    for hue in hues:
+        assert _contrast(palette.get(f"{hue}-ink", palette[hue]), palette["--paper"]) >= 4.5, hue
+
+
+def test_the_lab_page_keeps_its_first_screen_in_line_and_apart():
+    first = {}
+    for selector, body in _rules((LANDING / "lab/index.html").read_text(encoding="utf-8")):
+        first.setdefault(selector, body)
+    # "Projects" is a button between links, and centred it stood 3 px lower than they do
+    assert "align-items:baseline" in first[".nav"]
+    # the links to the author, and the picture on a phone, touched the rule of the next section
+    assert "padding-bottom:56px" in first[".hero"]

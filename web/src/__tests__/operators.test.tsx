@@ -121,6 +121,33 @@ describe("the numbers of a fleet", () => {
   });
 });
 
+/** Nearly every operator had a "Parents" and a "Children" with a dash under it, and the page of one
+    with no satellite in its name said so in five panels. */
+describe("what an operator does not have", () => {
+  const panels = (html: string) => [...html.matchAll(/class="panel__title"[^>]*>([^<]+)</g)].map((m) => m[1]);
+  const eutelsat = { operator_id: 3, canonical_name: "Eutelsat", relationship: "merged_into", valid_from: null, valid_to: null };
+
+  it("is not announced: a relation is named only where there is one", () => {
+    const alone = renderDetail(detail({}));
+    expect(alone).not.toContain("Part of");
+    expect(alone).not.toContain("Subsidiaries");
+    const oneweb = renderDetail(detail({ parents: [eutelsat] }));
+    expect(oneweb).toContain('<span class="label">Part of</span>');
+    expect(oneweb).toContain('href="/operators/3"');
+    expect(oneweb).not.toContain("Subsidiaries");
+    expect(renderDetail(detail({ children: [eutelsat] }))).toContain('<span class="label">Subsidiaries</span>');
+  });
+
+  it("is said once for an operator with no satellite in its name", () => {
+    const none = renderDetail(detail({
+      operator: { ...detail({}).operator, fleet_total: 0, fleet_on_orbit: 0, fleet_active: 0 },
+      congestion: null,
+    } as Partial<OperatorDetail>));
+    expect(panels(none)).toEqual(["Acquisition history", "Fleet"]);
+    expect(none.split("No object is on record in its name.")).toHaveLength(2);
+  });
+});
+
 /** Audit 2026-12-22: OneWeb's own page named OneWeb as the company that took it over. */
 describe("the other side of an acquisition", () => {
   const merger = { child: "OneWeb", parent: "Eutelsat", relationship: "merged_into", valid_from: "2023-09-28", valid_to: null };
@@ -473,7 +500,7 @@ describe("Congestion exposure panel", () => {
     expect(html).toContain('href="/operators/9001"');
     expect(html).toContain("(<span class=\"num\">67</span> per object)");
     expect(html).toContain("density, not collision risk");
-    // The new section adds no en or em dash (the hierarchy above uses one as a placeholder).
+    // The new section adds no en or em dash.
     const section = html.slice(
       html.indexOf("Congestion exposure"),
       html.indexOf("Acquisition history"),

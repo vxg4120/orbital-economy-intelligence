@@ -1,10 +1,29 @@
 import { useId } from "react";
 import type { EnvironmentResponse, EnvironmentRow } from "../api/types";
+import { useWidth } from "../hooks/useWidth";
 import { fmtInt } from "../lib/format";
 
 /** CelesTrak's daily and monthly predictions. The day's Kp and storm level are expected then,
  *  not observed. */
 const isForecast = (r: EnvironmentRow) => r.f107_data_type === "PRD" || r.f107_data_type === "PRM";
+
+/** The storm days whose level is written under the bar. A day is four to eight pixels wide and
+ *  "G1" fifteen, so of two storms side by side only the stronger is labelled; the colour and the
+ *  tooltip mark both. */
+export function labelledStorms(days: EnvironmentRow[], slot: number): Set<string> {
+  const at: number[] = [];
+  const shown = new Set<string>();
+  days
+    .map((r, i) => ({ r, i }))
+    .filter(({ r }) => r.storm_level)
+    .sort((a, b) => (b.r.kp_max ?? 0) - (a.r.kp_max ?? 0))
+    .forEach(({ r, i }) => {
+      if (at.some((other) => Math.abs(other - i) * slot < 18)) return;
+      at.push(i);
+      shown.add(r.day);
+    });
+  return shown;
+}
 
 /** The drag environment: daily fleet-median SMA change as downward bars (the atmosphere
  *  taking meters off ~15k LEO orbits), storm days brighter and outlined (the amber is the
@@ -14,6 +33,7 @@ const isForecast = (r: EnvironmentRow) => r.f107_data_type === "PRD" || r.f107_d
  *  terminal aesthetic wants bars, a zero line, and nothing else. */
 export function EnvironmentStrip({ env }: { env: EnvironmentResponse }) {
   const hatch = useId().replace(/:/g, "");
+  const [ref, width] = useWidth<HTMLDivElement>();
   // Every day keeps its slot on the axis, so a storm day with no median (too few observed
   // satellites) is a gap with its storm label, not a day that silently vanishes.
   const days = env.rows;
@@ -32,17 +52,18 @@ export function EnvironmentStrip({ env }: { env: EnvironmentResponse }) {
   const band =
     kp == null ? "" : kp >= 5 ? "storm" : kp >= 4 ? "active" : kp >= 3 ? "unsettled" : "quiet";
 
-  const W = 640;
-  const H = 96;
+  const W = width || 640; // until the box has been measured
+  const H = 98;
   const zeroY = 18; // room above the zero line for the rare positive median
-  const roomBelow = H - zeroY - 14;
+  const roomBelow = H - zeroY - 16;
   const roomAbove = zeroY - 2;
   const maxDrop = Math.max(20, ...observed.map((r) => Math.abs(r.median_dsma_m ?? 0)));
   const slot = days.length > 0 ? (W - 4) / days.length : 10;
-  const barW = Math.min(10, slot);
+  const barW = Math.min(14, slot);
+  const labelled = labelledStorms(days, slot);
 
   return (
-    <div>
+    <div ref={ref}>
       {/* three cells, so the row has no blank fourth column */}
       <div className="grid grid--3">
         <StatCell
@@ -62,7 +83,7 @@ export function EnvironmentStrip({ env }: { env: EnvironmentResponse }) {
           sub={latest?.f107_obs != null ? `daily ${latest.f107_obs} sfu` : ""}
         />
         <StatCell
-          label="Worst drag day shown"
+          label="Largest one-day fall shown"
           value={worst?.median_dsma_m != null ? `${worst.median_dsma_m} m/day` : "no data"}
           sub={
             worst
@@ -75,7 +96,7 @@ export function EnvironmentStrip({ env }: { env: EnvironmentResponse }) {
       {observed.length > 0 ? (
         <svg
           viewBox={`0 0 ${W} ${H}`}
-          width="100%"
+          width={W}
           height={H}
           role="img"
           aria-label={
@@ -84,7 +105,7 @@ export function EnvironmentStrip({ env }: { env: EnvironmentResponse }) {
               ? ` ${ahead} ${ahead === 1 ? "day is" : "days are"} a forecast, with nothing measured yet.`
               : "")
           }
-          style={{ display: "block", marginTop: 8 }}
+          style={{ display: "block", marginTop: 8, maxWidth: "100%" }}
         >
           {ahead > 0 ? (
             <defs>
@@ -117,7 +138,7 @@ export function EnvironmentStrip({ env }: { env: EnvironmentResponse }) {
                   x={x}
                   y={0}
                   width={slot}
-                  height={H - 12}
+                  height={H - 14}
                   fill={`url(#${hatch})`}
                   shapeRendering="crispEdges"
                 >
@@ -166,12 +187,13 @@ export function EnvironmentStrip({ env }: { env: EnvironmentResponse }) {
             return (
               <g key={r.day}>
                 {mark}
-                {r.storm_level ? (
+                {labelled.has(r.day) ? (
                   <text
-                    x={x + barW / 2}
+                    // half a label's width from the edges, for a storm on the first or the last day
+                    x={Math.min(W - 8, Math.max(8, x + barW / 2))}
                     y={H - 2}
                     textAnchor="middle"
-                    fontSize={8}
+                    fontSize={10}
                     fontStyle={forecast ? "italic" : undefined}
                     fill={forecast ? "var(--ink-faint)" : "var(--ink-dim)"}
                   >

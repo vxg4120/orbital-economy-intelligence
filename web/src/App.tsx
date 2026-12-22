@@ -84,7 +84,12 @@ function Telemetry() {
       {count("objects", s?.satellites)}
       {count("operators", s?.operators)}
       {count("element sets", s?.gp_elements)}
-      {chip("op coverage", s ? fmtPct(s.coverage.operator_pct) : "····", "is-signal")}
+      {chip(
+        "owner known",
+        s ? fmtPct(s.coverage.operator_pct) : "····",
+        "is-signal",
+        "Payloads in orbit that have a current owner on record",
+      )}
       {count("conflicts", conflictTotal, "is-conflict")}
     </div>
   );

@@ -25,6 +25,7 @@ import {
   QUEUE,
   VERDICT_META,
   buildCanonicalMap,
+  claimsDisagree,
   stratumLabel,
   verdictMeta,
 } from "../lib/reviewStrata";
@@ -381,6 +382,17 @@ function CaseBody({
   return (
     <>
       <div className="rc-grid">
+        {/* first, because the verdict buttons are on the screen from the start and judge this answer */}
+        <div className="grid grid--2 rc-qa">
+          <Panel title="The question" flush>
+            <p className="rc-question">{detail.question}</p>
+          </Panel>
+          <Panel title="System answer" meta="what the graph resolved when drawn" flush>
+            <p className="rc-answer">{detail.system_answer}</p>
+            {!cluster ? <ResolvedLine ev={ev} /> : null}
+          </Panel>
+        </div>
+
         <SnapshotNote detail={detail} />
         {sats.map((s, i) => (
           <div className="rc-sat" key={s.satellite_id ?? i}>
@@ -405,7 +417,7 @@ function CaseBody({
             <div className="lifetrack" aria-hidden="true">
               <div className="skeleton" style={{ height: LIFETRACK_COMPACT_H }} />
               <LifeTrackFoot
-                right={(!cluster && ev.norad_id !== null ? `NORAD ${ev.norad_id} · ` : "") + "… d · … pts"}
+                right={(!cluster && ev.norad_id !== null ? `NORAD ${ev.norad_id} · ` : "") + "… days · … points"}
               />
             </div>
           </Panel>
@@ -414,16 +426,6 @@ function CaseBody({
             <LifeTrack data={trackData} variant="compact" />
           </Panel>
         ) : null}
-
-        <div className="grid grid--2 rc-qa">
-          <Panel title="The question" flush>
-            <p className="rc-question">{detail.question}</p>
-          </Panel>
-          <Panel title="System answer" meta="what the graph resolved when drawn" flush>
-            <p className="rc-answer">{detail.system_answer}</p>
-            {!cluster ? <ResolvedLine ev={ev} /> : null}
-          </Panel>
-        </div>
 
         {guide ? (
           <div className={`rc-guide${guideOpen ? " is-open" : ""}`}>
@@ -572,9 +574,7 @@ function ClaimsGrid({ ev }: { ev: GoldSatelliteEvidence }) {
           <tbody>
             {attrs.map((attr) => {
               const row = cell.get(attr)!;
-              const values = sources.map((s) => row.get(s) ?? "");
-              const distinct = new Set(values.filter((v) => v !== ""));
-              const conflict = distinct.size > 1;
+              const conflict = claimsDisagree(ev, attr, row, canon);
               return (
                 <tr key={attr} className={conflict ? "is-conflict" : ""}>
                   <th className="claims__attr">
@@ -824,7 +824,7 @@ function VerdictBar(props: {
               className="vinput vinput--token"
               value={props.token}
               onChange={(e) => props.onToken(e.target.value)}
-              placeholder="X-Review-Token"
+              placeholder="Review token"
               aria-label="Review token"
               type="password"
               autoComplete="off"

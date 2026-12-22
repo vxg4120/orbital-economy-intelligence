@@ -152,8 +152,9 @@ def test_an_owner_too_long_to_stand_beside_the_status_gets_a_line_of_its_own(lay
     assert {"payload", webb} <= set(texts(webb, perigee_km=None))
     assert "payload · NASA" in texts("NASA")
     # beside a drawn orbit there is room for less
-    assert {"payload", "NASA Goddard Space Flight Center"} <= set(
-        texts("NASA Goddard Space Flight Center"))
+    for owner in ("NASA Goddard Space Flight Center",
+                  "Agenzia Spaziale Italiana with Ministero della Difesa"):  # COSMO-SkyMed 1
+        assert {"payload", owner} <= set(texts(owner, canonical_status="INACTIVE"))
     assert any(t.startswith("Ministry of Defence") and t.endswith("…") for t in texts(_LONG))
 
 
@@ -308,6 +309,13 @@ _AWKWARD = {
 @pytest.mark.parametrize("card", _AWKWARD.values(), ids=_AWKWARD.keys())
 def test_no_text_leaves_the_card_or_covers_another(layout, card):
     assert _collisions(layout(card())) == []
+
+
+def test_the_facts_of_a_row_are_written_in_one_size(layout):
+    card = _sat(norad_id=None, cospar_id="1998-067ABC")
+    values = {f.value for f in card.facts}
+    heights = {round(y1 - y0, 3) for _, y0, _, y1, text in layout(card) if text in values}
+    assert len(card.facts) == 4 and len(heights) == 1
 
 
 @pytest.mark.parametrize("card", _AWKWARD.values(), ids=_AWKWARD.keys())

@@ -40,7 +40,8 @@ export interface RunStatusMeta {
 const RUN_STATUS: Record<string, RunStatusMeta> = {
   ok: { className: "run-ok", label: "ok" },
   error: { className: "run-err", label: "error" },
-  skipped_fresh: { className: "run-skip", label: "skipped_fresh" },
+  // the last download is still recent, so the source was not asked again
+  skipped_fresh: { className: "run-skip", label: "not due yet" },
   running: { className: "run-live", label: "running" },
   stale: { className: "run-skip", label: "stale" },
 };

@@ -65,15 +65,13 @@ export function Filings() {
         <div>
           <h1 className="vhead__title">Filings</h1>
           <p className="vhead__desc">
-            The pre-launch pipeline is the list of space-station applications that were filed
-            with the FCC and have not yet been granted, denied, dismissed or surrendered. An
-            application can come years before the satellites it describes, because Starlink Gen1
-            was filed about 15 months before its first test satellites flew and about 30 months
-            before its first operational batch, and Amazon filed for Kuiper, now called Amazon Leo,
-            about 51 months before its first launch. A pending new application can describe satellites that are in no
-            tracking catalog yet, while a pending modification or special temporary authority can
-            concern satellites that are already flying. Builder-cohort chips link to the
-            scoreboard page whose corporate group filed.
+            Satellite applications that were filed with the FCC and have not yet been granted,
+            denied, dismissed or surrendered. A new one can describe satellites that are in no
+            catalog yet, for it can come years before they fly: Starlink was filed about 15 months
+            before its first test satellites and about 30 months before its first operational batch,
+            and Kuiper, now called Amazon Leo, about 51 months before its first launch. A
+            modification or a special temporary authority can concern satellites that are already in
+            orbit.
           </p>
         </div>
       </header>
@@ -278,9 +276,10 @@ function FilingRow({ filing: r }: { filing: PendingFiling }) {
             <Link
               className="chip"
               to={`/buses/${r.applicant_slug}`}
+              title="The satellites that the applicant's corporate group has built, and how they fared"
               onClick={(e) => e.stopPropagation()}
             >
-              {r.applicant_slug}
+              bus benchmarks
             </Link>
           ) : null}
           <span className="num">{r.date_filed ?? "undated"}</span>

@@ -386,7 +386,7 @@ def _wrap(pen: _Pen, text: str, font: str, size: int, width: float, lines: int) 
         out = out[:lines]
         while pen.width(out[-1] + "…", font, size) > width and out[-1]:
             out[-1] = out[-1][:-1]
-        out[-1] = out[-1].rstrip(" ,") + "…"
+        out[-1] = out[-1].rstrip(" ,·") + "…"
     return out
 
 
@@ -561,14 +561,16 @@ def draw(card: Card, host: str) -> bytes:
         below = _wrap(pen, " · ".join(parts[n:]), _MONO, 23, column - 26, 1)[0]
         pen.text(_LEFT + 26, y + 34, below, _MONO, 23, DIM)
 
+    # the facts of a row are read side by side, so the longest sets the size of all
     step, base = _COLUMN / 4, 416
+    value = min((_fit(pen, f.value, _DISPLAY, (52, 46, 40, 34, 28), step - 18)
+                 for f in card.facts), default=0)
+    unit = min((_fit(pen, f.unit, _MONO, (17, 16, 15), step - 14) for f in card.facts), default=0)
     for i, f in enumerate(card.facts):
         x = _LEFT + i * step
         pen.text(x, base - 60, f.label.upper(), _MONO, 15, FAINT, spacing=0.6)
-        pen.text(x, base, f.value, _DISPLAY,
-                 _fit(pen, f.value, _DISPLAY, (52, 46, 40, 34, 28), step - 18), INK)
-        pen.text(x, base + 28, f.unit, _MONO,
-                 _fit(pen, f.unit, _MONO, (17, 16, 15), step - 14), DIM)
+        pen.text(x, base, f.value, _DISPLAY, value, INK)
+        pen.text(x, base + 28, f.unit, _MONO, unit, DIM)
 
     if isinstance(card.figure, Orbit):
         _draw_orbit(pen, card.figure, card.status_color)

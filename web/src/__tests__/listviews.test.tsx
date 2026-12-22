@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigate, type NavigateFun
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import busDetail from "../api/fixtures/bus_detail.json";
 import busBoard from "../api/fixtures/buses.json";
+import { CONFLICT_TABS } from "../lib/conflicts";
 import { Buses } from "../views/Buses";
 import { Conflicts } from "../views/Conflicts";
 import { Filings } from "../views/Filings";
@@ -24,11 +25,23 @@ vi.mock("../api/client", async (original) => {
   });
   const list = (total: number, row: (n: number) => object) => async (limit: number, offset: number) =>
     page(total, row, limit, offset);
-  const conflict = (n: number) => ({ satellite_id: n, norad_id: n, canonical_name: `object ${n}` });
-  const filings = list(1435, (n) => ({ filing_key: n, file_number: `SAT-${n}`, documents_n: 0 }));
+  const conflict = (n: number) => ({
+    satellite_id: n,
+    norad_id: n,
+    canonical_name: `object ${n}`,
+    sources_and_dates: "gcat: 1958 Jan 4?; satcat: 1958-01-03",
+  });
+  const filings = list(1435, (n) => ({
+    filing_key: n,
+    file_number: `SAT-${n}`,
+    documents_n: 0,
+    applicant_slug: n === 1 ? "ffly" : null,
+  }));
   const cases = list(400, (n) => ({ case_id: n, case_type: "status_conflict", subject_ref: `norad:${n}` }));
+  const real = await original<typeof import("../api/client")>();
+  const { ApiError } = real;
   return {
-    ...(await original<object>()),
+    ...real,
     getStats: never,
     getConflictsStatus: list(34, conflict),
     getConflictsDecay: list(3554, conflict),
@@ -45,6 +58,7 @@ vi.mock("../api/client", async (original) => {
     },
     getBus: async (slug: string, kind?: string) => {
       asked.details.push([slug, kind]);
+      if (slug === "none-such") throw new ApiError("404 no such cohort for /buses/none-such", 404);
       return Object.values(busDetail as Record<string, object>)[0];
     },
     getBusMethodology: never,
@@ -126,7 +140,53 @@ describe("a list's page", () => {
   });
 });
 
+/** On a phone the third tab starts past the edge, and a link that opened it showed two others. */
+describe("the open conflict tab", () => {
+  it("stands in the middle of a strip that is wider than the screen", async () => {
+    // jsdom has no layout: every tab is 150px wide, one beside the other, on a phone of 360
+    const layout = [
+      vi.spyOn(HTMLElement.prototype, "offsetLeft", "get").mockImplementation(function (this: HTMLElement) {
+        return [...(this.parentElement?.children ?? [])].indexOf(this) * 150;
+      }),
+      vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(150),
+      vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(360),
+    ];
+    try {
+      await open("/conflicts?tab=stale");
+      const strip = host.querySelector(".tabs")!;
+      expect(strip.scrollLeft).toBe(300 - 105);
+      await press("Status");
+      expect(strip.scrollLeft).toBe(-105); // a browser stops at the start of the strip
+    } finally {
+      layout.forEach((spy) => spy.mockRestore());
+    }
+  });
+});
+
+/** The link to the applicant's own satellites said "FFLY". */
+it("a filing says where the link beside its applicant leads", async () => {
+  await open("/filings");
+  const links = [...host.querySelectorAll(".filing-row a.chip")];
+  expect(links.map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["bus benchmarks", "/buses/ffly"]]);
+});
+
 /** Each conflict tab goes back to the page it was left on. */
+it("the conflict tabs say what they hold in words a visitor knows", async () => {
+  await open("/conflicts?tab=stale");
+  expect(host.querySelector(".conflict-headline")!.textContent).toBe(
+    "Objects that SATCAT still lists under a company that has since been bought. The graph files them under the buyer.",
+  );
+  const all = CONFLICT_TABS.map((t) => [t.cardLabel, t.cardSub, t.headline].join(" ")).join(" ");
+  expect(all).not.toMatch(/canonical|parsed|M&A|child|\u2014/);
+});
+
+it("a line of the decay dates breaks between two catalogs, not inside a date", async () => {
+  await open("/conflicts?tab=decay");
+  const cell = host.querySelector(".wrap-cell")!;
+  expect(cell.textContent).toBe("gcat: 1958 Jan 4?; satcat: 1958-01-03");
+  expect([...cell.children].map((c) => c.textContent)).toEqual(["gcat: 1958 Jan 4?;", "satcat: 1958-01-03"]);
+});
+
 describe("the pages of the conflict tabs", () => {
   it("are kept through a tab change, and through a visit to a satellite", async () => {
     await open("/conflicts?tab=decay");
@@ -180,6 +240,13 @@ describe("the bus leaderboard", () => {
     expect(asked.details).toContainEqual(["cohort-51", "manufacturer"]);
     expect(range()).toBe("51–100 of 382");
     expect(document.activeElement).toBe(host.querySelector(".idhead__name"));
+  });
+
+  it("shows the word that a cohort was not found, which stands under the whole board", async () => {
+    await open("/buses/none-such");
+    const word = host.querySelector("[role=alert]")!;
+    expect(word.textContent).toContain("Not found");
+    expect(document.activeElement).toBe(word.parentElement);
   });
 
   it("closes the open cohort with its board: the slug may name nothing on the other one", async () => {

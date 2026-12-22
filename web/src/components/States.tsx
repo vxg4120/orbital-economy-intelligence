@@ -77,6 +77,17 @@ export function ErrorState({
   useEffect(() => {
     if (focusRetry && document.activeElement === document.body) retryRef.current?.focus();
   }, [focusRetry]);
+  // The API did answer: the object, operator or case does not exist. That is no lost signal, and
+  // asking again changes nothing.
+  if (/^404 /.test(message))
+    return (
+      <div className="state" role="alert">
+        <h2 className="state__title">Not found</h2>
+        <span className="state__msg" title={message}>
+          {friendly ?? message}
+        </span>
+      </div>
+    );
   return (
     <div className="state state--error" role="alert">
       <h2 className="state__title">Signal lost</h2>

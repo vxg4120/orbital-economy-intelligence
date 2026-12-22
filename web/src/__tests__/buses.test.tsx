@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { MonthlyRecord, ReceiptsCohort } from "../views/Buses";
-import type { BusSnapshot } from "../api/types";
+import { StaticRouter } from "react-router-dom/server";
+import { MethodologyPanel, MonthlyRecord, ReceiptsCohort, ReceiptsTable } from "../views/Buses";
+import type { BusMethodology, BusProvenanceResponse, BusSnapshot } from "../api/types";
+import methodologyFixture from "../api/fixtures/bus_methodology.json";
+import provenanceFixture from "../api/fixtures/bus_provenance.json";
 
 const month = (snapshot_month: string, fleet_total: number): BusSnapshot => ({
   snapshot_month,
@@ -53,5 +56,43 @@ describe("ReceiptsCohort", () => {
     const html = renderToStaticMarkup(<ReceiptsCohort total={56} cohort={cohort} />);
     expect(html).toContain(`Cohort: ${cohort}.`);
     expect(html).not.toContain("No satellites");
+  });
+});
+
+/** The last figure of a row stood under "Value", which said neither what it is nor its unit, and for
+    the fleet it was the status a second time, as a word in capitals. */
+describe("ReceiptsTable", () => {
+  const { rows } = provenanceFixture as unknown as BusProvenanceResponse;
+  const table = (metric: string, value: string | number | null) => {
+    const html = renderToStaticMarkup(
+      <StaticRouter location="/buses/spx">
+        <ReceiptsTable metric={metric} rows={[{ ...rows[1], value }]} />
+      </StaticRouter>,
+    );
+    const cells = (tag: string) =>
+      [...html.matchAll(new RegExp(`<${tag}[^>]*>(.*?)</${tag}>`, "g"))].map((m) => m[1].replace(/<[^>]+>/g, ""));
+    return { heads: cells("th"), cells: cells("td") };
+  };
+  it("gives the fleet no second status", () => {
+    const { heads, cells } = table("fleet", "DECAYED");
+    expect(heads).toEqual(["Satellite", "NORAD", "Status", "Source row"]);
+    expect(cells).not.toContain("DECAYED");
+  });
+  it("says what the figure of the other metrics is", () => {
+    const { heads, cells } = table("lifetime", 173);
+    expect(heads[3]).toBe("Days in orbit");
+    expect(cells[3]).toBe("173");
+    expect(table("station_keeping", 0.042).heads[3]).toBe("Altitude spread, km");
+    expect(table("tto", null).cells[3]).toBe("—");
+  });
+});
+
+describe("MethodologyPanel", () => {
+  it("shows its definitions and limitations whole, not in a box that scrolls", () => {
+    // .results is 620px high at most, which is right for search results. On a phone the last
+    // definitions and the end of a limitation were out of sight, with nothing to say so.
+    const m = methodologyFixture as BusMethodology;
+    const lists = [...renderToStaticMarkup(<MethodologyPanel m={m} />).matchAll(/<ul class="([^"]*)"/g)];
+    expect(lists.map((l) => l[1])).toEqual(["results results--whole", "results results--whole"]);
   });
 });

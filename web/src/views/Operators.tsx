@@ -22,6 +22,7 @@ import type {
 } from "../api/types";
 import { useApi } from "../hooks/useApi";
 import { useListParams } from "../hooks/useListParams";
+import { useOpenInStrip } from "../hooks/useRailScroll";
 import { useRevealDetail } from "../hooks/useRevealDetail";
 import { useSearchBox } from "../hooks/useSearchBox";
 import { operatorTitle, useDocumentTitle } from "../seo";
@@ -252,7 +253,7 @@ export function Operators() {
         <OperatorDetailPanel detail={detail.data} heading={opened} href={list.href} />
       ) : null}
 
-      <Panel title="Orbital congestion" meta="full field · 0–2000 km">
+      <Panel title="Orbital congestion" meta="the full field, 0 to 2000 km">
         <Async state={congestion} loadingLabel="Loading congestion field">
           {(c) => <CongestionHeatmap bins={c.bins} fullest={c.fullest} maxAltKm={2000} />}
         </Async>
@@ -280,6 +281,8 @@ export function OperatorDetailPanel({
   const o = detail.operator;
   const name = operatorName(o.canonical_name);
   const gone = o.fleet_total - o.fleet_on_orbit;
+  // Nothing to count: the panels that would only say so are left out, and the fleet's own says it.
+  const empty = o.fleet_total === 0;
   const statusData = Object.entries(detail.fleet_by_status).map(([key, value]) => ({
     key,
     label: statusMeta(key).label,
@@ -320,30 +323,8 @@ export function OperatorDetailPanel({
           ) : null}
         </div>
         <div className="hierarchy">
-          <div className="hierarchy__col">
-            <span className="label">Parents</span>
-            {detail.parents.length === 0 ? (
-              <span className="dash">—</span>
-            ) : (
-              detail.parents.map((p) => (
-                <Link key={p.operator_id} to={href(`/operators/${p.operator_id}`)} className="op-chip">
-                  ↑ {operatorName(p.canonical_name)}
-                </Link>
-              ))
-            )}
-          </div>
-          <div className="hierarchy__col">
-            <span className="label">Children</span>
-            {detail.children.length === 0 ? (
-              <span className="dash">—</span>
-            ) : (
-              detail.children.map((c) => (
-                <Link key={c.operator_id} to={href(`/operators/${c.operator_id}`)} className="op-chip">
-                  ↓ {operatorName(c.canonical_name)}
-                </Link>
-              ))
-            )}
-          </div>
+          <Relatives label="Part of" arrow="↑" of={detail.parents} href={href} />
+          <Relatives label="Subsidiaries" arrow="↓" of={detail.children} href={href} />
         </div>
       </div>
 
@@ -364,40 +345,38 @@ export function OperatorDetailPanel({
         <StatTile label="Active" value={fmtInt(o.fleet_active)} sub="by their latest status" />
       </div>
 
-      <div className="grid grid--2">
-        <Panel title="Fleet by status" meta="the whole fleet">
-          {statusData.length === 0 ? (
-            <EmptyState title="No fleet data" />
-          ) : (
-            <MiniBar name="Fleet by status" data={statusData} fills={STATUS_FILL} />
-          )}
-        </Panel>
-        <Panel title="Fleet by regime" meta="what is still in orbit">
-          {regimeData.length === 0 ? (
-            <EmptyState title="Nothing in orbit" />
-          ) : (
-            <>
-              <MiniBar name="Fleet by regime" data={regimeData} fills={REGIME_FILL} />
-              <p className="hint">
-                Four simplified classes: LEO stays under 2,000 km, and MEO lies between that and
-                GEO. HEO crosses 2,000 km or is strongly elliptical. GEO includes everything above
-                it, where retired satellites are left.
-              </p>
-            </>
-          )}
-        </Panel>
-      </div>
+      {empty ? null : (
+        <div className="grid grid--2">
+          <Panel title="Fleet by status" meta="the whole fleet">
+            {statusData.length === 0 ? (
+              <EmptyState title="No fleet data" />
+            ) : (
+              <MiniBar name="Fleet by status" data={statusData} fills={STATUS_FILL} />
+            )}
+          </Panel>
+          <Panel title="Fleet by regime" meta="what is still in orbit">
+            {regimeData.length === 0 ? (
+              <EmptyState title="Nothing in orbit" />
+            ) : (
+              <>
+                <MiniBar name="Fleet by regime" data={regimeData} fills={REGIME_FILL} />
+                <p className="hint">
+                  Four simplified classes: LEO stays under 2,000 km, and MEO lies between that and
+                  GEO. HEO crosses 2,000 km or is strongly elliptical. GEO includes everything above
+                  it, where retired satellites are left.
+                </p>
+              </>
+            )}
+          </Panel>
+        </div>
+      )}
 
-      {detail.congestion === undefined ? null : (
+      {detail.congestion === undefined || empty ? null : (
         <Panel title="Congestion exposure" meta="shared altitude and inclination shells">
           {detail.congestion === null ? (
             <EmptyState
               title="None of its objects is in the congestion field"
-              message={
-                detail.operator.fleet_total === 0
-                  ? "No object is on record in its name."
-                  : "The field holds the latest element set of each object that has not reentered, and each of its objects has either reentered or has no element set on record."
-              }
+              message="The field holds the latest element set of each object that has not reentered, and each of its objects has either reentered or has no element set on record."
             />
           ) : (
             <CongestionExposure c={detail.congestion} href={href} />
@@ -415,7 +394,7 @@ export function OperatorDetailPanel({
             title="No curated merger or acquisition on record"
             message={
               detail.parents.length > 0 || detail.children.length > 0
-                ? "The parent and child links above show how these organizations are related, but they do not record whether a link began as an acquisition."
+                ? "The links above show how these organizations are related, but they do not record whether a link began as an acquisition."
                 : undefined
             }
           />
@@ -477,11 +456,36 @@ export function OperatorDetailPanel({
 
       <Panel title="Fleet" meta="newest launch first" flush>
         {statusData.length === 0 ? (
-          <EmptyState title="No satellites" />
+          <EmptyState title="No satellites" message="No object is on record in its name." />
         ) : (
           <FleetList operatorId={o.operator_id} byStatus={detail.fleet_by_status} />
         )}
       </Panel>
+    </div>
+  );
+}
+
+/** The organizations it belongs to, or that belong to it. Few operators have any. */
+function Relatives({
+  label,
+  arrow,
+  of,
+  href,
+}: {
+  label: string;
+  arrow: string;
+  of: OperatorDetail["parents"];
+  href: (path: string) => string;
+}) {
+  if (of.length === 0) return null;
+  return (
+    <div className="hierarchy__col">
+      <span className="label">{label}</span>
+      {of.map((r) => (
+        <Link key={r.operator_id} to={href(`/operators/${r.operator_id}`)} className="op-chip">
+          {arrow} {operatorName(r.canonical_name)}
+        </Link>
+      ))}
     </div>
   );
 }
@@ -510,10 +514,11 @@ function FleetList({ operatorId, byStatus }: { operatorId: number; byStatus: Rec
   const all = Object.values(byStatus).reduce((a, b) => a + b, 0);
   const tabs = [["", all], ...Object.entries(byStatus)] as [FleetStatus, number][];
   if (!tabs.some(([key]) => key === status)) tabs.push([status, 0]);
+  const strip = useOpenInStrip<HTMLDivElement>(".tab.is-active", status);
 
   return (
     <>
-      <div className="tabs">
+      <div className="tabs" ref={strip}>
         {tabs.map(([key, n]) => (
           <button
             key={key}

@@ -129,7 +129,9 @@ export function buildCanonicalMap(ev: GoldSatelliteEvidence): Map<string, string
   // Generic mappings over every claim.
   for (const a of ev.assertions ?? []) {
     if (a.attribute === "status") {
-      put("status", a.source, STATUS_MAP[a.source]?.[a.value?.trim().toUpperCase()], a.value);
+      // GCAT's "R?" is R, probably; SATCAT's own "?" is a code (api/routers/satellites.py)
+      const code = a.source === "gcat" ? a.value?.replace(/\?+$/, "") : a.value;
+      put("status", a.source, STATUS_MAP[a.source]?.[code?.trim().toUpperCase()], a.value);
     } else if (a.attribute === "object_type") {
       put("object_type", a.source, canonicalObjectType(a.value), a.value);
     }
@@ -157,4 +159,63 @@ export function buildCanonicalMap(ev: GoldSatelliteEvidence): Map<string, string
     put("object_type", "gcat", canonicalObjectType(tc.gcat_raw), tc.gcat_raw);
   }
   return out;
+}
+
+/** A name as identity/normalize.py compares it: "STARLINK-30042" and "Starlink 30042" are one. */
+const nameKey = (raw: string) =>
+  raw
+    .toLowerCase()
+    .replace(/[([{][^)\]}]*[)\]}]/g, " ")
+    .replace(/[^\p{L}\p{N}_\s]+/gu, " ")
+    .replace(/\p{L}(?=\p{N})|\p{N}(?=\p{L})/gu, "$& ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+const MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ");
+
+/** As much of a day as a catalog gives: "1966 Dec 22 0415?" is 1966-12-22, "1988 May" is 1988-05
+    and "1965?" is 1965. Null when it is no date. */
+function dayGiven(raw: string): string | null {
+  const iso = /\d{4}-\d{2}-\d{2}/.exec(raw);
+  if (iso) return iso[0];
+  const text = /^\s*(\d{4})\s+([a-z]{3})(?:\s+(\d{1,2}))?/i.exec(raw);
+  const month = text ? MONTHS.indexOf(text[2].toLowerCase()) + 1 : 0;
+  if (text && month > 0)
+    return [text[1], month, text[3]]
+      .filter((part) => part !== undefined)
+      .map((part) => String(part).padStart(2, "0"))
+      .join("-");
+  return /^\s*(\d{4})\s*\??\s*$/.exec(raw)?.[1] ?? null;
+}
+
+/** Whether a satellite's sources contradict each other about one attribute. `claims` holds each
+    source's raw value and `canon` is buildCanonicalMap's.
+
+    The rules are those of the conflict badge on the satellite's own card (_conflict_attributes in
+    api/routers/satellites.py). A status and a type are compared by what they mean, and UNKNOWN
+    claims nothing. A day agrees with its month. SATCAT's owner is a country's code as a rule, which
+    is no rival of a company, unless the case names the operator behind the code. Comparing the raw
+    values instead marked nearly every row of every case: D beside R, which both mean decayed. */
+export function claimsDisagree(
+  ev: GoldSatelliteEvidence,
+  attribute: string,
+  claims: ReadonlyMap<string, string>,
+  canon: ReadonlyMap<string, string>,
+): boolean {
+  if (attribute === "decay_date") {
+    const days = [...claims.values()].map(dayGiven).filter((d): d is string => d !== null);
+    const finest = days.reduce((a, b) => (b.length > a.length ? b : a), "");
+    return days.some((d) => !finest.startsWith(d));
+  }
+  const keys = new Set<string>();
+  for (const [source, raw] of claims) {
+    if (attribute === "owner" && source === "satcat" && !ev.owner_dispute) continue;
+    const key =
+      attribute === "name"
+        ? nameKey(raw)
+        : (canon.get(`${attribute}|${source}`) ?? raw).trim().replace(/\s+/g, " ").toUpperCase();
+    const silent = (attribute === "status" || attribute === "object_type") && key === "UNKNOWN";
+    if (key && !silent) keys.add(key);
+  }
+  return keys.size > 1;
 }

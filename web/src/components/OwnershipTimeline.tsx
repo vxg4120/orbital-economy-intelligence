@@ -76,7 +76,10 @@ export function OwnershipTimeline({ segments }: { segments: OwnershipSegment[] }
   return (
     <div className="timeline">
       {model.tracks.map((r) => (
-        <div className="tl-row" key={r.key}>
+        <div
+          className={`tl-row${r.role === "owner" && model.boundaries.length > 0 ? " tl-row--tagged" : ""}`}
+          key={r.key}
+        >
           <span className="tl-role">{r.role}</span>
           <div className="tl-track">
             {r.segs.map((s, i) => (
@@ -97,7 +100,10 @@ export function OwnershipTimeline({ segments }: { segments: OwnershipSegment[] }
                     {fmtDate(s.seg.valid_from)} → {fmtRangeEnd(s.seg.valid_to)}
                   </span>
                   <span className="tl-seg__range-short">
-                    {fmtYear(s.seg.valid_from)} → {s.seg.valid_to ? fmtYear(s.seg.valid_to) : "present"}
+                    {/* an open range has a shorter form still: "2023 → present" lost its end */}
+                    {s.seg.valid_to
+                      ? `${fmtYear(s.seg.valid_from)} → ${fmtYear(s.seg.valid_to)}`
+                      : `since ${fmtYear(s.seg.valid_from)}`}
                   </span>
                 </span>
               </div>

@@ -37,7 +37,7 @@
       "end": true,
       "changefreq": "daily",
       "title": "Conflicts · Orbital Economy Terminal",
-      "description": "This page lists three kinds of disagreement that the resolver had to adjudicate: status, reentry date and stale post-merger owner. They come from the data-quality report, and each row links into the resolver so that the underlying claims can be read."
+      "description": "This page lists the objects about which SATCAT, GCAT and Space-Track contradict each other, in status or in reentry date, and those that a catalog still puts under a company that has since been bought. Each row leads to the object and to what every source says about it."
     },
     {
       "pattern": "/operators/:operatorId?",
@@ -51,7 +51,7 @@
       "end": true,
       "changefreq": "weekly",
       "title": "Review · Orbital Economy Terminal",
-      "description": "Hard identity cases the graph resolved under conflicting sources, in an arbitration workbench where a recorded verdict turns coverage into per-failure-mode accuracy."
+      "description": "The hard cases, in which the identity graph had to decide about an object whose sources disagree. A person checks each decision and records a verdict, and the verdicts add up to an accuracy for each kind of mistake."
     },
     {
       "pattern": "/buses/:slug?",
@@ -73,7 +73,7 @@
       "end": true,
       "changefreq": "daily",
       "title": "Filings · Orbital Economy Terminal",
-      "description": "This page lists pending FCC space-station applications from IBFS bulk data and harvested ICFS documents. A new application can describe satellites that are not in any tracking catalog yet, and a modification or temporary authority can concern a satellite that is already in orbit."
+      "description": "This page lists the satellite applications that are pending at the FCC, from IBFS bulk data and harvested ICFS documents. A new application can describe satellites that are not in any tracking catalog yet, and a modification or temporary authority can concern a satellite that is already in orbit."
     },
     {
       "pattern": "/reentries",
