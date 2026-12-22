@@ -63,9 +63,7 @@ def landing(tmp_path):
         sockets.append(sock)
     ports = [sock.getsockname()[1] for sock in sockets]
     site = tmp_path / "landing"
-    (site / "img").mkdir(parents=True)
-    for name in ("index.html", "404.html", "img/portrait.jpg"):
-        shutil.copyfile(ROOT / "deploy/landing" / name, site / name)
+    shutil.copytree(ROOT / "deploy/landing", site)
     config = (ROOT / "deploy/caddy/Caddyfile").read_text()
     config = config.replace(
         "email {$ACME_EMAIL}",
@@ -152,6 +150,24 @@ def _get(url):
         response = error
     with response:
         return response.status, response.read(), response.headers
+
+
+def test_only_fonts_are_kept_without_asking(landing):
+    """Without a Cache-Control a browser keeps a file for about a tenth of its age, so after a
+    deploy a returning visitor got the new page with the old stylesheet. Only a font never changes
+    under its name, and only one that is there: the 404 page for a missing one must not be kept."""
+    base_url, *_ = landing
+    for path in ("/", "/checkup/", "/css/site.css", "/img/portrait.jpg", "/og.png?v=20261222"):
+        status, _, headers = _get(base_url + path)
+        assert status == 200, path
+        assert headers.get_all("Cache-Control") == ["no-cache"], path
+        assert headers["ETag"], path  # what turns the question into a 304
+    for path in ("/no-such-page", "/fonts/no-such-font.woff2"):
+        status, body, headers = _get(base_url + path)
+        assert status == 404 and b"Not on the chart" in body, path
+        assert headers.get_all("Cache-Control") == ["no-cache"], path
+    _, _, headers = _get(base_url + "/fonts/Fraunces-var.woff2")
+    assert headers.get_all("Cache-Control") == ["public, max-age=31536000, immutable"]
 
 
 def test_spa_hosts_answer_probes_and_robots_before_the_proxy(landing):
