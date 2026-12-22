@@ -104,9 +104,10 @@ def test_while_another_runner_works_nothing_is_applied(scratch, run, session, ca
 
 
 @pytest.mark.db
-def test_a_table_in_use_is_waited_for(scratch, run, session):
+@pytest.mark.parametrize("argv", [(), ("--wait", "20")], ids=["by hand", "waiting"])
+def test_a_table_in_use_is_waited_for(scratch, run, session, argv):
     # A long read holds the table for a second, which is many tries here. Each one has to undo the
-    # first statement of the file again.
+    # first statement of the file again. By hand there is one try, which waits as long as it takes.
     (scratch / "0001_busy.sql").write_text("CREATE TABLE busy (n int);")
     run()
     (scratch / "0002_column.sql").write_text(
@@ -115,11 +116,40 @@ def test_a_table_in_use_is_waited_for(scratch, run, session):
     session.execute("SELECT * FROM busy")
     release = _after(1.0, session.commit)
 
-    assert run("--wait", "20") == 0
+    assert run(*argv) == 0
 
     release.join()
     assert _recorded(session) == ["0001_busy.sql", "0002_column.sql"]
     session.execute("SELECT m FROM busy")
+
+
+@pytest.mark.db
+def test_a_deadlock_with_a_reader_is_tried_again(scratch, run, session, monkeypatch):
+    # The file has changed one table and waits for the next, and a transaction that has read that
+    # one asks for the first. After a second PostgreSQL stops the one that waited longer: the file.
+    monkeypatch.setattr(migrate, "LOCK_TIMEOUT", "20s")
+    (scratch / "0001_tables.sql").write_text("CREATE TABLE one (n int); CREATE TABLE two (n int);")
+    run()
+    (scratch / "0002_columns.sql").write_text(
+        "ALTER TABLE one ADD COLUMN m int; ALTER TABLE two ADD COLUMN m int;"
+    )
+    session.execute("SELECT * FROM two")
+
+    def read_the_first_once_the_file_waits():
+        waits = "SELECT count(*) FROM pg_locks WHERE relation = 'two'::regclass AND NOT granted"
+        for _ in range(500):
+            if session.execute(waits).fetchone()[0]:
+                break
+            time.sleep(0.02)
+        session.execute("SELECT * FROM one")
+        session.commit()
+
+    reader = _after(0, read_the_first_once_the_file_waits)
+
+    assert run("--wait", "20") == 0
+
+    reader.join()
+    assert _recorded(session) == ["0001_tables.sql", "0002_columns.sql"]
 
 
 @pytest.mark.db
