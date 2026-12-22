@@ -55,10 +55,10 @@ export function Colophon() {
     <div className="colophon">
       <span>{SITE_NAME}</span>
       <span>
-        methodology <span className="num">v{line?.version ?? "—"}</span> ·{" "}
         <a href="/api/buses/methodology" target="_blank" rel="noreferrer">
-          normative
-        </a>
+          bus benchmark methodology
+        </a>{" "}
+        <span className="num">v{line?.version ?? "—"}</span>
       </span>
       <span>
         refreshed <span className="num">{line?.refreshed ?? "—"}</span>
@@ -68,10 +68,14 @@ export function Colophon() {
         {SOURCES.map((s, i) => (
           <Fragment key={s.name}>
             {i > 0 ? " · " : null}
-            <a href={s.url} target="_blank" rel="noreferrer">
-              {s.name}
-            </a>
-            {s.credit ? `, ${s.credit}` : null}
+            {/* on a touch screen the link is a box, and the line could break before its comma */}
+            <span style={{ whiteSpace: "nowrap" }}>
+              <a href={s.url} target="_blank" rel="noreferrer">
+                {s.name}
+              </a>
+              {s.credit ? "," : null}
+            </span>
+            {s.credit ? ` ${s.credit}` : null}
           </Fragment>
         ))}
       </span>

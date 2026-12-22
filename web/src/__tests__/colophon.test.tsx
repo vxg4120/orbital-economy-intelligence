@@ -94,6 +94,14 @@ describe("the sources", () => {
     const t = await footer({});
     expect(t).toContain("GCAT, Jonathan C. McDowell, CC-BY 4.0");
     expect(t).toContain("SatNOGS, CC BY-SA 4.0");
+    // a line of the phone's footer started with SatNOGS' comma
+    const satnogs = links().findIndex(([name]) => name === "SatNOGS");
+    const kept = host.querySelectorAll("a")[satnogs].parentElement!;
+    expect([kept.textContent, kept.style.whiteSpace]).toEqual(["SatNOGS,", "nowrap"]);
+  });
+  it("say whose methodology and which version the first line gives", async () => {
+    expect(await footer({})).toContain("bus benchmark methodology v1.4");
+    expect(links()).toContainEqual(["bus benchmark methodology", "/api/buses/methodology"]);
   });
   it("open beside the page, without telling the other site where the reader was", async () => {
     await footer({});
