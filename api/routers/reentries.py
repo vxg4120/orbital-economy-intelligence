@@ -19,7 +19,7 @@ import psycopg
 from fastapi import APIRouter, Depends
 
 from api import cache
-from api.deps import get_db
+from api.deps import optional_db
 from api.routers.stories import _OWNER_CTE
 
 router = APIRouter(tags=["reentries"])
@@ -107,5 +107,5 @@ _cache = cache.register("reentries_upcoming", build_upcoming)
 
 
 @router.get("/reentries/upcoming")
-def get_upcoming(db=Depends(get_db)):
+def get_upcoming(db=Depends(optional_db)):
     return _cache.get(db)

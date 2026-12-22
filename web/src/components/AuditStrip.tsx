@@ -97,6 +97,14 @@ function KuiperMilestone({ summary }: { summary: AuditSummary }) {
           <LegendDot label="at shell" n={k.at_shell} tone="active" />
           <LegendDot label="raising" n={k.raising} tone="signal" />
           <LegendDot label="deorbited" n={k.deorbited} tone="decayed" />
+          {k.other ? (
+            <>
+              <LegendDot label="other" n={k.other} tone="other" />
+              <span className="hint kuiper__note">
+                Other: above the shell, or no orbit on record yet.
+              </span>
+            </>
+          ) : null}
         </div>
         <p className="hint" title={projTitle}>
           {fmtPct(pct)} of the obligation ·{" "}
@@ -196,16 +204,21 @@ function LingeringLeaderboard({ summary }: { summary: AuditSummary }) {
 }
 
 /** A figure, not a link: no view lists these objects (the Conflicts tabs are cross-catalog
-    disagreements, a different dataset), so a link there landed on the wrong rows. */
+    disagreements, a different dataset), so a link there landed on the wrong rows. The two
+    distances are the ones _DECAYING_SQL counts by (api/routers/audit.py);
+    tests/test_orbital_pages_copy_claims.py fails if they drift. */
 function DecayTile({ count }: { count: number }) {
   return (
     <div
       className="decay-tile"
-      title="Objects the catalog calls ACTIVE whose daily orbit has left its plateau and is still sinking, from the GP element history"
+      title="Objects the catalog calls ACTIVE whose mean altitude, from the GP element history, is at least 15 km below their first 90 days on record and fell by more than 0.25 km between the last two 14-day means"
     >
       <span className="decay-tile__label">catalog says active, physics says decaying</span>
       <span className="decay-tile__value num">{fmtInt(count)}</span>
-      <span className="decay-tile__sub">objects in post-plateau decay</span>
+      <span className="decay-tile__sub">
+        objects at least 15 km below their early orbit and still falling by more than 0.25 km every
+        two weeks
+      </span>
     </div>
   );
 }

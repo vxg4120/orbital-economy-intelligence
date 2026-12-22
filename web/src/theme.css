@@ -3307,6 +3307,11 @@ button {
   flex-wrap: wrap;
   gap: 14px;
 }
+/* a line of its own under the dots it explains */
+.kuiper__note {
+  flex-basis: 100%;
+  margin-top: -6px;
+}
 .kuiper__leg {
   display: inline-flex;
   align-items: center;
@@ -3328,6 +3333,9 @@ button {
 }
 .kuiper__dot--decayed {
   background: var(--st-decayed);
+}
+.kuiper__dot--other {
+  background: var(--st-unknown);
 }
 .audit-warn {
   color: var(--conflict);
@@ -3797,6 +3805,13 @@ button {
     var(--signal-wash) 2px 4px
   );
 }
+.legend__swatch--ahead {
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--ink-ghost) 0 1px,
+    var(--surface-3) 1px 4px
+  );
+}
 .seg--dim {
   background: var(--signal-dim);
 }
@@ -3954,6 +3969,27 @@ button {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     column-gap: 24px;
   }
+}
+/* what changed last night: a list for each kind of change, folded after its first rows */
+.changes {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  column-gap: 24px;
+}
+@media (min-width: 720px) {
+  .changes {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.downlist__more > summary {
+  width: fit-content;
+  padding: 8px 0;
+  font-size: var(--fs-xs);
+  color: var(--ink-dim);
+  cursor: pointer;
+}
+.downlist__more > summary:hover {
+  color: var(--ink);
 }
 
 /* the constellation race: small multiples on hairline gutters */
@@ -4139,6 +4175,14 @@ button {
     display: inline-flex;
     align-items: center;
     min-height: 44px;
+  }
+  /* here the link is the whole cell, name and note */
+  a.downlist__name {
+    justify-content: center;
+    min-height: 44px;
+  }
+  .downlist__more > summary {
+    padding: 14px 0;
   }
 }
 

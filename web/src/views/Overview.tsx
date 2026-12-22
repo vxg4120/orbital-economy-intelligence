@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import {
   getAuditSummary,
+  getChanges,
   getCongestion,
   getEnvironment,
   getStats,
@@ -26,6 +27,7 @@ import {
   LatestLaunches,
   LaunchTempo,
   ReenteringSoon,
+  WhatChanged,
   weatherLead,
 } from "../components/Stories";
 import { Async, Loading } from "../components/States";
@@ -37,6 +39,7 @@ export function Overview() {
   const congestion = useApi(() => getCongestion(), []);
   const env = useApi(() => getEnvironment(60), []);
   const upcoming = useApi(() => getUpcomingReentries(), []);
+  const changes = useApi(() => getChanges(), []);
   const s = stories.data;
 
   return (
@@ -129,6 +132,9 @@ export function Overview() {
                 <LatestLaunches s={st} />
                 <ComingDown s={st} />
               </div>
+
+              {/* left out until a catalog has been read, and while it fails to load */}
+              {changes.data?.as_of ? <WhatChanged c={changes.data} /> : null}
 
               {/* Space-Track's weekly predictions; left out until the first weekly pull has
                   landed, and while they fail to load */}

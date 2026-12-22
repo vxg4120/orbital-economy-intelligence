@@ -19,7 +19,7 @@ is the active satellites, not the whole catalog.
 from fastapi import APIRouter, Depends
 
 from api import cache
-from api.deps import get_db
+from api.deps import optional_db
 
 router = APIRouter(tags=["congestion"])
 
@@ -53,7 +53,7 @@ _cache = cache.register("congestion", _build_congestion)
 
 
 @router.get("/congestion")
-def congestion(db=Depends(get_db)):
+def congestion(db=Depends(optional_db)):
     return _cache.get(db)
 
 

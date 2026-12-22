@@ -1,6 +1,10 @@
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type {
+  ChangedObject,
+  ChangesFeed,
+  ChangesGroup,
+  ChangesResponse,
   EnvironmentResponse,
   StoriesReentry,
   StoriesResponse,
@@ -21,8 +25,10 @@ import {
   shortDate,
   stormSentence,
 } from "../lib/stories";
+import { statusMeta } from "../lib/status";
 import { Panel } from "./Panel";
 import { EmptyState } from "./States";
+import { StatusBadge } from "./StatusBadge";
 
 /* =============================================================================
    The landing's story panels. Each one is a headline sentence computed from
@@ -274,8 +280,8 @@ export function LatestLaunches({ s }: { s: StoriesResponse }) {
   // the 5-digit NORAD rollover of July 2026), so the reason names the month the API computes
   const through = s.attribution.complete_through;
   const allPending = through
-    ? ` All of them are still cataloged under a country or placeholder owner, because company attribution in the catalog is complete only through ${monthYear(through)}.`
-    : " All of them are still cataloged under a country or placeholder owner, because company attribution in the catalog is incomplete for every month scanned.";
+    ? ` All of those launches are still cataloged under a country or placeholder owner, because company attribution in the catalog is complete only through ${monthYear(through)}.`
+    : " All of those launches are still cataloged under a country or placeholder owner, because company attribution in the catalog is incomplete for every month scanned.";
   return (
     <Panel title="Latest launches" meta="newest first">
       <p className="story__lead">
@@ -286,7 +292,7 @@ export function LatestLaunches({ s }: { s: StoriesResponse }) {
         {pending === rows.length
           ? allPending
           : pending > 0
-            ? ` ${fmtInt(pending)} of them are still cataloged mainly under a country or placeholder owner rather than a company.`
+            ? ` ${fmtInt(pending)} of those launches ${pending === 1 ? "is" : "are"} still cataloged mainly under a country or placeholder owner rather than a company.`
             : ""}
       </p>
       <ol className="launches">
@@ -526,6 +532,189 @@ export function ReenteringSoon({ r }: { r: UpcomingReentries }) {
         comes down. Space-Track publishes them once a week
         {r.as_of ? `, and the newest prediction in this set was issued on ${longDate(r.as_of)}` : ""}. A prediction never
         changes a decay date on this site. Starlink is a name match.
+      </p>
+    </Panel>
+  );
+}
+
+/* ---- c3. What changed last night ------------------------------------------ */
+
+const FEED_NAMES: Record<ChangesFeed["source"], string> = {
+  satcat: "SATCAT",
+  gcat: "GCAT",
+  spacetrack_decay: "Space-Track's decay messages",
+};
+
+const OBJECT_KINDS: Record<string, string> = {
+  ROCKET_BODY: "rocket body",
+  DEBRIS: "debris",
+  UNKNOWN: "type unknown",
+};
+
+/** The catalogs are read once a day. After a night without a read the next one brings the
+    changes of all the days since the read before it, and the title says since when. */
+export function changedTitle(c: ChangesResponse, today: string): string {
+  const asOf = c.as_of ?? today;
+  const before = c.feeds
+    .flatMap((f) => (f.since && !f.left_out ? [f.since] : []))
+    .sort()
+    .pop();
+  if (before && daysBetween(before, asOf) > 1) return `What changed since ${longDate(before, asOf)}`;
+  if (daysBetween(asOf, today) <= 1) return "What changed last night";
+  return `What changed on ${longDate(asOf, today)}`;
+}
+
+/** The lead sentence, and one more for each catalog whose changes are left out. */
+export function changedLead(c: ChangesResponse): string {
+  const day = c.as_of ? longDate(c.as_of) : "";
+  const parts = [
+    c.cataloged.total > 0 ? plural(c.cataloged.total, "new object") : "",
+    c.renamed.total > 0 ? plural(c.renamed.total, "new name") : "",
+    c.status.total > 0 ? plural(c.status.total, "change of status", "changes of status") : "",
+    c.reentered.total > 0 ? plural(c.reentered.total, "reentry", "reentries") : "",
+  ].filter(Boolean);
+  const told = c.feeds.filter((f) => !f.left_out).map((f) => FEED_NAMES[f.source]);
+  const out: string[] = [];
+  if (parts.length > 0) out.push(`The catalogs read on ${day} brought ${andList(parts)}.`);
+  else if (told.length > 0)
+    out.push(`${andList(told)} brought no new object, name, status or reentry on ${day}.`);
+  for (const f of c.feeds) {
+    const name = FEED_NAMES[f.source];
+    if (f.left_out === "bulk")
+      out.push(
+        `${name} changed ${fmtInt(f.opened)} values at once. That is a reload rather than news, so none of it is listed.`,
+      );
+    if (f.left_out === "other_night")
+      out.push(`The last read of ${name} was on ${longDate(f.as_of)}, so nothing from it is listed.`);
+  }
+  return out.join(" ");
+}
+
+/** The reads that are compared: "GCAT (October 16)", with the one before it when that is further
+    back than the day before. */
+function comparedReads(c: ChangesResponse): string {
+  return andList(
+    c.feeds
+      .filter((f) => !f.left_out)
+      .map((f) => {
+        const before =
+          f.since && daysBetween(f.since, f.as_of) > 1 ? `, before that ${longDate(f.since)}` : "";
+        return `${FEED_NAMES[f.source]} (${longDate(f.as_of)}${before})`;
+      }),
+  );
+}
+
+const CHANGES_SHOWN = 5; // the rest of a list is folded: four lists of ten are long on a phone
+
+/** "2026-289C, rocket body": payloads are what a reader expects, so only the rest is named. */
+function pieceOf(r: ChangedObject): string {
+  return [r.cospar_id, OBJECT_KINDS[r.object_type]].filter(Boolean).join(", ");
+}
+
+function ChangeList<T extends ChangedObject>({
+  title,
+  group,
+  note,
+  side,
+}: {
+  title: string;
+  group: ChangesGroup<T>;
+  note: (r: T) => string;
+  side: (r: T) => ReactNode;
+}) {
+  const { rows, total } = group;
+  if (rows.length === 0) return null;
+  // the note is part of the link: half a launch can be called OBJECT B, and its number tells which
+  const list = (some: T[]) => (
+    <ul className="downlist">
+      {some.map((r) => (
+        <li key={r.satellite_id} className="downlist__row">
+          <Link to={`/resolver/${r.satellite_id}`} className="downlist__name">
+            {r.name} <span className="downlist__owner">{note(r)}</span>
+          </Link>
+          <span className="downlist__when num">{side(r)}</span>
+        </li>
+      ))}
+    </ul>
+  );
+  // a fold in place of a single row would save nothing
+  const shown = rows.length > CHANGES_SHOWN + 1 ? CHANGES_SHOWN : rows.length;
+  const folded = rows.slice(shown);
+  return (
+    <div>
+      <h3 className="story__sub">
+        {title}{" "}
+        <span className="num">
+          {total > rows.length ? `${rows.length} of ${fmtInt(total)}` : fmtInt(total)}
+        </span>
+      </h3>
+      {list(rows.slice(0, shown))}
+      {folded.length > 0 ? (
+        <details className="downlist__more">
+          <summary>
+            {folded.length} more<span className="sr-only">: {title}</span>
+          </summary>
+          {list(folded)}
+        </details>
+      ) : null}
+    </div>
+  );
+}
+
+/** What the newest catalog reads changed on this site (api/routers/changes.py). `today` is a
+    prop for the tests. */
+export function WhatChanged({
+  c,
+  today = new Date().toISOString().slice(0, 10),
+}: {
+  c: ChangesResponse;
+  today?: string;
+}) {
+  // the year only when it is not this one: GCAT still adds objects of the sixties
+  const day = (iso: string) =>
+    iso.slice(0, 4) === c.as_of?.slice(0, 4)
+      ? shortDate(iso)
+      : `${shortDate(iso)}, ${iso.slice(0, 4)}`;
+  const compared = comparedReads(c);
+  const listed = [c.cataloged, c.renamed, c.status, c.reentered].some((g) => g.rows.length > 0);
+  return (
+    <Panel title={changedTitle(c, today)} meta="newest catalog reads">
+      <p className="story__lead">{changedLead(c)}</p>
+      <div className="changes">
+        <ChangeList
+          title="Newly cataloged"
+          group={c.cataloged}
+          note={pieceOf}
+          side={(r) =>
+            r.launched ? (
+              <>
+                {day(r.launched)}
+                <span className="downlist__up">launched</span>
+              </>
+            ) : null
+          }
+        />
+        <ChangeList
+          title="Renamed"
+          group={c.renamed}
+          note={(r) => `was ${r.was}`}
+          side={(r) => r.cospar_id}
+        />
+        <ChangeList
+          title="Status changed"
+          group={c.status}
+          note={(r) => (r.was ? `was ${statusMeta(r.was).label.toLowerCase()}` : "no status before")}
+          side={(r) => <StatusBadge status={r.status} />}
+        />
+        <ChangeList title="Reentered" group={c.reentered} note={pieceOf} side={(r) => day(r.date)} />
+      </div>
+      <p className="hint story__hint">
+        {compared
+          ? `The newest read of each catalog is compared with the one before it: ${compared}. `
+          : ""}
+        {listed
+          ? "Newly cataloged means that no catalog listed the object before. A name that changed only in case or punctuation is not listed. Payloads come first in each list."
+          : ""}
       </p>
     </Panel>
   );
