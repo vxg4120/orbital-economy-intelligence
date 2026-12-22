@@ -1220,6 +1220,12 @@ button {
   max-height: 620px;
   overflow-y: auto;
 }
+/* a list that is read from its first line to its last, like the definitions of the bus benchmarks:
+   on a phone the box cut them off in the middle of a sentence */
+.results--whole {
+  max-height: none;
+  overflow-y: visible;
+}
 .result-row {
   width: 100%;
   display: grid;
@@ -2185,24 +2191,6 @@ button {
   .topbar__mark {
     font-size: var(--fs-base);
   }
-  /* review queue rows: stratum tag stacks above the subject */
-  .case-row {
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas:
-      "type open"
-      "body open";
-    row-gap: 6px;
-  }
-  .case-row__type {
-    grid-area: type;
-    justify-self: start;
-  }
-  .case-row__body {
-    grid-area: body;
-  }
-  .case-row__open {
-    grid-area: open;
-  }
   /* tables that name their rows in the first column (the buses leaderboard) keep that
      column pinned while the metrics scroll under it */
   .table-wrap--sticky-first {
@@ -2524,6 +2512,28 @@ button {
 }
 .case-row:hover .case-row__open {
   color: var(--signal);
+}
+/* phones: the stratum tag stacks above the subject. This stands after the rules it changes,
+   because a plain rule further down wins over one in a media query: from its place among the
+   other phone rules the columns never applied, and a question was cut after 150px. */
+@media (max-width: 560px) {
+  .case-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "type open"
+      "body open";
+    row-gap: 6px;
+  }
+  .case-row__type {
+    grid-area: type;
+    justify-self: start;
+  }
+  .case-row__body {
+    grid-area: body;
+  }
+  .case-row__open {
+    grid-area: open;
+  }
 }
 
 /* verdict badge */

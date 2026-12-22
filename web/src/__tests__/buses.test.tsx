@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { MonthlyRecord, ReceiptsCohort } from "../views/Buses";
-import type { BusSnapshot } from "../api/types";
+import { MethodologyPanel, MonthlyRecord, ReceiptsCohort } from "../views/Buses";
+import type { BusMethodology, BusSnapshot } from "../api/types";
+import methodologyFixture from "../api/fixtures/bus_methodology.json";
 
 const month = (snapshot_month: string, fleet_total: number): BusSnapshot => ({
   snapshot_month,
@@ -53,5 +54,15 @@ describe("ReceiptsCohort", () => {
     const html = renderToStaticMarkup(<ReceiptsCohort total={56} cohort={cohort} />);
     expect(html).toContain(`Cohort: ${cohort}.`);
     expect(html).not.toContain("No satellites");
+  });
+});
+
+describe("MethodologyPanel", () => {
+  it("shows its definitions and limitations whole, not in a box that scrolls", () => {
+    // .results is 620px high at most, which is right for search results. On a phone the last
+    // definitions and the end of a limitation were out of sight, with nothing to say so.
+    const m = methodologyFixture as BusMethodology;
+    const lists = [...renderToStaticMarkup(<MethodologyPanel m={m} />).matchAll(/<ul class="([^"]*)"/g)];
+    expect(lists.map((l) => l[1])).toEqual(["results results--whole", "results results--whole"]);
   });
 });

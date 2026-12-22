@@ -817,7 +817,7 @@ function ReceiptsPanel({ slug, kind }: { slug: string; kind: BusGroup }) {
   );
 }
 
-function MethodologyPanel({ m }: { m: BusMethodology }) {
+export function MethodologyPanel({ m }: { m: BusMethodology }) {
   return (
     <Panel
       className="panel--keep"
@@ -833,7 +833,7 @@ function MethodologyPanel({ m }: { m: BusMethodology }) {
       <div className="grid grid--2">
         <div>
           <span className="label">Metric definitions</span>
-          <ul className="results" style={{ marginTop: 6 }}>
+          <ul className="results results--whole" style={{ marginTop: 6 }}>
             {m.metrics.map((x) => (
               <li key={x.key} style={{ padding: "6px 0", borderBottom: "1px solid var(--rule)" }}>
                 <span className="mono-hi">{x.label}</span>
@@ -844,7 +844,7 @@ function MethodologyPanel({ m }: { m: BusMethodology }) {
         </div>
         <div>
           <span className="label">Known limitations</span>
-          <ul className="results" style={{ marginTop: 6 }}>
+          <ul className="results results--whole" style={{ marginTop: 6 }}>
             {m.limitations.map((x, i) => (
               <li key={i} style={{ padding: "6px 0", borderBottom: "1px solid var(--rule)" }}>
                 <span className="hint">{x}</span>
