@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { AuditSummary } from "../api/types";
 import auditFixture from "../api/fixtures/audit_summary.json";
@@ -17,6 +17,37 @@ describe("Kuiper milestone", () => {
     expect(t).toContain("missed by 1,224");
     expect(t).toContain("(392 in orbit on that date)");
     expect(t).not.toContain("1,618");
+  });
+  // The card used to say "deadline 2026-07-30 passed 145d ago" and "at 59/30d, 1,616 reached ~2028-07-30".
+  describe("in words", () => {
+    afterEach(() => vi.useRealTimers());
+    const at = (now: string, over: Partial<AuditSummary["kuiper_milestone"]>) => {
+      vi.useFakeTimers({ now: new Date(`${now}T12:00:00Z`) });
+      const t = text(render({ ...summary, kuiper_milestone: { ...summary.kuiper_milestone, ...over } }));
+      return t.slice(t.indexOf("/ 1,616 required") + 16, t.indexOf("Lingering LEO payloads"));
+    };
+    it("says when the count would be reached at the pace of the last month", () => {
+      const t = at("2026-12-22", { deployed_total: 459, deployed_last_30d: 59 });
+      expect(t).toMatch(/^▲ missed 145 days ago/);
+      expect(t).toContain("The deadline of July 30, 2026 was missed by 1,224 (392 in orbit on that date).");
+      expect(t).toContain(
+        "With 59 launched in the last 30 days, the required count would be reached around Aug 2028.",
+      );
+    });
+    it("claims no date when nothing was launched, or when the count was reached late", () => {
+      const none = at("2026-12-22", { deployed_last_30d: 0 });
+      expect(none).toContain("None was launched in the last 30 days.");
+      expect(none).not.toContain("would be reached");
+      const late = at("2028-12-22", { deployed_total: 1700 });
+      expect(late).toContain("The required count has been reached since.");
+    });
+    it("looks ahead while the deadline is still to come", () => {
+      const t = at("2026-07-29", { deployed_total: 459, deployed_last_30d: 59 });
+      expect(t).toMatch(/^▲ 1 day left/);
+      expect(t).toContain(
+        "With 59 launched in the last 30 days, about 461 would be launched by July 30, 2026: short of target.",
+      );
+    });
   });
   it("cites the FCC order and says the deadline was not extended", () => {
     const html = render(summary);

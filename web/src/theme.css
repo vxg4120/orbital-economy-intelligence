@@ -3391,6 +3391,10 @@ button {
   flex-direction: column;
   gap: 10px;
 }
+/* the gap is the whole distance: a paragraph's own margins came on top of it */
+.kuiper > p {
+  margin: 0;
+}
 .kuiper__head {
   display: flex;
   align-items: baseline;
@@ -3474,23 +3478,20 @@ button {
 }
 
 /* -- Lingering leaderboard (horizontal bars, INACTIVE hue) -- */
+/* one grid for all the rows: bars can only be compared on tracks of one length */
 .lingerbars {
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px 10px;
 }
 .lingerbar {
-  display: grid;
-  grid-template-columns: 84px 1fr auto;
-  align-items: center;
-  gap: 10px;
+  display: contents;
 }
 .lingerbar__op {
   font-size: var(--fs-xs);
   color: var(--ink-dim);
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .lingerbar__track {
   position: relative;

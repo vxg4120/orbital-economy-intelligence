@@ -1,6 +1,7 @@
 import type { AuditSummary } from "../api/types";
-import { compact, fmtInt, fmtNum, fmtPct } from "../lib/format";
+import { fmtInt, fmtNum, fmtPct } from "../lib/format";
 import { daysToReach, deadlineStatus, monthYear, plusDays } from "../lib/deadline";
+import { longDate, plural } from "../lib/stories";
 import { Panel } from "./Panel";
 
 const INACTIVE = "var(--st-inactive)"; // reserved status hue for INACTIVE — the loitering objects
@@ -49,19 +50,12 @@ function KuiperMilestone({ summary }: { summary: AuditSummary }) {
   const short = !deadline.passed && projected < k.required;
   const missed = deadline.passed && shortfall > 0;
   const reachDays = daysToReach(k.deployed_total, k.required, k.deployed_last_30d);
-  const reachDate = reachDays === null ? null : plusDays(new Date(), reachDays);
-  const rate = `${fmtInt(k.deployed_last_30d)}/30d`;
-  const projTitle = deadline.passed
-    ? `Deadline ${k.deadline} passed ${deadline.daysSince}d ago with ${fmtInt(
-        atDeadline,
-      )} of ${fmtInt(k.required)} in orbit on that date (${fmtInt(k.deployed_total)} launched to date). At ${
-        rate
-      } the required count is reached ${
-        reachDate ? `~${reachDate}` : "never (no launches in the trailing 30 days)"
-      }.`
-    : `Linear projection: ${fmtInt(k.deployed_total)} now + ${rate} × ${
-        deadline.daysLeft
-      }d = ~${fmtInt(projected)} by ${k.deadline} (need ${fmtInt(k.required)}).`;
+  const due = `${longDate(k.deadline)}, ${k.deadline.slice(0, 4)}`;
+  const pace = (
+    <>
+      <span className="num">{fmtInt(k.deployed_last_30d)}</span> launched in the last 30 days
+    </>
+  );
 
   return (
     <Panel title="Amazon Leo milestone" meta={`FCC 50% · ${fmtInt(k.required)} by ${monthYear(k.deadline)}`}>
@@ -69,15 +63,12 @@ function KuiperMilestone({ summary }: { summary: AuditSummary }) {
         <div className="kuiper__head">
           <span className="kuiper__count num">{fmtInt(k.deployed_total)}</span>
           <span className="kuiper__req num">/ {fmtInt(k.required)} required</span>
-          <span
-            className={`countdown-chip${short || missed ? " is-short" : ""}`}
-            title={projTitle}
-          >
+          <span className={`countdown-chip${short || missed ? " is-short" : ""}`}>
             {deadline.passed
               ? missed
-                ? `▲ deadline passed · ${deadline.daysSince}d ago`
+                ? `▲ missed ${plural(deadline.daysSince, "day", "days")} ago`
                 : "deadline met"
-              : `${short ? "▲ " : ""}${deadline.daysLeft}d left`}
+              : `${short ? "▲ " : ""}${plural(deadline.daysLeft, "day", "days")} left`}
           </span>
         </div>
         <div
@@ -106,40 +97,43 @@ function KuiperMilestone({ summary }: { summary: AuditSummary }) {
             </>
           ) : null}
         </div>
-        <p className="hint" title={projTitle}>
-          {fmtPct(pct)} of the obligation ·{" "}
-          {deadline.passed ? (
+        <p className="hint">
+          {fmtPct(pct)} of the obligation.{" "}
+          {!deadline.passed ? (
             <>
-              deadline {k.deadline} passed <span className="num">{deadline.daysSince}</span>d ago,{" "}
-              {missed ? (
-                <>
-                  <span className="audit-warn">
-                    missed by <span className="num">{fmtInt(shortfall)}</span>
-                  </span>{" "}
-                  (<span className="num">{fmtInt(atDeadline)}</span> in orbit on that date) · at{" "}
-                  <span className="num">{rate}</span>,{" "}
-                  {reachDate ? (
-                    <>
-                      {fmtInt(k.required)} reached ~<span className="num">{reachDate}</span>
-                    </>
-                  ) : (
-                    "no launches in the trailing 30 days"
-                  )}
-                </>
+              With {pace}, about <span className="num">{fmtInt(projected)}</span> would be launched by{" "}
+              {due}:{" "}
+              <span className={short ? "audit-warn" : "audit-ok"}>
+                {short ? "short of target" : "on track"}
+              </span>
+              .
+            </>
+          ) : missed ? (
+            <>
+              The deadline of {due} was{" "}
+              <span className="audit-warn">
+                missed by <span className="num">{fmtInt(shortfall)}</span>
+              </span>{" "}
+              (<span className="num">{fmtInt(atDeadline)}</span> in orbit on that date).{" "}
+              {reachDays === null ? (
+                "None was launched in the last 30 days."
+              ) : reachDays === 0 ? (
+                "The required count has been reached since."
               ) : (
-                <span className="audit-ok">
-                  obligation met with <span className="num">{fmtInt(atDeadline)}</span> in orbit
-                  on that date
-                </span>
+                <>
+                  With {pace}, the required count would be reached around{" "}
+                  {monthYear(plusDays(new Date(), reachDays))}.
+                </>
               )}
             </>
           ) : (
             <>
-              projecting <span className="num">~{compact(projected)}</span> by {k.deadline} at{" "}
-              <span className="num">{rate}</span> —{" "}
-              <span className={short ? "audit-warn" : "audit-ok"}>
-                {short ? "short of target" : "on track"}
+              Deadline of {due}:{" "}
+              <span className="audit-ok">
+                obligation met with <span className="num">{fmtInt(atDeadline)}</span> in orbit on that
+                date
               </span>
+              .
             </>
           )}
         </p>

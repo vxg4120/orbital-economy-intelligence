@@ -54,3 +54,12 @@ def test_no_phone_rule_is_undone_by_a_plain_rule_further_down():
         if _undoes(other, name) and again[other] != value and "!important" not in value
     ]
     assert not lost, "\n".join(lost)
+
+
+def test_the_bars_of_the_lingering_payloads_share_one_grid():
+    # With a grid for each row, a longer number beside the bar left a shorter track under it, and
+    # the bars could not be compared.
+    rules = {selector: declared for _, at, selector, declared in _rules(
+        re.sub(r"/\*.*?\*/", "", SHEET.read_text("utf-8"), flags=re.S)) if not at}
+    assert rules[".lingerbars"]["display"] == "grid"
+    assert rules[".lingerbar"]["display"] == "contents"
