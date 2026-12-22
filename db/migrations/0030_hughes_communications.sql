@@ -5,7 +5,8 @@
 -- and 1996. What EchoStar bought in 2011 was a later company of the same name. The EchoStar page
 -- opened with two US Navy satellites it never owned.
 --
--- The seed now gives HCI an operator of its own, but the build only ever adds aliases, and
+-- The seed now gives HCI an operator of its own. The build takes a code of the seed's from the
+-- operator that had it before (seed_operators in scripts/build_graph.py) and no other alias, and
 -- enrichment stops at the (EchoStar, HCI) row it wrote itself, so the rows HCI left on EchoStar
 -- are removed here: the seed's 'gcat' code, and the 'gcat_orgs' rows for the code and for the
 -- names GCAT gives HCI. A name that another of EchoStar's codes also carries stays. The
