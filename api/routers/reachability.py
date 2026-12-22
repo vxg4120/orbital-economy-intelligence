@@ -14,7 +14,9 @@ Propagation notes: TEME positions from python-sgp4 (vectorized SatrecArray), rot
 GMST (IAU-82 form), topocentric az/el against a WGS84 observer. With nightly-refreshed GP the
 pass timing error is dominated by element age at roughly 1-3 km along-track per day, which at
 LEO ground speed is a fraction of a second per day of staleness: more than adequate for antenna
-pointing. Elements older than MAX_ELEMENT_AGE_DAYS are excluded rather than served stale.
+pointing. Elements older than MAX_ELEMENT_AGE_DAYS are excluded rather than served stale. So is
+everything that has come down: the last element set of a landed capsule stays young for two
+weeks, and the propagator would go on flying it.
 """
 
 from __future__ import annotations
@@ -81,7 +83,24 @@ FROM latest_gp g
 JOIN satellite s ON s.norad_id = g.norad_id
 LEFT JOIN tx ON tx.norad_cat_id = g.norad_id
 LEFT JOIN fcc ON fcc.norad_id = g.norad_id
-WHERE (NOT %(rf_only)s) OR tx.n > 0 OR fcc.n > 0
+WHERE ((NOT %(rf_only)s) OR tx.n > 0 OR fcc.n > 0)
+  AND (s.decay_date IS NULL OR s.decay_date > current_date)
+"""
+
+# One satellite by its number, with its newest element set if that is young enough. The satellite
+# comes first, so the answer can tell an object that has come down from one that nobody publishes
+# elements for. The decay rule is the sweep's own.
+_ONE_SATELLITE_SQL = """
+SELECT s.canonical_name, s.decay_date, s.decay_date <= current_date AS reentered,
+       g.norad_id, g.epoch, g.mean_motion, g.eccentricity, g.inclination,
+       g.ra_of_asc_node, g.arg_of_pericenter, g.mean_anomaly, g.bstar
+FROM satellite s
+LEFT JOIN LATERAL (
+    SELECT * FROM gp_elements e
+    WHERE e.norad_id = s.norad_id AND e.epoch >= now() - %(age_days)s * interval '1 day'
+    ORDER BY e.epoch DESC LIMIT 1
+) g ON true
+WHERE s.norad_id = %(norad)s
 """
 
 
@@ -305,17 +324,15 @@ def passes(
     Coarse 30-second scan over the window, which cannot miss a usable amateur pass (LEO passes
     above 10 degrees last minutes; a 15-second peak refinement is below element accuracy)."""
     with db.cursor() as cur:
-        cur.execute(
-            """
-            SELECT g.*, s.canonical_name FROM gp_elements g
-            JOIN satellite s ON s.norad_id = g.norad_id
-            WHERE g.norad_id = %(n)s AND g.epoch >= now() - %(age_days)s * interval '1 day'
-            ORDER BY g.epoch DESC LIMIT 1
-            """,
-            {"n": norad, "age_days": MAX_ELEMENT_AGE_DAYS},
-        )
+        cur.execute(_ONE_SATELLITE_SQL, {"norad": norad, "age_days": MAX_ELEMENT_AGE_DAYS})
         row = cur.fetchone()
     if row is None:
+        raise HTTPException(status_code=404, detail="no satellite with that norad id")
+    if row["reentered"]:
+        raise HTTPException(
+            status_code=404, detail=f"{row['canonical_name']} reentered on {row['decay_date']}"
+        )
+    if row["epoch"] is None:
         raise HTTPException(status_code=404, detail="no fresh elements for that norad id")
     sat = _build_satrec(row)
     now = dt.datetime.now(dt.timezone.utc)

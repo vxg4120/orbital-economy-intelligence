@@ -9,9 +9,17 @@ the horizon to an observer on the opposite side of the planet. No fixture data, 
 
 import datetime as dt
 import math
+import warnings
 
+import psycopg
 import pytest
 
+with warnings.catch_warnings():
+    warnings.simplefilter("ignore")
+    from fastapi.testclient import TestClient
+
+from api.deps import get_db
+from api.main import app
 from api.routers import reachability as rch
 from ingest import fcc_ssal, satnogs_db
 
@@ -143,13 +151,6 @@ def test_ssal_parse_rows_raises_without_header():
 def test_reachability_endpoint_contract(db_conn):
     """Contract over live data: parameters validate, geometry fields are sane, RF layers are
     lists, and the SatNOGS attribution is always present (CC BY-SA requires it)."""
-    import warnings
-
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        from fastapi.testclient import TestClient
-    from api.main import app
-
     client = TestClient(app)
     assert client.get("/api/reachability?lat=91&lon=0").status_code == 422
     r = client.get("/api/reachability?lat=34.05&lon=-118.24&min_elev=5")
@@ -168,13 +169,6 @@ def test_reachability_endpoint_contract(db_conn):
 
 @pytest.mark.db
 def test_passes_endpoint_contract(db_conn):
-    import warnings
-
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        from fastapi.testclient import TestClient
-    from api.main import app
-
     client = TestClient(app)
     with db_conn.cursor() as cur:
         cur.execute(
@@ -193,3 +187,115 @@ def test_passes_endpoint_contract(db_conn):
         assert p["peak_elevation_deg"] >= 10.0
         assert p["duration_s"] >= 30
     assert client.get("/api/reachability/passes?lat=0&lon=0&norad=999999999").status_code == 404
+
+
+# ---------------------------------------------------------------------------------------------
+# a sky of our own
+# ---------------------------------------------------------------------------------------------
+
+LON = -74.0
+LEO = 15.2  # rev/day, about 480 km up: a pass over the zenith lasts seven minutes above 10 degrees
+
+
+class Sky:
+    """TEMP tables that shadow the catalog on one connection, which the API is given in place of
+    its own: nothing is written to the shared database, and nothing in it is overhead here."""
+
+    def __init__(self, conn):
+        self.conn = conn
+        self.client = TestClient(app)
+        conn.row_factory = psycopg.rows.dict_row
+        conn.execute("""
+            CREATE TEMP TABLE satellite (LIKE satellite INCLUDING DEFAULTS);
+            CREATE TEMP TABLE gp_elements (LIKE gp_elements);
+            CREATE TEMP TABLE raw_satnogs_transmitters
+                (LIKE raw_satnogs_transmitters INCLUDING DEFAULTS);
+            CREATE TEMP TABLE satellite_fcc_authorization
+                (LIKE satellite_fcc_authorization INCLUDING DEFAULTS);
+            CREATE TEMP TABLE ingest_run (LIKE ingest_run INCLUDING DEFAULTS);
+            CREATE TEMP VIEW mv_latest_gp_element AS
+                SELECT DISTINCT ON (norad_id) * FROM gp_elements ORDER BY norad_id, epoch DESC;
+            INSERT INTO ingest_run (ingest_run_id, source, endpoint, started_at, status)
+                VALUES (1, 'satnogs', 'transmitters', now(), 'ok');
+        """)
+
+    def plant(self, norad, overhead, *, mean_motion=LEO, lon=LON, name=None, decayed=None,
+              transmitter=False, epoch=None):
+        """One satellite on an equatorial orbit that stands in the zenith over (0, lon) at
+        `overhead`. `epoch` dates its element set when that is not the same moment."""
+        row = {**_gso_row_over_longitude(lon, overhead), "norad_id": norad,
+               "mean_motion": mean_motion, "epoch": epoch or overhead}
+        # the orbit turns on its own axis in the days between the two, so ask where the satellite
+        # is at `overhead` and move it along the orbit by what is missing
+        jd, fr = rch._epoch_to_sgp4(overhead)
+        (x, y, _), wanted = rch._build_satrec(row).sgp4(jd, fr)[1], row["ra_of_asc_node"]
+        row["mean_anomaly"] = (wanted - math.degrees(math.atan2(y, x))) % 360.0
+        self.conn.execute(
+            "INSERT INTO satellite (satellite_id, norad_id, canonical_name, object_type, "
+            "decay_date, anchor_state) VALUES (%s, %s, %s, 'PAYLOAD', %s, 'anchored')",
+            (norad, norad, name or f"TEST {norad}", decayed))
+        columns = ", ".join(row)
+        self.conn.execute(
+            f"INSERT INTO gp_elements ({columns}, source) VALUES "
+            f"({', '.join(['%s'] * len(row))}, 'celestrak_gp')", list(row.values()))
+        if transmitter:
+            self.conn.execute(
+                "INSERT INTO raw_satnogs_transmitters (uuid, norad_cat_id, status, description, "
+                "ingest_run_id) VALUES (%s, %s, 'active', 'beacon', 1)", (f"u{norad}", norad))
+        return row
+
+    def sweep(self, **params):
+        rch._cache.clear()  # the candidates of the sweep before this plant
+        return self.client.get("/api/reachability", params={"lat": 0, "lon": LON, **params})
+
+    def passes(self, norad, **params):
+        return self.client.get("/api/reachability/passes",
+                               params={"lat": 0, "lon": LON, "norad": norad, **params})
+
+
+@pytest.fixture
+def sky(db_conn):
+    app.dependency_overrides[get_db] = lambda: db_conn
+    try:
+        yield Sky(db_conn)
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        rch._cache.clear()
+        db_conn.row_factory = None
+        db_conn.rollback()
+
+
+def _utcnow() -> dt.datetime:
+    return dt.datetime.now(dt.timezone.utc)
+
+
+@pytest.mark.db
+def test_a_satellite_that_came_down_is_neither_listed_nor_given_passes(sky):
+    """Its last element set stays young for two weeks after the landing, and the propagator goes
+    on flying it (Suomi NPP was second highest in the sky ten days after it came down)."""
+    now = _utcnow()
+    today = now.date()
+    zenith = now + dt.timedelta(seconds=30)
+    last_set = now - dt.timedelta(days=5)
+    for norad, decayed in ((700001, today - dt.timedelta(days=5)), (700002, today), (700003, None)):
+        sky.plant(norad, zenith, epoch=last_set, decayed=decayed, transmitter=True, name="CAPSULE")
+    for rf in ("only", "all"):
+        body = sky.sweep(rf=rf).json()
+        assert [v["norad_id"] for v in body["visible"]] == [700003], rf
+        assert body["candidates_screened"] == 1
+
+    gone = sky.passes(700001)
+    assert gone.status_code == 404
+    assert gone.json()["detail"] == f"CAPSULE reentered on {today - dt.timedelta(days=5)}"
+    assert sky.passes(700003).status_code == 200
+
+
+@pytest.mark.db
+def test_passes_say_why_there_are_none_to_compute(sky):
+    now = _utcnow()
+    sky.plant(700001, now, epoch=now - dt.timedelta(days=20))
+    old = sky.passes(700001)
+    assert (old.status_code, old.json()["detail"]) == (404, "no fresh elements for that norad id")
+    unknown = sky.passes(700002)
+    assert (unknown.status_code, unknown.json()["detail"]) == (
+        404, "no satellite with that norad id")
