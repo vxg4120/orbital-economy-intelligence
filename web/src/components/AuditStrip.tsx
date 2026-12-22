@@ -3,7 +3,7 @@ import { compact, fmtInt, fmtNum, fmtPct } from "../lib/format";
 import { daysToReach, deadlineStatus, monthYear, plusDays } from "../lib/deadline";
 import { Panel } from "./Panel";
 
-const INACTIVE = "#78828f"; // reserved status hue for INACTIVE — the loitering objects
+const INACTIVE = "var(--st-inactive)"; // reserved status hue for INACTIVE — the loitering objects
 
 /** The FCC's action on the July 2026 Kuiper milestone, read from the order itself (DA 26-553,
     released 2026-06-05). It applies to that one deadline, so the note shows only when the API's

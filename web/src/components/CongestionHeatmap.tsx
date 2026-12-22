@@ -3,11 +3,11 @@ import type { CongestionBin } from "../api/types";
 import { fmtInt } from "../lib/format";
 import { useWidth } from "../hooks/useWidth";
 
-/* Sequential blue ramp (theme --seq-1..6). Near-zero recedes to the surface;
-   density climbs light→bright. Buckets are log-scaled because orbital shells are
-   heavily skewed (one Starlink band dwarfs everything). */
-const RAMP = ["#14283c", "#17405f", "#1c5688", "#2472b3", "#3a92dd", "#62b4ff"];
-const EMPTY = "#0c1016";
+/* The theme's sequential ramp: near zero recedes to the surface, and density climbs from there (on
+   paper from pale to dark). Buckets are log-scaled because orbital shells are heavily skewed (one
+   Starlink band dwarfs everything). */
+const RAMP = [1, 2, 3, 4, 5, 6].map((step) => `var(--seq-${step})`);
+const EMPTY = "var(--seq-0)";
 const ALT_STEP = 50;
 const INC_STEP = 5;
 const INC_MAX = 180;

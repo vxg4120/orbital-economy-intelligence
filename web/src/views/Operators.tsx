@@ -52,23 +52,24 @@ const FLEET = {
 type FleetStatus = (typeof FLEET.filters.status)[number];
 
 const STATUS_FILL: Record<string, string> = {
-  ACTIVE: "#35d07a",
-  PARTIAL: "#4bb8c9",
-  SPARE: "#8595b0",
-  INACTIVE: "#78828f",
-  GRAVEYARD: "#9a8ce0",
-  DECAYED: "#c06a54",
-  UNKNOWN: "#626d7e",
+  ACTIVE: "var(--st-active)",
+  PARTIAL: "var(--st-partial)",
+  SPARE: "var(--st-spare)",
+  INACTIVE: "var(--st-inactive)",
+  GRAVEYARD: "var(--st-graveyard)",
+  DECAYED: "var(--st-decayed)",
+  UNKNOWN: "var(--st-unknown)",
 };
-// regime is an ordinal (altitude-ordered) bucket -> one-hue ramp, light rises with altitude.
-// NO_ELEMENTS (objects in orbit lacking an element set) is off-ramp -> a neutral slate so the
-// chart accounts for the whole fleet in orbit and its shares don't overstate the classified regimes.
+// regime is an ordinal (altitude-ordered) bucket -> one-hue ramp, one step up with altitude.
+// NO_ELEMENTS (objects in orbit lacking an element set) is off-ramp -> the hue of an unknown status,
+// so the chart accounts for the whole fleet in orbit and its shares don't overstate the classified
+// regimes.
 const REGIME_FILL: Record<string, string> = {
-  LEO: "#1c5688",
-  MEO: "#2472b3",
-  GEO: "#3a92dd",
-  HEO: "#62b4ff",
-  NO_ELEMENTS: "#5a6472",
+  LEO: "var(--seq-3)",
+  MEO: "var(--seq-4)",
+  GEO: "var(--seq-5)",
+  HEO: "var(--seq-6)",
+  NO_ELEMENTS: "var(--st-unknown)",
 };
 const REGIME_LABEL: Record<string, string> = {
   GEO: "GEO and above",
@@ -807,7 +808,7 @@ function MiniBar({ name, data, fills }: { name: string; data: BarDatum[]; fills:
             tick={{ style: { fontSize: "10px" } }}
           />
           <Tooltip
-            cursor={{ fill: "rgba(77,166,255,0.08)" }}
+            cursor={{ fill: "var(--signal-wash)" }}
             content={({ active, payload }) => {
               if (!active || !payload || payload.length === 0) return null;
               const d = payload[0].payload as BarDatum;
@@ -828,7 +829,7 @@ function MiniBar({ name, data, fills }: { name: string; data: BarDatum[]; fills:
           />
           <Bar dataKey="value" radius={[0, 3, 3, 0]} maxBarSize={16} isAnimationActive={false}>
             {data.map((d) => (
-              <RCell key={d.key} fill={fills[d.key] ?? "#626d7e"} />
+              <RCell key={d.key} fill={fills[d.key] ?? "var(--st-unknown)"} />
             ))}
             <LabelList dataKey="value" position="right" offset={6} formatter={fmtInt} className="minibar__val" />
           </Bar>
