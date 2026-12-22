@@ -179,8 +179,11 @@ the containers, so replacing one stops it halfway):
 cd ~/apps/space && git pull
 cd ~/apps/exodossier && git pull
 cd ~/apps/space/deploy && docker compose up -d --build
-docker compose logs --since 10m oei-api | grep -E 'apply |wait |!!'   # no output: no new migration
+docker compose logs --since 10m oei-api | grep -E 'apply |wait |!!|Uvicorn running'
 ```
+
+Repeat the last line until it shows `Uvicorn running`. Until then the container is still migrating
+and the orbital site is down. Each new migration has an `apply` line; without one there was none.
 
 The orbital container brings the schema up to date itself: on start it applies the new files in
 `db/migrations` (`scripts/migrate.py --wait 60`) and then serves. One migration runs at a time, so
