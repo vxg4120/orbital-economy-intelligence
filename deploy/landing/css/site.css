@@ -149,6 +149,11 @@ footer .row{display:flex; flex-wrap:wrap; gap:10px 26px; justify-content:space-b
 .article ol{padding-left:22px}
 .article li ul{margin-top:8px}
 .article code{font-family:var(--mono); font-size:.88em; background:var(--plate); padding:1px 5px}
+/* the list of guides at /blog/ */
+.article .posts{list-style:none; padding:0; margin:36px 0}
+.article .posts li{margin:0; padding:24px 0; border-top:1px solid var(--line)}
+.article .posts li:last-child{border-bottom:1px solid var(--line)}
+.article .posts h2{margin:0 0 8px; font-size:1.45rem; text-wrap:balance}
 /* article tables: addresses wrap at their hyphens so the table fits its column, and the .scroll box
    is only a fallback. Under 640px a .stack table turns each row into a small block (the row label,
    then one address per line), so a phone shows both addresses without scrolling sideways. */
