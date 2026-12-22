@@ -198,7 +198,7 @@ export function Buses() {
       // promises for every metric.
       key: "sort:compliance",
       header: "PMD 5y",
-      title: "Sort by post-mission disposal (reentered within 5 years of last seen active)",
+      title: "Sort by post-mission disposal (from low Earth orbit within 5 years of last seen active)",
       num: true,
       sortable: true,
       render: (r) => (
