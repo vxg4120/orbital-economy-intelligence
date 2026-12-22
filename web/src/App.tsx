@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useState } from "react";
 import { NavLink, Route, Routes, useLocation } from "react-router-dom";
 import { getStats, MOCK } from "./api/client";
 import { useApi } from "./hooks/useApi";
+import { useRailScroll } from "./hooks/useRailScroll";
 import { useRouteScroll } from "./hooks/useRouteScroll";
 import { compact, fmtInt, fmtPct } from "./lib/format";
 import { Colophon } from "./components/Colophon";
@@ -26,6 +27,7 @@ const Review = lazy(() => import("./views/Review").then((m) => ({ default: m.Rev
 const ReviewCase = lazy(() => import("./views/ReviewCase").then((m) => ({ default: m.ReviewCase })));
 const Starlink = lazy(() => import("./views/Starlink").then((m) => ({ default: m.Starlink })));
 const Filings = lazy(() => import("./views/Filings").then((m) => ({ default: m.Filings })));
+const Reentries = lazy(() => import("./views/Reentries").then((m) => ({ default: m.Reentries })));
 const NotFound = lazy(() => import("./views/NotFound").then((m) => ({ default: m.NotFound })));
 
 const NAV = [
@@ -38,6 +40,7 @@ const NAV = [
   { to: "/reachability", idx: "06", name: "Reachability", end: false },
   { to: "/filings", idx: "07", name: "Filings", end: false },
   { to: "/starlink", idx: "08", name: "Starlink", end: false },
+  { to: "/reentries", idx: "09", name: "Reentries", end: false },
 ];
 
 function Clock() {
@@ -95,6 +98,8 @@ export default function App() {
   useEffect(() => maybeAutoStartTour(), []);
   useEffect(() => revealFocus(), []);
 
+  const rail = useRailScroll();
+
   return (
     <div className="app">
       <RouteMeta />
@@ -124,7 +129,7 @@ export default function App() {
         </button>
       </header>
 
-      <nav className="rail" aria-label="Views">
+      <nav className="rail" aria-label="Views" ref={rail}>
         <div className="rail__nav" data-tour="nav">
           {NAV.map((n) => (
             <NavLink
@@ -167,6 +172,7 @@ export default function App() {
             <Route path="/reachability" element={<Reachability />} />
             <Route path="/filings" element={<Filings />} />
             <Route path="/starlink" element={<Starlink />} />
+            <Route path="/reentries" element={<Reentries />} />
             <Route path="*" element={<NotFound />} />
           </Routes>
         </Suspense>

@@ -428,6 +428,9 @@ export function ComingDown({ s }: { s: StoriesResponse }) {
           ? " For a satellite deployed from the ISS, the time up counts from its release from the station, as GCAT records it, because SATCAT gives these satellites the station's 1998 launch date."
           : ""}
       </p>
+      <Link to="/reentries" className="story__more">
+        What is predicted to come down next
+      </Link>
     </Panel>
   );
 }
@@ -533,6 +536,11 @@ export function ReenteringSoon({ r }: { r: UpcomingReentries }) {
         {r.as_of ? `, and the newest prediction in this set was issued on ${longDate(r.as_of)}` : ""}. A prediction never
         changes a decay date on this site. Starlink is a name match.
       </p>
+      {r.rows.length > 0 ? (
+        <Link to="/reentries" className="story__more">
+          All predicted reentries, week by week
+        </Link>
+      ) : null}
     </Panel>
   );
 }

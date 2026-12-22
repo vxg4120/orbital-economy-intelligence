@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { StaticRouter } from "react-router-dom/server";
-import { ReenteringSoon, soonLead } from "../components/Stories";
-import type { UpcomingReentries } from "../api/types";
+import { ComingDown, ReenteringSoon, soonLead } from "../components/Stories";
+import type { StoriesResponse, UpcomingReentries } from "../api/types";
 import fixture from "../api/fixtures/reentries_upcoming.json";
+import stories from "../api/fixtures/stories.json";
 
 const base = fixture as UpcomingReentries;
 const html = (r: UpcomingReentries) =>
@@ -103,5 +104,24 @@ describe("ReenteringSoon", () => {
 
   it("uses no en or em dashes in its copy", () => {
     expect(html(base)).not.toMatch(/[\u2013\u2014]/);
+  });
+});
+
+/** The panels print a few names; the page has every object (views/Reentries.tsx). */
+describe("the way to the page with every prediction", () => {
+  const link = (text: string) => `<a class="story__more" href="/reentries">${text}</a>`;
+
+  it("starts at both of the Overview's panels on reentries", () => {
+    expect(html(base)).toContain(link("All predicted reentries, week by week"));
+    const down = renderToStaticMarkup(
+      <StaticRouter location="/">
+        <ComingDown s={stories as unknown as StoriesResponse} />
+      </StaticRouter>,
+    );
+    expect(down).toContain(link("What is predicted to come down next"));
+  });
+
+  it("is not offered under an empty set, which the panel has already said", () => {
+    expect(html(empty)).not.toContain("/reentries");
   });
 });

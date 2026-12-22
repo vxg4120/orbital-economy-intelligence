@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Pager, pastTheEnd } from "../components/DataTable";
+import { DataTable, Pager, pastTheEnd } from "../components/DataTable";
 import { Async } from "../components/States";
 
 const noop = () => {};
@@ -113,5 +113,27 @@ describe("Async with a kept list", () => {
     const html = renderToStaticMarkup(<Async state={state}>{list}</Async>);
     expect(html).not.toContain("reloading");
     expect(html).toContain("state--loading");
+  });
+});
+
+/** The page of predicted reentries heads its rows week by week. */
+describe("DataTable groups", () => {
+  const columns = [{ key: "n", header: "N", render: (x: { n: number }) => x.n }, { key: "m", header: "M", render: () => "m" }];
+  const rows = [{ n: 1 }, { n: 2 }, { n: 11 }];
+  const table = (groups?: { key: (x: { n: number }) => string; heading: (run: { n: number }[]) => string }) =>
+    renderToStaticMarkup(<DataTable columns={columns} rows={rows} rowKey={(x) => x.n} groups={groups} />);
+
+  it("puts each run of rows under a heading that names it to a screen reader", () => {
+    const html = table({ key: (x) => String(Math.floor(x.n / 10)), heading: (run) => `${run.length} from ${run[0].n}` });
+    expect(html.match(/<tbody>/g)).toHaveLength(2);
+    expect(html).toContain(
+      '<tr class="dtable__group"><th colSpan="2" scope="rowgroup"><span>2 from 1</span></th></tr><tr><td>1</td>',
+    );
+    expect(html).toContain('<span>1 from 11</span></th></tr><tr><td>11</td>');
+  });
+
+  it("leaves a table without groups in one body", () => {
+    expect(table().match(/<tbody>/g)).toHaveLength(1);
+    expect(table()).not.toContain("dtable__group");
   });
 });

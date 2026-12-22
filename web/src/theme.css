@@ -857,6 +857,39 @@ button {
 .dtable--zebra tbody tr:nth-child(even) {
   background: rgba(255, 255, 255, 0.012);
 }
+/* a heading between rows (DataTable's groups). It spans the table, and its words stay at the left
+   edge while the columns scroll sideways */
+.dtable tbody tr.dtable__group,
+.dtable tbody tr.dtable__group:hover {
+  background: var(--surface-2);
+}
+.dtable__group th {
+  padding: 9px 12px;
+  text-align: left;
+  font-weight: 400;
+  color: var(--ink);
+  border-bottom: 1px solid var(--rule-2);
+}
+.dtable__group th > span {
+  display: inline-block;
+  position: sticky;
+  left: 12px;
+}
+@media (max-width: 560px) {
+  /* it is its row's first cell, but spans it all: not the cell that stickyFirst pins */
+  .table-wrap--sticky-first .dtable__group th:first-child {
+    position: static;
+    max-width: none;
+    overflow: visible;
+    background: none;
+    box-shadow: none;
+  }
+  /* and it wraps at the edge of the screen, not at the edge of the table */
+  .dtable__group th > span {
+    max-width: calc(100vw - 2 * var(--pad) - 26px);
+    white-space: normal;
+  }
+}
 
 /* ingest ledger run state */
 .run-state {
@@ -3524,6 +3557,48 @@ button {
   width: 118px;
   min-width: 0;
 }
+/* the field that chooses a satellite keeps a phone's whole line, and the chip beside it wraps */
+.reach-controls .searchbar {
+  flex-basis: 300px;
+}
+.reach-controls .searchbar input {
+  min-width: 0;
+}
+/* a sentence of the page's own: which satellite waits for a place, when it comes over, why it
+   does not. One step up from the hints around it, because it is the answer */
+.reach-line {
+  margin: 0 0 10px;
+  font-size: var(--fs-base);
+  line-height: 1.5;
+  color: var(--ink);
+  max-width: 76ch;
+}
+.reach-results {
+  max-height: 300px;
+  margin-top: 6px;
+  border-top: 1px solid var(--rule);
+}
+/* the satellite chosen by name, under the field that chose it */
+.reach-chosen {
+  margin-top: 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--rule);
+}
+.reach-chosen__head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-bottom: 10px;
+}
+.reach-chosen__name {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--fs-lg);
+  font-weight: 560;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
 /* the selected sweep row stays marked while its detail row is open below it */
 .dtable tbody tr.reach-row.is-open,
 .dtable tbody tr.reach-row.is-open:hover {
@@ -3546,13 +3621,26 @@ button {
   background: linear-gradient(180deg, var(--surface-2), var(--surface) 70%);
   padding: 14px;
 }
+@media (max-width: 560px) {
+  /* the sweep is wider than a phone and scrolls sideways; what a row opens stays in view */
+  .reach-detail {
+    position: sticky;
+    left: 0;
+    max-width: calc(100vw - 2 * var(--pad) - 2px);
+  }
+}
+/* the schedule beside the radio layers where its five columns fit, above them where they do not */
 .reach-detail__cols {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--pad);
 }
 .reach-detail__cols > * {
+  flex: 2 1 380px;
   min-width: 0;
+}
+.reach-detail__cols > :first-child {
+  flex: 3 1 620px;
 }
 .reach-detail__head {
   display: flex;
@@ -3571,6 +3659,8 @@ button {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  /* a SatNOGS citation can be a bare address of a hundred characters */
+  overflow-wrap: anywhere;
 }
 .tx:last-child {
   border-bottom: none;
@@ -3601,9 +3691,56 @@ button {
   border-top: 1px solid var(--rule);
   padding-top: 10px;
 }
-@media (max-width: 900px) {
-  .reach-detail__cols {
-    grid-template-columns: 1fr;
+
+/* =============================================================================
+   Predicted reentries (views/Reentries.tsx)
+   ============================================================================= */
+.reentries__intro {
+  padding: 14px 14px 0;
+}
+.reentries__intro .story__lead {
+  margin-bottom: 8px;
+}
+.reentries__intro .hint {
+  margin: 0 0 8px;
+}
+.reentries__filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 24px;
+  border-bottom: 1px solid var(--rule-2);
+}
+.reentries__filters .tabs {
+  border-bottom: none;
+  max-width: 100%;
+}
+/* an owner's name can run to sixty characters and would push the last columns off a tablet */
+.reentries__owner {
+  display: inline-block;
+  min-width: 22ch;
+  white-space: normal;
+}
+@media (pointer: coarse) {
+  /* the tap box of the other links in table cells (.dtable td a.mono-hi) */
+  .reentries td a {
+    display: inline-block;
+    max-width: 100%;
+    padding: 10px 0;
+    margin: -10px 0;
+  }
+  .reentries td:first-child a {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    vertical-align: bottom;
+  }
+}
+@media (max-width: 560px) {
+  /* most names are Starlinks that differ in the last digits, so the pinned column holds those */
+  .reentries .table-wrap--sticky-first {
+    scroll-padding-inline-start: 54vw;
+  }
+  .reentries .table-wrap--sticky-first td:first-child {
+    max-width: 54vw;
   }
 }
 
@@ -3763,6 +3900,19 @@ button {
 }
 .story__hint {
   margin: 12px 0 0;
+}
+/* the way from a panel to the page that has all of it */
+.story__more {
+  display: inline-block;
+  margin-top: 12px;
+  font-size: var(--fs-sm);
+}
+@media (pointer: coarse) {
+  .story__more {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
 }
 .stories-row {
   align-items: start;

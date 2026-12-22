@@ -26,6 +26,8 @@ describe("route table", () => {
       "/buses/:slug?",
       "/reachability",
       "/filings",
+      "/starlink",
+      "/reentries",
       "*",
     ]) {
       expect(patterns).toContain(p);

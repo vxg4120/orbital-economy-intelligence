@@ -30,9 +30,9 @@ const STEPS: DriveStep[] = [
   {
     element: '[data-tour="nav"]',
     popover: {
-      title: "Eight sections",
+      title: "Ten sections",
       description:
-        "Overview is where you are now. Resolver looks up one object, Conflicts shows where the catalogs disagree, Operators maps who owns what, and Review is where hard identity cases get a human verdict. Buses scores spacecraft platforms, Reachability shows what is overhead from a spot on Earth, and Filings is the FCC's queue of pending space-station applications.",
+        "Overview is where you are now. Resolver looks up one object, Conflicts shows where the catalogs disagree, Operators maps who owns what, and Review is where hard identity cases get a human verdict. Buses scores spacecraft platforms, Reachability shows what is overhead from a spot on Earth, and Filings is the FCC's queue of pending space-station applications. Starlink counts the largest fleet, and Reentries lists what is predicted to come down next.",
       side: "right",
       align: "start",
     },
@@ -104,7 +104,7 @@ export function startTour(): void {
     prevBtnText: "← Back",
     doneBtnText: "Done",
   });
-  // Under 900px the rail is a horizontal strip wider than the screen (1068px of nav in
+  // Under 900px the rail is a horizontal strip wider than the screen (885px of nav in
   // 390px), so a step spotlighting the whole strip points at mostly off-screen items:
   // skip it there. The Resolver step still anchors on its own (visible) nav item.
   const narrow = window.matchMedia("(max-width: 900px)").matches;

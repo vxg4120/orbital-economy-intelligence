@@ -66,7 +66,7 @@
       "end": true,
       "changefreq": "daily",
       "title": "Reachability · Orbital Economy Terminal",
-      "description": "This page lists nearly every active satellite above your horizon right now, which it computes for a spot on Earth from public GP element sets no more than 14 days old, and it adds the transmitters that SatNOGS records for each one and its next passes."
+      "description": "This page lists nearly every active satellite above your horizon right now, which it computes for a spot on Earth from public GP element sets no more than 14 days old, with the transmitters that SatNOGS records for each one. Choose any satellite and it says when that one comes over next."
     },
     {
       "pattern": "/filings",
@@ -74,6 +74,13 @@
       "changefreq": "daily",
       "title": "Filings · Orbital Economy Terminal",
       "description": "This page lists pending FCC space-station applications from IBFS bulk data and harvested ICFS documents. A new application can describe satellites that are not in any tracking catalog yet, and a modification or temporary authority can concern a satellite that is already in orbit."
+    },
+    {
+      "pattern": "/reentries",
+      "end": true,
+      "changefreq": "daily",
+      "title": "Predicted reentries · Orbital Economy Terminal",
+      "description": "This page lists every satellite, rocket body and piece of debris that Space-Track predicts will reenter in the next 60 days, week by week, with its owner and the date the prediction was issued. New predictions are issued once a week."
     },
     {
       "pattern": "*",

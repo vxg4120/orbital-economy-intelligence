@@ -14,7 +14,9 @@ Propagation notes: TEME positions from python-sgp4 (vectorized SatrecArray), rot
 GMST (IAU-82 form), topocentric az/el against a WGS84 observer. With nightly-refreshed GP the
 pass timing error is dominated by element age at roughly 1-3 km along-track per day, which at
 LEO ground speed is a fraction of a second per day of staleness: more than adequate for antenna
-pointing. Elements older than MAX_ELEMENT_AGE_DAYS are excluded rather than served stale.
+pointing. Elements older than MAX_ELEMENT_AGE_DAYS are excluded rather than served stale. So is
+everything that has come down: the last element set of a landed capsule stays young for two
+weeks, and the propagator would go on flying it.
 """
 
 from __future__ import annotations
@@ -33,6 +35,9 @@ from api.deps import get_db
 router = APIRouter(prefix="/reachability", tags=["reachability"])
 
 MAX_ELEMENT_AGE_DAYS = 14
+# Everything above the horizon of one place is about 1,200 rows at the most today (min_elev 0,
+# rf=all, London). The answer is cut above this, and visible_total says by how much.
+MAX_VISIBLE = 2000
 _CACHE_TTL_S = 600
 _DEG = math.pi / 180.0
 
@@ -81,7 +86,24 @@ FROM latest_gp g
 JOIN satellite s ON s.norad_id = g.norad_id
 LEFT JOIN tx ON tx.norad_cat_id = g.norad_id
 LEFT JOIN fcc ON fcc.norad_id = g.norad_id
-WHERE (NOT %(rf_only)s) OR tx.n > 0 OR fcc.n > 0
+WHERE ((NOT %(rf_only)s) OR tx.n > 0 OR fcc.n > 0)
+  AND (s.decay_date IS NULL OR s.decay_date > current_date)
+"""
+
+# One satellite by its number, with its newest element set if that is young enough. The satellite
+# comes first, so the answer can tell an object that has come down from one that nobody publishes
+# elements for. The decay rule is the sweep's own.
+_ONE_SATELLITE_SQL = """
+SELECT s.canonical_name, s.decay_date, s.decay_date <= current_date AS reentered,
+       g.norad_id, g.epoch, g.mean_motion, g.eccentricity, g.inclination,
+       g.ra_of_asc_node, g.arg_of_pericenter, g.mean_anomaly, g.bstar
+FROM satellite s
+LEFT JOIN LATERAL (
+    SELECT * FROM gp_elements e
+    WHERE e.norad_id = s.norad_id AND e.epoch >= now() - %(age_days)s * interval '1 day'
+    ORDER BY e.epoch DESC LIMIT 1
+) g ON true
+WHERE s.norad_id = %(norad)s
 """
 
 
@@ -243,26 +265,36 @@ def visible_now(
     alt_m: float = Query(0.0, ge=-500, le=9000),
     min_elev: float = Query(10.0, ge=0, le=90),
     rf: str = Query("only", pattern="^(only|all)$"),
-    limit: int = Query(100, ge=1, le=500),
+    limit: int = Query(100, ge=1, le=MAX_VISIBLE),
 ):
     """Satellites above min_elev right now, highest first, with their RF layers attached.
 
     rf=only (default) restricts to satellites with an active SatNOGS transmitter or an FCC
     authorization, which is the question the endpoint exists to answer; rf=all screens every
     satellite with fresh elements, useful for orientation but silent on receivability.
+
+    ``visible`` holds the highest ``limit`` of them and ``visible_total`` counts them all, so a
+    reader can say what a cut list leaves out.
     """
     rows, sats = _candidates(db, rf_only=(rf == "only"))
-    if not rows:
-        return {"observer": {"lat": lat, "lon": lon, "alt_m": alt_m}, "visible": [],
-                "note": "no candidates with fresh elements", "attribution": SATNOGS_ATTRIBUTION}
     now = dt.datetime.now(dt.timezone.utc)
-    jd, fr = jday(now.year, now.month, now.day, now.hour, now.minute,
-                  now.second + now.microsecond / 1e6)
+    answer = {
+        "observer": {"lat": lat, "lon": lon, "alt_m": alt_m, "min_elev": min_elev},
+        "computed_at": now.isoformat(),
+        "candidates_screened": len(rows),
+        "visible_total": 0,
+        "visible": [],
+        "attribution": SATNOGS_ATTRIBUTION,
+    }
+    if not rows:
+        return answer | {"note": "no candidates with fresh elements"}
+    jd, fr = _epoch_to_sgp4(now)
     err, r_teme, _ = sats.sgp4(np.array([jd]), np.array([fr]))
     r = r_teme[:, 0, :]
     ok = err[:, 0] == 0
     az, el, rng = _az_el_range(r, np.array([jd + fr]), lat, lon, alt_m)
-    visible_idx = [i for i in np.argsort(-el) if ok[i] and el[i] >= min_elev][:limit]
+    above = [i for i in np.argsort(-el) if ok[i] and el[i] >= min_elev]
+    visible_idx = above[:limit]
     ids = [int(rows[i]["norad_id"]) for i in visible_idx]
     rf_map = _rf_payload(db, ids)
     visible = []
@@ -281,13 +313,97 @@ def visible_now(
                 "fcc": rf_map[n]["fcc_authorizations"],
             }
         )
-    return {
-        "observer": {"lat": lat, "lon": lon, "alt_m": alt_m, "min_elev": min_elev},
-        "computed_at": now.isoformat(),
-        "candidates_screened": len(rows),
-        "visible": visible,
-        "attribution": SATNOGS_ATTRIBUTION,
-    }
+    return answer | {"visible_total": len(above), "visible": visible}
+
+
+# ---------------------------------------------------------------------------------------------
+# passes of one satellite
+# ---------------------------------------------------------------------------------------------
+
+_SCAN_STEP_S = 30
+_DAY_S = 86400
+
+
+def _pass_windows(row: dict, now: dt.datetime, hours: int, lat: float, lon: float, alt_m: float,
+                  min_elev: float) -> list[dict]:
+    """Every pass that is up at some moment of the next ``hours``, whole, in order of time.
+
+    A pass can have begun before it is asked for (the page opens a schedule from a satellite that
+    is overhead) or go on after the window closes. Cut there, it would show the moment of the
+    request as a rise, the best that is left as its peak and the end of the window as a set. So
+    the scan begins one orbit before now, ends one orbit after the window, a day at most, and
+    drops the passes that are over by now or begin too late.
+
+    The scan takes a look every 30 seconds, which finds every pass worth pointing at (above 10
+    degrees they last for minutes, even in low orbits). Each rise, peak and set is then looked up
+    to the second: near the zenith a satellite moves more than a degree per second, so the best of
+    the 30-second looks can miss a peak by 10 degrees and more. The looks are counted from a fixed
+    instant and not from the request, so the same pass always gets the same times."""
+    sat = SatrecArray([_build_satrec(row)])
+    lead_s = min(_DAY_S / float(row["mean_motion"]), _DAY_S)
+    begin = math.floor((now.timestamp() - lead_s) / _SCAN_STEP_S) * _SCAN_STEP_S
+    start = dt.datetime.fromtimestamp(begin, dt.timezone.utc)
+    now_s = now.timestamp() - begin
+    close_s = now_s + hours * 3600
+
+    def look(seconds: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Azimuth and elevation so many seconds after the start of the scan."""
+        jd, fr = _epoch_to_sgp4(start)
+        fr = fr + seconds / _DAY_S
+        err, r_teme, _ = sat.sgp4(np.full(len(seconds), jd), fr)
+        az, el, _ = _az_el_range(r_teme[0], jd + fr, lat, lon, alt_m)
+        # where the propagator gives up there is nothing to point at
+        return az, np.where(err[0] == 0, el, -90.0)
+
+    grid = np.arange(0, math.ceil((close_s + lead_s) / _SCAN_STEP_S) + 1) * _SCAN_STEP_S
+    el = look(grid)[1]
+    up = np.concatenate(([False], el >= min_elev, [False]))
+    turns = np.flatnonzero(up[1:] != up[:-1])
+
+    out = []
+    for first, after in zip(turns[::2], turns[1::2]):
+        last = after - 1
+        at_start, at_end = first == 0, last == len(grid) - 1
+        always_up = bool(at_start and at_end)
+        if always_up:
+            # it neither rises nor sets, so its times are the window's
+            first, last = int(now_s // _SCAN_STEP_S), int(close_s // _SCAN_STEP_S)
+        peak = first + int(np.argmax(el[first:last + 1]))
+        near = np.unique(np.concatenate(
+            [grid[i] + np.arange(-_SCAN_STEP_S, _SCAN_STEP_S + 1) for i in (first, peak, last)]
+        ))
+        low, high = (grid[first], grid[last]) if always_up else (0, grid[-1])
+        near = near[(near >= low) & (near <= high)]
+        near_az, near_el = look(near)
+        seen = np.flatnonzero(near_el >= min_elev)
+        rise, top, down = seen[0], seen[np.argmax(near_el[seen])], seen[-1]
+        rise_s, set_s = int(near[rise]), int(near[down])
+        if not always_up and (set_s < now_s or rise_s > close_s):
+            continue
+
+        def moment(i: int) -> str:
+            return (start + dt.timedelta(seconds=int(near[i]))).isoformat()
+
+        out.append(
+            {
+                "rise": moment(rise),
+                "rise_azimuth_deg": round(float(near_az[rise]), 1),
+                "peak": moment(top),
+                "peak_elevation_deg": round(float(near_el[top]), 1),
+                "peak_azimuth_deg": round(float(near_az[top]), 1),
+                "set": moment(down),
+                "set_azimuth_deg": round(float(near_az[down]), 1),
+                "duration_s": set_s - rise_s,
+                "in_progress": always_up or rise_s <= now_s,
+                # above the floor through the whole scan: rise and set are the window's edges
+                "always_up": always_up,
+                # up already when the scan began, or still when it ended: that time is the edge
+                # of the scan, and the real one lies beyond it
+                "up_at_start": bool(at_start),
+                "up_at_end": bool(at_end),
+            }
+        )
+    return out
 
 
 @router.get("/passes")
@@ -300,60 +416,23 @@ def passes(
     hours: int = Query(24, ge=1, le=72),
     min_elev: float = Query(10.0, ge=0, le=90),
 ):
-    """Pass windows for one satellite: rise, peak, set, with azimuths for antenna pointing.
-
-    Coarse 30-second scan over the window, which cannot miss a usable amateur pass (LEO passes
-    above 10 degrees last minutes; a 15-second peak refinement is below element accuracy)."""
+    """Passes of one satellite over the next ``hours``: rise, peak and set, with the azimuths to
+    point an antenna at. A pass that is under way keeps the rise and the peak it had
+    (``in_progress``); a satellite that never sets here is one entry, ``always_up``. See
+    _pass_windows for the rest of the flags."""
     with db.cursor() as cur:
-        cur.execute(
-            """
-            SELECT g.*, s.canonical_name FROM gp_elements g
-            JOIN satellite s ON s.norad_id = g.norad_id
-            WHERE g.norad_id = %(n)s AND g.epoch >= now() - %(age_days)s * interval '1 day'
-            ORDER BY g.epoch DESC LIMIT 1
-            """,
-            {"n": norad, "age_days": MAX_ELEMENT_AGE_DAYS},
-        )
+        cur.execute(_ONE_SATELLITE_SQL, {"norad": norad, "age_days": MAX_ELEMENT_AGE_DAYS})
         row = cur.fetchone()
     if row is None:
+        raise HTTPException(status_code=404, detail="no satellite with that norad id")
+    if row["reentered"]:
+        raise HTTPException(
+            status_code=404, detail=f"{row['canonical_name']} reentered on {row['decay_date']}"
+        )
+    if row["epoch"] is None:
         raise HTTPException(status_code=404, detail="no fresh elements for that norad id")
-    sat = _build_satrec(row)
     now = dt.datetime.now(dt.timezone.utc)
-    step_s = 30.0
-    n_steps = int(hours * 3600 / step_s)
-    jd0, fr0 = jday(now.year, now.month, now.day, now.hour, now.minute, float(now.second))
-    fr = fr0 + np.arange(n_steps) * (step_s / 86400.0)
-    jd = np.full(n_steps, jd0)
-    err, r_teme, _ = SatrecArray([sat]).sgp4(jd, fr)
-    az, el, rng = _az_el_range(r_teme[0], jd + fr, lat, lon, alt_m)
-    above = el >= min_elev
-    out = []
-    i = 0
-    while i < n_steps:
-        if above[i] and err[0][i] == 0:
-            j = i
-            while j + 1 < n_steps and above[j + 1]:
-                j += 1
-            seg = slice(i, j + 1)
-            peak = i + int(np.argmax(el[seg]))
-            t0 = now + dt.timedelta(seconds=i * step_s)
-            t1 = now + dt.timedelta(seconds=j * step_s)
-            tp = now + dt.timedelta(seconds=peak * step_s)
-            out.append(
-                {
-                    "rise": t0.isoformat(),
-                    "rise_azimuth_deg": round(float(az[i]), 1),
-                    "peak": tp.isoformat(),
-                    "peak_elevation_deg": round(float(el[peak]), 1),
-                    "peak_azimuth_deg": round(float(az[peak]), 1),
-                    "set": t1.isoformat(),
-                    "set_azimuth_deg": round(float(az[j]), 1),
-                    "duration_s": int((j - i) * step_s),
-                }
-            )
-            i = j + 1
-        else:
-            i += 1
+    windows = _pass_windows(row, now, hours, lat, lon, alt_m, min_elev)
     rf_map = _rf_payload(db, [norad])
     return {
         "norad_id": norad,
@@ -361,7 +440,7 @@ def passes(
         "observer": {"lat": lat, "lon": lon, "alt_m": alt_m, "min_elev": min_elev},
         "window_hours": hours,
         "element_epoch": row["epoch"].isoformat(),
-        "passes": out,
+        "passes": windows,
         "satnogs": rf_map[norad]["transmitters"],
         "fcc": rf_map[norad]["fcc_authorizations"],
         "attribution": SATNOGS_ATTRIBUTION,

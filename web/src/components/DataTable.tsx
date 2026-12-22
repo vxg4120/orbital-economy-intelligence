@@ -17,6 +17,12 @@ export interface SortSpec {
   dir: "asc" | "desc";
 }
 
+/** Rows under headings of their own. The rows that share a heading must follow each other. */
+export interface RowGroups<Row> {
+  key: (row: Row) => string;
+  heading: (rows: Row[]) => ReactNode;
+}
+
 interface DataTableProps<Row> {
   columns: Column<Row>[];
   rows: Row[];
@@ -27,6 +33,20 @@ interface DataTableProps<Row> {
   zebra?: boolean;
   /** Pin the first column while the rest scrolls sideways (phones only, see theme.css). */
   stickyFirst?: boolean;
+  groups?: RowGroups<Row>;
+}
+
+/** Cut the rows where their group changes; a table without groups is one run. */
+function runs<Row>(rows: Row[], groups?: RowGroups<Row>): { key: string; rows: Row[] }[] {
+  if (!groups) return [{ key: "", rows }];
+  const out: { key: string; rows: Row[] }[] = [];
+  for (const row of rows) {
+    const key = groups.key(row);
+    const last = out[out.length - 1];
+    if (last?.key === key) last.rows.push(row);
+    else out.push({ key, rows: [row] });
+  }
+  return out;
 }
 
 /** Dense hairline table. Numeric columns are right-aligned tabular. When
@@ -40,6 +60,7 @@ export function DataTable<Row>({
   onSort,
   zebra,
   stickyFirst,
+  groups,
 }: DataTableProps<Row>) {
   return (
     <div className={`table-wrap${stickyFirst ? " table-wrap--sticky-first" : ""}`}>
@@ -84,41 +105,50 @@ export function DataTable<Row>({
             })}
           </tr>
         </thead>
-        <tbody>
-          {rows.map((row) => {
-            const clickable = Boolean(onRowClick);
-            return (
-              // Keep the native row semantics (role="row") so screen readers still
-              // associate cells with their column headers; the row stays clickable and
-              // Enter/Space-activatable via tabIndex + onKeyDown, no role override.
-              <tr
-                key={rowKey(row)}
-                className={clickable ? "is-link" : undefined}
-                onClick={onRowClick ? () => onRowClick(row) : undefined}
-                tabIndex={clickable ? 0 : undefined}
-                onKeyDown={
-                  onRowClick
-                    ? (e) => {
-                        // a key on a link or control inside the row (a receipt link) is that
-                        // control's own activation, not the row's
-                        if (e.target !== e.currentTarget) return;
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.preventDefault();
-                          onRowClick(row);
-                        }
-                      }
-                    : undefined
-                }
-              >
-                {columns.map((c) => (
-                  <td key={c.key} className={c.num ? "is-num" : undefined}>
-                    {c.render(row)}
-                  </td>
-                ))}
+        {runs(rows, groups).map((run) => (
+          <tbody key={run.key}>
+            {groups ? (
+              <tr className="dtable__group">
+                <th colSpan={columns.length} scope="rowgroup">
+                  <span>{groups.heading(run.rows)}</span>
+                </th>
               </tr>
-            );
-          })}
-        </tbody>
+            ) : null}
+            {run.rows.map((row) => {
+              const clickable = Boolean(onRowClick);
+              return (
+                // Keep the native row semantics (role="row") so screen readers still
+                // associate cells with their column headers; the row stays clickable and
+                // Enter/Space-activatable via tabIndex + onKeyDown, no role override.
+                <tr
+                  key={rowKey(row)}
+                  className={clickable ? "is-link" : undefined}
+                  onClick={onRowClick ? () => onRowClick(row) : undefined}
+                  tabIndex={clickable ? 0 : undefined}
+                  onKeyDown={
+                    onRowClick
+                      ? (e) => {
+                          // a key on a link or control inside the row (a receipt link) is that
+                          // control's own activation, not the row's
+                          if (e.target !== e.currentTarget) return;
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            onRowClick(row);
+                          }
+                        }
+                      : undefined
+                  }
+                >
+                  {columns.map((c) => (
+                    <td key={c.key} className={c.num ? "is-num" : undefined}>
+                      {c.render(row)}
+                    </td>
+                  ))}
+                </tr>
+              );
+            })}
+          </tbody>
+        ))}
       </table>
     </div>
   );
