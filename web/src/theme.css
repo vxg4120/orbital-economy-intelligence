@@ -1664,6 +1664,58 @@ button {
   font-variant-numeric: tabular-nums;
 }
 
+/* a name in the operator league wraps, so the counts beside it stay in sight; its other names and
+   its parent go on quieter lines under it. The least width keeps a phone from setting it one word
+   to a line, and is what the pinned column has room for there */
+.op-name {
+  display: block;
+  min-width: min(20ch, calc(44vw - 24px));
+  max-width: 64ch;
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+.op-name > span {
+  display: block;
+}
+.op-name__sub {
+  color: var(--ink-faint);
+  font-size: var(--fs-xs);
+}
+
+/* the head of an operator's page: the catalog's own name under an English one, and the note on an
+   owner code */
+.op-id {
+  min-width: 0;
+}
+.op-id__catalog {
+  margin: -4px 0 8px;
+  font-size: var(--fs-sm);
+  color: var(--ink-dim);
+}
+.op-id .hint {
+  margin: 0;
+}
+.op-id .idhead__badges + .hint {
+  margin-top: 10px;
+}
+/* three short numbers fit side by side on a phone too */
+.fleet-tiles {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+@media (max-width: 560px) {
+  .fleet-tiles {
+    gap: 8px;
+  }
+  .fleet-tiles .stat {
+    padding: 12px 10px;
+  }
+  /* the day an object reentered stands last, so the line wraps instead of losing it */
+  .fleet-list .result-row__name,
+  .fleet-list .result-row__meta {
+    white-space: normal;
+  }
+}
+
 /* operator hierarchy */
 .hierarchy {
   display: flex;
@@ -1695,6 +1747,11 @@ button {
 .recharts-cartesian-axis-tick text {
   fill: var(--ink-faint);
   font-size: 10px;
+  font-family: var(--font-mono);
+}
+.minibar__val {
+  fill: var(--ink);
+  font-size: var(--fs-xs);
   font-family: var(--font-mono);
 }
 .recharts-tooltip-wrapper {

@@ -219,8 +219,9 @@ def _sat(cur, norad, object_type, status):
     return sat
 
 
-def _owner(cur, name, sats):
-    cur.execute("INSERT INTO operator (canonical_name) VALUES (%s) RETURNING operator_id", (name,))
+def _owner(cur, name, sats, opclass="commercial"):
+    cur.execute("INSERT INTO operator (canonical_name, operator_class) VALUES (%s, %s) "
+                "RETURNING operator_id", (name, opclass))
     op = cur.fetchone()[0]
     for sat in sats:
         cur.execute(
@@ -249,3 +250,20 @@ def test_active_payloads_and_payload_owners_are_listed_and_the_long_tail_is_not(
         assert f"/resolver/{sat}" not in paths
     assert {f"/operators/{fleet}", f"/operators/{history}"} <= paths
     assert f"/operators/{junk}" not in paths
+
+
+@pytest.mark.db
+def test_an_owner_code_is_not_offered_to_search_engines(conn):
+    """Audit 2026-12-22 (api.A8): the sitemap listed "To Be Determined" and "United States" with
+    the operators. An operator without a class is an owner code of SATCAT's, not an operator."""
+    with conn.cursor() as cur:
+        live = _sat(cur, 990000011, "PAYLOAD", "ACTIVE")
+        country = _sat(cur, 990000012, "PAYLOAD", "ACTIVE")
+        fleet = _owner(cur, "Test Sitemap Fleet Co", [live])
+        code = _owner(cur, "Test Sitemap Owner Code", [country], opclass=None)
+        cur.execute("REFRESH MATERIALIZED VIEW mv_latest_satellite_status")
+    conn.row_factory = dict_row
+    paths = {e.path for e in sitemap.entity_entries(conn)}
+    assert f"/operators/{fleet}" in paths and f"/operators/{code}" not in paths
+    # the satellite is real, whoever owns it
+    assert f"/resolver/{country}" in paths

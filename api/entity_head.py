@@ -46,6 +46,7 @@ import psycopg
 from psycopg.rows import dict_row
 
 from api import cache, share_card, starlink_head
+from api.operator_names import display_name
 from api.routers.satellites import (
     PREDICTION_JOIN,
     _comparable_claims,
@@ -313,9 +314,20 @@ WHERE o.operator_id = %s
 """
 
 
+def _is_owner_code(row: dict) -> bool:
+    """An operator without a class is no organisation: it is one of SATCAT's owner codes for a
+    country, or a placeholder such as "To Be Determined", and holds the objects that could not be
+    matched to an operator."""
+    return row.get("operator_class") is None
+
+
 def operator_title(row: dict, site_name: str) -> str:
-    """'NAME · Satellite operator · Site'. web/src/seo.ts operatorTitle writes the same string."""
-    return f"{row['canonical_name']} · Satellite operator · {site_name}"
+    """'NAME · Satellite operator · Site', and 'NAME · Site' for an owner code. web/src/seo.ts
+    operatorTitle writes the same string."""
+    name = display_name(row["canonical_name"])
+    if _is_owner_code(row):
+        return f"{name} · {site_name}"
+    return f"{name} · Satellite operator · {site_name}"
 
 
 def _count(n: int, one: str, many: str) -> str:
@@ -323,20 +335,21 @@ def _count(n: int, one: str, many: str) -> str:
 
 
 def operator_description(row: dict) -> str:
-    name = row["canonical_name"]
-    facts = [row.get("country"), row.get("operator_class")]
-    facts = [f for f in facts if f]
-    subject = name + (f" ({', '.join(facts)})" if facts else "")
+    name = display_name(row["canonical_name"])
     total = row.get("fleet_total") or 0
-    if total:
-        first = (f"{subject} owns {_count(total, 'cataloged object', 'cataloged objects')}: "
-                 f"{row.get('fleet_active') or 0:,} active and "
-                 f"{row.get('fleet_on_orbit') or 0:,} still in orbit.")
-    else:
-        first = f"{subject} owns no cataloged object today."
-    sentences = [first]
+    state = (f"{row.get('fleet_active') or 0:,} active and "
+             f"{row.get('fleet_on_orbit') or 0:,} still in orbit.")
+    objects = _count(total, "cataloged object", "cataloged objects")
+    if _is_owner_code(row):
+        code = f"the SATCAT owner code {name}"
+        return (f"{objects} could be matched only to {code}, not to an operator: {state}"
+                if total else f"No cataloged object is matched only to {code} today.")
+    facts = [f for f in (row.get("country"), row["operator_class"]) if f]
+    subject = f"{name} ({', '.join(facts)})"
+    sentences = [f"{subject} owns {objects}: {state}" if total
+                 else f"{subject} owns no cataloged object today."]
     if row.get("parent_name"):
-        sentences.append(f"Part of {row['parent_name']}.")
+        sentences.append(f"Part of {display_name(row['parent_name'])}.")
     return _with_tail(" ".join(sentences),
                       "Fleet by status and orbital regime, ownership hierarchy and acquisition "
                       "history, resolved from SATCAT, GCAT and Space-Track.")
@@ -347,11 +360,7 @@ def operator_head(row: dict, origin: str, site_name: str) -> EntityHead:
     description = operator_description(row)
     path = f"/operators/{row['operator_id']}"
     url = origin + path
-    org: dict[str, Any] = {"@type": "Organization", "@id": f"{url}#organization",
-                           "name": row["canonical_name"]}
-    if row.get("parent_name"):
-        org["parentOrganization"] = {"@type": "Organization", "name": row["parent_name"]}
-    ld = {
+    ld: dict[str, Any] = {
         "@context": "https://schema.org",
         "@type": "WebPage",
         "@id": url,
@@ -359,8 +368,17 @@ def operator_head(row: dict, origin: str, site_name: str) -> EntityHead:
         "name": title,
         "description": description,
         "isPartOf": {"@id": f"{origin}/#website"},
-        "about": org,
     }
+    if not _is_owner_code(row):
+        catalog_name = row["canonical_name"]
+        name = display_name(catalog_name)
+        org: dict[str, Any] = {"@type": "Organization", "@id": f"{url}#organization", "name": name}
+        if name != catalog_name:
+            org["alternateName"] = catalog_name
+        if row.get("parent_name"):
+            org["parentOrganization"] = {"@type": "Organization",
+                                         "name": display_name(row["parent_name"])}
+        ld["about"] = org
     return EntityHead(title, description, path, ld, card=share_card.operator_card(row))
 
 

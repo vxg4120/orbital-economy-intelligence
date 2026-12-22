@@ -32,10 +32,11 @@ KAPPA, LAMBDA = 80, 90
 _SEED = f"""
     CREATE TEMP TABLE mv_latest_gp_element (
         norad_id bigint, epoch timestamptz, inclination float8,
-        perigee_km float8, apogee_km float8);
+        perigee_km float8, apogee_km float8, eccentricity float8);
+    CREATE TEMP TABLE mv_latest_satellite_status (satellite_id bigint, canonical_status text);
     CREATE TEMP TABLE satellite (
         satellite_id bigint PRIMARY KEY, norad_id bigint UNIQUE, decay_date date,
-        cospar_id text, canonical_name text, object_type text);
+        cospar_id text, canonical_name text, object_type text, launch_date date);
     CREATE TEMP TABLE operator (
         operator_id bigint PRIMARY KEY, canonical_name text, country text, operator_class text);
     CREATE TEMP TABLE satellite_operator (

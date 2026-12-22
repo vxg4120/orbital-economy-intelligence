@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { matchPath } from "react-router-dom";
 import seoRoutes from "../public/seo-routes.json";
+import { operatorName } from "./lib/stories";
 
 /** What each route tells browsers, crawlers and share cards. The table itself lives in
  *  public/seo-routes.json so the API can read the same file from dist and write a correct head
@@ -176,9 +177,13 @@ export function satelliteTitle(
   return `${name} · ${SITE_NAME}`;
 }
 
-/** An operator's tab title; api/entity_head.py operator_title writes the same string. */
-export function operatorTitle(name: string): string {
-  return `${name} · Satellite operator · ${SITE_NAME}`;
+/** An operator's tab title; api/entity_head.py operator_title writes the same string. Without a
+ *  class it is one of SATCAT's owner codes or a placeholder, and no satellite operator. */
+export function operatorTitle(catalogName: string, operatorClass: string | null): string {
+  const name = operatorName(catalogName);
+  return operatorClass === null
+    ? `${name} · ${SITE_NAME}`
+    : `${name} · Satellite operator · ${SITE_NAME}`;
 }
 
 /** A view that knows more than the route table (a resolved satellite's name, an operator, a bus

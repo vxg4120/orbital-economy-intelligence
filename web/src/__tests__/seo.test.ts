@@ -105,8 +105,16 @@ describe("entity titles", () => {
     );
     expect(satelliteTitle("NAMELESS", null, null)).toBe("NAMELESS · Orbital Economy Terminal");
   });
-  it("names an operator as a satellite operator", () => {
-    expect(operatorTitle("SpaceX")).toBe("SpaceX · Satellite operator · Orbital Economy Terminal");
+  it("names an operator as a satellite operator, in English where the page does", () => {
+    expect(operatorTitle("SpaceX", "commercial")).toBe(
+      "SpaceX · Satellite operator · Orbital Economy Terminal",
+    );
+    expect(operatorTitle("Zhongguo Weixing Wangluo Jituan YG", "civil")).toBe(
+      "China Satellite Network Group · Satellite operator · Orbital Economy Terminal",
+    );
+  });
+  it("does not call an owner code a satellite operator", () => {
+    expect(operatorTitle("United States", null)).toBe("United States · Orbital Economy Terminal");
   });
 });
 

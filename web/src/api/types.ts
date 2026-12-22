@@ -198,11 +198,14 @@ export interface OperatorRow {
   fleet_total: number;
   fleet_on_orbit: number;
   fleet_active: number;
+  /** Under a search: the other name or code that found the operator, null when one of the names
+      on the page did. Absent from an API that predates the search. */
+  matched_alias?: string | null;
 }
 
 export interface OperatorsResponse extends Paginated<OperatorRow> {
   // operators owning at least one cataloged object, reentered ones included; total counts
-  // every operator
+  // every operator, or every one a search found
   with_fleet?: number;
   // operators owning at least one object not recorded as decayed (the On-orbit column's rule)
   with_on_orbit?: number;
@@ -226,12 +229,8 @@ export interface Acquisition {
   valid_to: string | null;
 }
 
-/* Fleet-sample rows from GET /api/operators/{id}: a reduced satellite summary —
-   the API omits launch_date, decay_date and operator_name in this context. */
-export type FleetSatellite = Pick<
-  SatelliteSummary,
-  "satellite_id" | "norad_id" | "cospar_id" | "canonical_name" | "object_type" | "canonical_status"
->;
+/** An object of an operator's fleet: GET /api/operators/{id}/satellites. */
+export type FleetSatellite = Omit<SatelliteSummary, "operator_name">;
 
 export interface OperatorDetail {
   // The API returns the operator header plus its current fleet counts (the spec
@@ -247,10 +246,13 @@ export interface OperatorDetail {
   };
   parents: OperatorRef[];
   children: OperatorRef[];
+  /** The whole fleet, reentered objects included: adds up to fleet_total. */
   fleet_by_status: Record<string, number>;
+  /** Only what is still in orbit: LEO, MEO, GEO, HEO and NO_ELEMENTS add up to fleet_on_orbit. */
   fleet_by_regime: Record<string, number>;
   acquisitions: Acquisition[];
-  top_satellites: FleetSatellite[];
+  /** Twenty objects, for a page loaded before the fleet had its own endpoint. */
+  top_satellites: Omit<FleetSatellite, "launch_date" | "decay_date">[];
   /** Shared shells in the congestion field (docs/specs/congestion-exposure.md). Null when none
       of the operator's objects is in the field; absent from an API that predates it. */
   congestion?: OperatorCongestion | null;

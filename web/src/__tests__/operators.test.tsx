@@ -35,6 +35,11 @@ describe("leagueMeta", () => {
     );
     expect(leagueMeta("name", null)).toBe("sorted by name");
   });
+  it("counts what a search found, not the league", () => {
+    const found = league({ total: 3, with_fleet: 2, with_on_orbit: 1 });
+    expect(leagueMeta("fleet", found, "hughes")).toBe("sorted by fleet · 3 operators match the search.");
+    expect(leagueMeta("fleet", { ...found, total: 1 }, "hughes")).toBe("sorted by fleet · 1 operator matches the search.");
+  });
 });
 
 const detail = (over: Partial<OperatorDetail>): OperatorDetail => ({
@@ -78,6 +83,92 @@ describe("Acquisition history panel", () => {
     const html = renderDetail(detail({}));
     expect(html).toContain("No curated merger or acquisition on record");
     expect(html).not.toContain("links above");
+  });
+});
+
+/** Audit 2026-12-22: "Fleet by status" and "Fleet by regime" were bars without a number, and the
+    totals the API sends were printed nowhere on the page. */
+describe("the numbers of a fleet", () => {
+  const spacex = detail({
+    operator: {
+      operator_id: 1, canonical_name: "SpaceX", country: "United States", operator_class: "commercial",
+      fleet_total: 13675, fleet_on_orbit: 11219, fleet_active: 10851,
+    },
+    fleet_by_status: { ACTIVE: 10851, DECAYED: 2456, PARTIAL: 290, UNKNOWN: 76, INACTIVE: 2 },
+    fleet_by_regime: { NO_ELEMENTS: 590, HEO: 29, LEO: 10600 },
+  });
+  const text = renderDetail(spacex).replace(/<[^>]+>/g, " ");
+
+  it("are printed in full: all of it, what is in orbit and what is active", () => {
+    for (const n of ["13,675", "11,219", "10,851"]) expect(text).toContain(n);
+    expect(text).toContain("2,456 have reentered");
+  });
+
+  it("are read out with each chart", () => {
+    const names = [...renderDetail(spacex).matchAll(/role="img" aria-label="([^"]+)"/g)].map((m) => m[1]);
+    expect(names).toEqual([
+      "Fleet by status: Active 10,851, Decayed 2,456, Partial 290, Unknown 76, Inactive 2.",
+      "Fleet by regime: LEO 10,600, HEO 29, No element set 590.",
+    ]);
+  });
+
+  it("say that nothing is in orbit instead of drawing no bars", () => {
+    const swarm = detail({
+      operator: { ...spacex.operator, canonical_name: "Swarm Technologies", fleet_total: 68, fleet_on_orbit: 0, fleet_active: 0 },
+      fleet_by_status: { DECAYED: 68 },
+    });
+    expect(renderDetail(swarm)).toContain("Nothing in orbit");
+  });
+});
+
+/** Audit 2026-12-22: OneWeb's own page named OneWeb as the company that took it over. */
+describe("the other side of an acquisition", () => {
+  const merger = { child: "OneWeb", parent: "Eutelsat", relationship: "merged_into", valid_from: "2023-09-28", valid_to: null };
+  const page = (canonical_name: string, over = merger) =>
+    renderDetail(detail({
+      operator: { ...detail({}).operator, canonical_name },
+      acquisitions: [over],
+    }));
+
+  it("is the buyer on the page of the company that was bought", () => {
+    expect(page("OneWeb")).toContain("↑ Eutelsat");
+    expect(page("OneWeb")).not.toContain("↓ OneWeb");
+  });
+  it("is the company that was bought on the page of the buyer", () => {
+    expect(page("Eutelsat")).toContain("↓ OneWeb");
+    expect(page("Eutelsat")).not.toContain("↑ Eutelsat");
+  });
+});
+
+/** The Overview calls the owner of Guowang by its English name, and the league called it by its
+    transliterated one, so nobody could connect the two. */
+describe("an operator with a transliterated name", () => {
+  const catalogName = "Zhongguo Weixing Wangluo Jituan YG";
+  it("leads with its English name, and gives the catalog's own", () => {
+    const html = renderDetail(detail({ operator: { ...detail({}).operator, canonical_name: catalogName } }));
+    expect(html).toMatch(/<h2[^>]*>China Satellite Network Group<\/h2>/);
+    expect(html).toContain(`cataloged as ${catalogName}`);
+    expect(renderDetail(detail({}))).not.toContain("cataloged as");
+  });
+  it("has that name on the page of its neighbours and its relatives", () => {
+    const ref = { operator_id: 2976, canonical_name: catalogName };
+    const html = renderDetail(detail({
+      parents: [ref],
+      congestion: { ...spacexCongestion, top_neighbours: [{ ...ref, per_satellite: 27.1 }] },
+    }));
+    expect(html).toContain("↑ China Satellite Network Group");
+    expect(html).toContain('<a href="/operators/2976">China Satellite Network Group</a>');
+    expect(html).not.toContain(catalogName);
+  });
+});
+
+/** Audit 2026-12-22: "To Be Determined" and "United States" were presented as companies. */
+describe("an owner code", () => {
+  it("is named as one, and an organization is not", () => {
+    const code = detail({ operator: { ...detail({}).operator, canonical_name: "To Be Determined", country: null, operator_class: null } });
+    expect(renderDetail(code)).toContain("not an organization");
+    expect(renderDetail(code)).toContain("cataloged objects under this code");
+    expect(renderDetail(detail({}))).not.toContain("not an organization");
   });
 });
 

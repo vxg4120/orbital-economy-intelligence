@@ -23,6 +23,7 @@ import type {
   CongestionResponse,
   EnvironmentResponse,
   FilingDocumentsResponse,
+  FleetSatellite,
   PendingFilingsResponse,
   LifeTrack,
   OperatorDetail,
@@ -63,6 +64,7 @@ import conflictsDecayFixture from "./fixtures/conflicts_decay.json";
 import conflictsStaleFixture from "./fixtures/conflicts_stale.json";
 import operatorsFixture from "./fixtures/operators.json";
 import operatorDetailFixture from "./fixtures/operator_detail.json";
+import operatorFleetFixture from "./fixtures/operator_fleet.json";
 import congestionFixture from "./fixtures/congestion.json";
 import environmentFixture from "./fixtures/environment.json";
 import filingsFixture from "./fixtures/filings.json";
@@ -84,6 +86,7 @@ import starlinkFixture from "./fixtures/starlink.json";
 import upcomingReentriesFixture from "./fixtures/reentries_upcoming.json";
 
 import { naturalDir, type SortDir } from "../lib/busSort";
+import { operatorName } from "../lib/stories";
 
 export const MOCK = import.meta.env.VITE_API_MOCK === "1";
 
@@ -182,7 +185,9 @@ const delay = <T>(value: T): Promise<T> =>
 const searchRows = (searchFixture as SearchResponse).results;
 const satelliteMap = satelliteFixture as unknown as Record<string, SatelliteDetail>;
 const operatorRows = (operatorsFixture as OperatorsResponse).rows;
+const operatorAliases: Record<string, string[]> = operatorsFixture.aliases;
 const operatorDetailMap = operatorDetailFixture as unknown as Record<string, OperatorDetail>;
+const operatorFleets: Record<string, FleetSatellite[]> = operatorFleetFixture;
 
 const COSPAR_RE = /^\d{4}-\d{3}[a-z]{1,3}$/i;
 
@@ -284,27 +289,61 @@ function paginate<Row>(all: Row[], limit: number, offset: number): Paginated<Row
 function sortOperators(rows: OperatorRow[], sort: OperatorSort): OperatorRow[] {
   const copy = [...rows];
   if (sort === "active") copy.sort((a, b) => b.fleet_active - a.fleet_active);
-  else if (sort === "name") copy.sort((a, b) => a.canonical_name.localeCompare(b.canonical_name));
+  else if (sort === "name")
+    copy.sort((a, b) => operatorName(a.canonical_name).localeCompare(operatorName(b.canonical_name)));
   else copy.sort((a, b) => b.fleet_total - a.fleet_total);
   return copy;
 }
 
+function mockOperators(limit: number, offset: number, sort: OperatorSort, q: string): OperatorsResponse {
+  const plain = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const needle = plain(q.trim());
+  const has = (name: string) => plain(name).includes(needle);
+  const rows = sortOperators(operatorRows, sort).flatMap<OperatorRow>((r) => {
+    if (has(r.canonical_name) || has(operatorName(r.canonical_name))) return [{ ...r, matched_alias: null }];
+    const alias = operatorAliases[r.operator_id]?.find(has);
+    return alias ? [{ ...r, matched_alias: alias }] : [];
+  });
+  return {
+    ...paginate(rows, limit, offset),
+    with_fleet: rows.filter((r) => r.fleet_total > 0).length,
+    with_on_orbit: rows.filter((r) => r.fleet_on_orbit > 0).length,
+  };
+}
+
+function mockFleet(id: number, status: string, limit: number, offset: number): Paginated<FleetSatellite> {
+  const owner = operatorRows.find((r) => r.operator_id === id)?.canonical_name;
+  const fleet = operatorFleets[id] ?? searchRows.filter((s) => owner && s.operator_name === owner);
+  const rows = fleet
+    .filter((s) => !status || s.canonical_status === status)
+    .sort((a, b) => (b.launch_date ?? "").localeCompare(a.launch_date ?? "") || a.satellite_id - b.satellite_id);
+  return paginate(rows, limit, offset);
+}
+
 function synthOperatorDetail(id: number): OperatorDetail {
   const row = operatorRows.find((r) => r.operator_id === id);
+  const { fleet_total = 0, fleet_on_orbit = 0, fleet_active = 0 } = row ?? {};
+  // the league row's counts, split so that the page adds up as the API's does
+  const counts = (all: Record<string, number>) =>
+    Object.fromEntries(Object.entries(all).filter(([, n]) => n > 0));
   return {
     operator: {
       operator_id: id,
       canonical_name: row?.canonical_name ?? `OPERATOR ${id}`,
       country: row?.country ?? null,
       operator_class: row?.operator_class ?? null,
-      fleet_total: row?.fleet_total ?? 0,
-      fleet_on_orbit: row?.fleet_on_orbit ?? 0,
-      fleet_active: row?.fleet_active ?? 0,
+      fleet_total,
+      fleet_on_orbit,
+      fleet_active,
     },
     parents: [],
     children: [],
-    fleet_by_status: {},
-    fleet_by_regime: {},
+    fleet_by_status: counts({
+      ACTIVE: fleet_active,
+      UNKNOWN: fleet_on_orbit - fleet_active,
+      DECAYED: fleet_total - fleet_on_orbit,
+    }),
+    fleet_by_regime: counts({ NO_ELEMENTS: fleet_on_orbit }),
     acquisitions: [],
     top_satellites: [],
   };
@@ -583,17 +622,34 @@ export function getConflictsStale(limit: number, offset: number): Promise<Pagina
   return realGet<Paginated<StaleOwnerRow>>("/conflicts/stale-owners", { limit, offset });
 }
 
-export function getOperators(limit: number, offset: number, sort: OperatorSort): Promise<OperatorsResponse> {
-  if (MOCK) {
-    const sorted = sortOperators(operatorRows, sort);
-    return delay(paginate(sorted, limit, offset));
-  }
-  return realGet<OperatorsResponse>("/operators", { limit, offset, sort });
+export function getOperators(
+  limit: number,
+  offset: number,
+  sort: OperatorSort,
+  q = "",
+): Promise<OperatorsResponse> {
+  if (MOCK) return delay(mockOperators(limit, offset, sort, q));
+  return realGet<OperatorsResponse>("/operators", { limit, offset, sort, ...(q ? { q } : {}) });
 }
 
 export function getOperator(id: number): Promise<OperatorDetail> {
   if (MOCK) return delay(operatorDetailMap[String(id)] ?? synthOperatorDetail(id));
   return realGet<OperatorDetail>(`/operators/${id}`);
+}
+
+/** The whole fleet, or one status of it, newest launch first. */
+export function getOperatorSatellites(
+  id: number,
+  status: string,
+  limit: number,
+  offset: number,
+): Promise<Paginated<FleetSatellite>> {
+  if (MOCK) return delay(mockFleet(id, status, limit, offset));
+  return realGet<Paginated<FleetSatellite>>(`/operators/${id}/satellites`, {
+    limit,
+    offset,
+    ...(status ? { status } : {}),
+  });
 }
 
 export function getCongestion(): Promise<CongestionResponse> {

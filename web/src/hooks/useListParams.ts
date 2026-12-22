@@ -15,6 +15,9 @@ export interface ListSpec {
   /** Named filters: the values each one takes, the default first. An empty list takes any text,
       and nothing by default. */
   filters?: Readonly<Record<string, readonly string[]>>;
+  /** What the names of this list start with in the address, for a second list on the same page:
+      with "fleet_" it reads ?fleet_page=2 and leaves ?page alone. */
+  prefix?: string;
 }
 
 type Choice<V> = V extends readonly [] ? string : V extends readonly (infer T)[] ? T : string;
@@ -43,19 +46,20 @@ const known = (values: readonly string[], raw: string | null): string =>
 /** The list as the address describes it. Whatever the address leaves out or gets wrong (?page=0,
     ?sort=nonsense) is the default. */
 export function readList<const S extends ListSpec>(params: URLSearchParams, spec: S): ListState<S> {
-  const page = Number(params.get("page"));
+  const get = (name: string) => params.get((spec.prefix ?? "") + name);
+  const page = Number(get("page"));
   const lastPage = Math.floor(MAX_OFFSET / spec.limit) + 1;
-  const sort = known(spec.sorts ?? [""], params.get("sort"));
-  const dir = params.get("dir");
+  const sort = known(spec.sorts ?? [""], get("sort"));
+  const dir = get("dir");
   const filters: Record<string, string> = {};
   for (const [name, values] of Object.entries(spec.filters ?? {})) {
-    filters[name] = known(values, params.get(name));
+    filters[name] = known(values, get(name));
   }
   return {
     page: Number.isInteger(page) && page >= 1 ? Math.min(page, lastPage) : 1,
     sort: sort as Sort<S>,
     dir: spec.reversible && (dir === "asc" || dir === "desc") ? dir : naturalDir(spec, sort),
-    q: params.get("q") ?? "",
+    q: get("q") ?? "",
     filters: filters as Filters<S>,
   };
 }
@@ -67,23 +71,31 @@ export function writeList<const S extends ListSpec>(
   spec: S,
   base: URLSearchParams = new URLSearchParams(),
 ): URLSearchParams {
-  const next = new URLSearchParams(base);
-  // taken out and written at the end, so one list has one address, whatever was changed first
+  const key = (name: string) => (spec.prefix ?? "") + name;
+  // The list's own parameters, always in this order, so one list has one address, whatever was
+  // changed first.
+  const own: [string, string][] = [];
+  const names = new Set<string>();
   const put = (name: string, value: string, plain: string | null) => {
-    next.delete(name);
-    if (value !== plain) next.append(name, value);
+    names.add(key(name));
+    if (value !== plain) own.push([key(name), value]);
   };
   for (const [name, values] of Object.entries(spec.filters ?? {})) {
     const value = (list.filters as Record<string, string>)[name];
     // A filter the address names already stays named, even at its default, because a detail on the
     // same page may read it (/buses/spx?kind=manufacturer).
-    put(name, value, next.get(name) === value ? null : (values[0] ?? ""));
+    put(name, value, base.get(key(name)) === value ? null : (values[0] ?? ""));
   }
   if (spec.sorts) put("sort", list.sort as string, spec.sorts[0]);
   if (spec.reversible) put("dir", list.dir, naturalDir(spec, list.sort as string));
   put("q", list.q, "");
   put("page", String(list.page), "1");
-  return next;
+  // together they keep their place among the rest: another list on the page, or what the view adds
+  const all = [...base];
+  const at = all.findIndex(([name]) => names.has(name));
+  const place = at < 0 ? all.length : at;
+  const others = (part: [string, string][]) => part.filter(([name]) => !names.has(name));
+  return new URLSearchParams([...others(all.slice(0, place)), ...own, ...others(all.slice(place))]);
 }
 
 type Change<S extends ListSpec> = Partial<Omit<ListState<S>, "filters">> & {

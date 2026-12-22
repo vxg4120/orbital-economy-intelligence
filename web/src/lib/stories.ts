@@ -3,6 +3,7 @@
    these helpers phrase them as plain sentences, so copy changes never need an
    API deploy. Every number in a sentence comes from the payload.
    ============================================================================= */
+import operatorNames from "../../public/operator-names.json";
 import type { StoriesResponse } from "../api/types";
 import { fmtInt, fmtPct } from "./format";
 
@@ -11,12 +12,10 @@ const MONTHS = [
   "July", "August", "September", "October", "November", "December",
 ];
 
-/** Presentation names for operators whose cataloged names are transliterations. */
-const OPERATOR_NAMES: Record<string, string> = {
-  "Shanghai Yuanxin Weixing Keji YG": "Shanghai Spacecom",
-  "Zhongguo Weixing Wangluo Jituan YG": "China Satellite Network Group",
-  "National Reconnaissance Office (NROC)": "National Reconnaissance Office",
-};
+/** Presentation names for operators whose cataloged names are transliterations. The table lives in
+    public/ so that the API reads the same one, for the search and the served heads
+    (api/operator_names.py). */
+const OPERATOR_NAMES: Record<string, string> = operatorNames;
 
 export function operatorName(op: string | null): string {
   if (!op) return "no owner on record";
