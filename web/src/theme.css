@@ -1986,6 +1986,10 @@ button {
 .stack--sm {
   gap: 8px;
 }
+/* the gap is the whole distance: a paragraph's own margins came on top of it */
+.stack > p {
+  margin: 0;
+}
 .inline {
   display: flex;
   align-items: center;
