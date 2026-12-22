@@ -51,8 +51,9 @@ Labs satellite shared its shell with about 963 objects from other operators.
   many of the neighbour's objects share that object's shell (not the neighbour's raw count in
   its shells). `main_shell` is the shell holding the most of the operator's objects; among ties,
   the most crowded.
-- Reads v_congestion_exposure (metrics/benchmark_views.sql). A change to that view is applied on
-  production by hand: run its one CREATE OR REPLACE VIEW statement in a transaction.
+- Reads v_congestion_exposure (metrics/benchmark_views.sql). A change to that view reaches
+  production with the next nightly: since 2026-12-22 scripts/build_bus.py re-applies that file
+  first. To have it sooner, run scripts/apply_metrics.py.
 
 ## Edge cases
 - An operator with no object in the field (all reentered, or no element sets): `congestion` is

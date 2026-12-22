@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from scripts import build_bus
 from tests.claimfix import seed_claim
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -74,6 +75,25 @@ def test_apply_metrics_is_idempotent(db_conn):
         row = cur.fetchone()
     assert row is not None, "sat_daily continuous aggregate was not created"
     assert row[0] is False, "sat_daily must have materialized_only=false (real-time aggregation)"
+
+
+@pytest.mark.db
+def test_bus_build_brings_the_views_to_the_definitions_it_ships(db_conn):
+    """A deploy brings a new METHODOLOGY_VERSION and leaves the views in the database as they
+    were, so the next build published the old figures under the new version, and the first build
+    of a month would have frozen them. The build re-applies the views first. Everything here
+    happens in one transaction that is rolled back."""
+    definition = "SELECT pg_get_viewdef('v_deorbit_compliance')"
+    try:
+        with db_conn.cursor() as cur:
+            cur.execute(
+                _view_statement("v_deorbit_compliance").replace("'5 years'", "'50 years'")
+            )
+            assert "50 years" in cur.execute(definition).fetchone()[0]
+            build_bus.apply_definitions(db_conn)
+            assert "50 years" not in cur.execute(definition).fetchone()[0]
+    finally:
+        db_conn.rollback()
 
 
 def _seed_acquisition_fixture(cur):
