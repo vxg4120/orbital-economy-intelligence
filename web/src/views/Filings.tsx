@@ -67,9 +67,11 @@ export function Filings() {
           <p className="vhead__desc">
             Satellite applications that were filed with the FCC and have not yet been granted,
             denied, dismissed or surrendered. A new one can describe satellites that are in no
-            catalog yet, years before they fly: Amazon filed for Kuiper, now called Amazon Leo,
-            about 51 months before its first launch. A modification or a special temporary authority
-            can concern satellites that are already in orbit.
+            catalog yet, for it can come years before they fly: Starlink was filed about 15 months
+            before its first test satellites and about 30 months before its first operational batch,
+            and Kuiper, now called Amazon Leo, about 51 months before its first launch. A
+            modification or a special temporary authority can concern satellites that are already in
+            orbit.
           </p>
         </div>
       </header>
