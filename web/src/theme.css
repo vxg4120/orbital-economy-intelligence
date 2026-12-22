@@ -253,6 +253,17 @@ button {
 .topbar__tele::-webkit-scrollbar {
   display: none;
 }
+/* below this width the five figures do not fit between the name and the clock: the right edge
+   fades, as on every strip that scrolls, and the last one can come out from under the fade */
+@media (max-width: 1240px) {
+  .topbar__tele {
+    -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent);
+    mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent);
+  }
+  .tele:last-child {
+    padding-right: 36px;
+  }
+}
 .tele {
   display: flex;
   flex-direction: column;
@@ -1744,6 +1755,7 @@ button {
   gap: 8px;
 }
 .hm-legend__label {
+  white-space: nowrap;
   font-size: var(--fs-micro);
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -2132,8 +2144,7 @@ button {
   }
   /* the stat strip gets its own scrolling row under the brand line: inside the bar it
      had a clientWidth of 0 at 390px, so the five stats did not exist on a phone. The
-     chips go label-beside-value to keep the row short, and the right edge fades so the
-     scroll is discoverable. */
+     chips go label-beside-value to keep the row short. */
   .app {
     grid-template-rows: auto auto 1fr;
   }
@@ -2156,17 +2167,11 @@ button {
     flex: 1 0 100%;
     height: 32px;
     border-top: 1px solid var(--rule);
-    -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent);
-    mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent);
   }
   .tele {
     flex-direction: row;
     align-items: center;
     gap: 6px;
-  }
-  .tele:last-child {
-    /* room to scroll the last chip out from under the fade */
-    padding-right: 36px;
   }
   .topbar__help {
     margin: 0 2px;

@@ -73,6 +73,14 @@ describe("UnderTheHood", () => {
   });
 });
 
+it("names its counters and the state of a run in words, not in the code's own", () => {
+  const run = { ...stats.ingest_runs[0], status: "skipped_fresh" };
+  const html = render({ ...stats, ingest_runs: [run] } as Stats);
+  expect(html).toContain("not due yet");
+  expect(html).toContain("Known status");
+  expect(html).not.toMatch(/crosswalk rows|canonical taxonomy|Non-UNKNOWN|skipped_fresh/);
+});
+
 /** The page's fixed captions render before any data arrives, so a static render reads them. */
 describe("Overview captions", () => {
   const html = renderToStaticMarkup(
