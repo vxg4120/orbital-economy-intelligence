@@ -71,7 +71,8 @@ def test_the_reading_list_holds_pages_and_not_what_a_page_loads():
     and pushed the pages out."""
     loaded = ["/css/site.css", "/img/portrait.jpg", "/og.png?v=20261222", "/og-lab.png",
               "/live/orbital", "/api/stats", "/api/operators?limit=25", "/assets/index-x.js",
-              "/fonts/Fraunces-var.woff2", "/favicon.ico"]
+              "/fonts/Fraunces-var.woff2", "/favicon.ico", "/apple-touch-icon-precomposed.png",
+              "/icon-192.png", "/site.webmanifest"]
     out = _summarize([_line(u) for u in loaded * 3] + [_line("/conflicts"), _line("/")])
     assert re.findall(r"^    (\S+)", out.split("read:")[1], re.M) == ["/conflicts", "/"]
 

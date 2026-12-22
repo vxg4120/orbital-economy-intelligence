@@ -45,7 +45,8 @@ BOT_TOKENS = ("bot", "crawl", "spider", "slurp", "curl", "wget", "python-request
 # browser, so the path is the tell. No page on the three sites has a segment starting with a dot.
 PROBE = re.compile(r"/\.|\.php$|^/wp-|^/cgi-bin|^/phpmyadmin", re.IGNORECASE)
 # What a page loads for itself. Counted as read, it would push the pages out of the list.
-LOADED = ("/assets", "/fonts", "/favicon", "/css/", "/img/", "/api/", "/live/", "/og.png", "/og-lab.png")
+LOADED = ("/assets", "/fonts", "/favicon", "/apple-touch-icon", "/icon-", "/site.webmanifest",
+          "/css/", "/img/", "/api/", "/live/", "/og.png", "/og-lab.png")
 
 per_host = collections.defaultdict(lambda: {
     "hits": 0, "ips": collections.Counter(), "paths": collections.Counter(),
