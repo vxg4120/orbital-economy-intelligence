@@ -681,7 +681,7 @@ function Matches({
     line =
       landed.length === 1
         ? cameDown(landed[0].canonical_name, landed[0].decay_date)
-        : `All ${fmtInt(landed.length)} matches are out of orbit, so they have no more passes.`;
+        : `None of the ${fmtInt(landed.length)} matches is still in orbit, so they have no more passes.`;
   } else if (results.length > 0) {
     line = "What matches has no NORAD number, and passes are looked up by that number.";
   } else {

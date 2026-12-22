@@ -178,7 +178,8 @@ to the new domains. The GitHub repos stay the durable code home.
 ## Operations
 
 **Update after a git push**, outside the 07:10 and 19:10 UTC windows (the nightly runs inside
-the containers, so replacing one stops it halfway):
+the containers, so replacing one stops it halfway). A nightly can take more than an hour. The last
+one is over when `grep ===== refresh.log | tail -1`, run in `deploy/`, says `done`:
 ```bash
 cd ~/apps/space && git pull
 cd ~/apps/exodossier && git pull
@@ -209,8 +210,10 @@ the middle of a file is safe too: the database undoes the file, and the next sta
   that changes that folder, run
   `docker compose exec -T oei-api python scripts/apply_metrics.py`. It replaces the plain views;
   a materialized one that already exists has to be dropped by hand first. The two files behind the
-  bus pages (`benchmark_views.sql`, `bus_benchmarks.sql`) need nothing: `scripts/build_bus.py`
-  installs them at every refresh.
+  bus pages (`benchmark_views.sql`, `bus_benchmarks.sql`) are installed by `scripts/build_bus.py`
+  at every refresh. Until the next one the pages explain the new rules above figures that follow
+  the old ones, so after a pull that changes either file run it once by hand, a minute or two:
+  `docker compose exec -T oei-api python scripts/build_bus.py`
 - **Rolling back:** `git revert` the change and run the `up` line again. Migrations only go
   forward. What one added stays, and the older code does not look at it; what one dropped or
   rewrote has to come back from a backup image or a dump.

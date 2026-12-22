@@ -426,10 +426,11 @@ def passes(
     if row is None:
         raise HTTPException(status_code=404, detail="no satellite with that norad id")
     if row["down"]:
-        # not "reentered": the same date stands for a capsule that landed and a rover on Mars
+        # Not "reentered": a decay date also stands for a landing on the Moon or a breakup in orbit
         raise HTTPException(
             status_code=404,
-            detail=f"{row['canonical_name']} is out of orbit since {row['decay_date']}",
+            detail=f"{row['canonical_name']} is no longer in orbit "
+                   f"({row['decay_date']} in the catalogs)",
         )
     if row["epoch"] is None:
         raise HTTPException(status_code=404, detail="no fresh elements for that norad id")

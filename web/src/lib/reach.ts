@@ -148,7 +148,7 @@ export const UNKNOWN_NUMBER = "No satellite in the catalog has this NORAD number
 /** Why the API gives no passes for a satellite, in a visitor's words. Null when the request failed
     for some other reason. The words it looks for are the 404s of api/routers/reachability.py. */
 export function whyNoPasses(error: string): string | null {
-  const down = /^404 (.+) is out of orbit since (\d{4}-\d{2}-\d{2}) for \//.exec(error);
+  const down = /^404 (.+) is no longer in orbit \((\d{4}-\d{2}-\d{2}) in the catalogs\) for \//.exec(error);
   if (down) return cameDown(down[1], down[2]);
   if (error.startsWith("404 no fresh elements"))
     return "This site has no element set from the last 14 days for this satellite, so its passes cannot be worked out.";
@@ -162,7 +162,8 @@ export function hasLanded(decayDate: string | null): decayDate is string {
   return decayDate !== null && decayDate <= new Date().toISOString().slice(0, 10);
 }
 
-/** Not "reentered": the same date stands for a capsule that landed and for a rover on Mars. */
+/** Not "reentered": the catalogs give a decay date to a lander on the Moon and to a satellite that
+    broke up as well. The words are those of the satellite's page head (api/entity_head.py). */
 export function cameDown(name: string, date: string): string {
-  return `The catalogs have ${name} out of orbit since ${longDate(date)}, ${date.slice(0, 4)}, so it has no more passes.`;
+  return `${name} is no longer in orbit (${longDate(date)}, ${date.slice(0, 4)} in the catalogs), so it has no more passes.`;
 }

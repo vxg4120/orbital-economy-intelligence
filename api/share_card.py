@@ -558,8 +558,10 @@ def draw(card: Card, host: str) -> bytes:
               if pen.width(" · ".join(parts[:n]), _MONO, 25) <= room), 0)
     pen.text(after, y, " · ".join(parts[:n]), _MONO, 25, DIM)
     if parts[n:]:
-        below = _wrap(pen, " · ".join(parts[n:]), _MONO, 23, column - 26, 1)[0]
-        pen.text(_LEFT + 26, y + 34, below, _MONO, 23, DIM)
+        below = " · ".join(parts[n:])
+        small = _fit(pen, below, _MONO, (23, 21, 19), column - 26)
+        pen.text(_LEFT + 26, y + 34, _wrap(pen, below, _MONO, small, column - 26, 1)[0],
+                 _MONO, small, DIM)
 
     # the facts of a row are read side by side, so the longest sets the size of all
     step, base = _COLUMN / 4, 416

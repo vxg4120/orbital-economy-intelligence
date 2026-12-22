@@ -312,7 +312,7 @@ describe("one satellite", () => {
 
   it("that came down says when, and is not asked for", async () => {
     await open("/reachability?norad=6");
-    expect(text()).toContain("The catalogs have SPUTNIK out of orbit since January 4, 1958, so it has no more passes.");
+    expect(text()).toContain("SPUTNIK is no longer in orbit (January 4, 1958 in the catalogs), so it has no more passes.");
     expect(text()).not.toContain("Set a place");
     await type("Latitude", "34.05");
     await type("Longitude", "-118.24");
@@ -321,17 +321,17 @@ describe("one satellite", () => {
     schedules.mockClear();
     await type("Choose a satellite", "6");
     await enter("Choose a satellite");
-    expect(text()).toContain("SPUTNIK out of orbit since January 4, 1958");
+    expect(text()).toContain("SPUTNIK is no longer in orbit (January 4, 1958 in the catalogs)");
     expect(schedules).not.toHaveBeenCalled();
   });
 
   it("explains the API's own refusal", async () => {
     searches.mockRejectedValue(new Error("503 Service Unavailable for /satellites/search"));
     schedules.mockRejectedValue(
-      new Error("404 STARLINK-1007 is out of orbit since 2026-12-12 for /reachability/passes?lat=34.05"),
+      new Error("404 STARLINK-1007 is no longer in orbit (2026-12-12 in the catalogs) for /reachability/passes?lat=34.05"),
     );
     await open(`${HOME}&norad=44713`);
-    expect(text()).toContain("STARLINK-1007 out of orbit since December 12, 2026, so it has no more passes.");
+    expect(text()).toContain("STARLINK-1007 is no longer in orbit (December 12, 2026 in the catalogs), so it has no more passes.");
   });
 
   it("that nobody catalogued is said to be unknown", async () => {
