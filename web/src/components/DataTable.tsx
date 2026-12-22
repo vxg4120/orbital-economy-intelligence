@@ -148,12 +148,14 @@ export function Pager({
   shown?: number;
   onOffset: (next: number) => void;
 }) {
+  // as far as is known: an address can name a page past the end, and it says so while it loads too
+  const rows = offset >= total ? 0 : (shown ?? limit);
   const from = total === 0 ? 0 : offset + 1;
-  const to = Math.min(offset + (shown ?? limit), total);
-  const empty = shown !== undefined && pastTheEnd(shown, total);
+  const to = Math.min(offset + rows, total);
+  const empty = pastTheEnd(rows, total);
   const canPrev = offset > 0;
   // nothing lies past a page that is already past the end
-  const canNext = offset + limit < total && shown !== 0;
+  const canNext = offset + limit < total && rows !== 0;
   return (
     <div className="pager">
       {/* a status region: a screen reader hears the new range when a page lands (the dimmed
@@ -168,7 +170,10 @@ export function Pager({
         className="btn"
         aria-disabled={!canPrev || undefined}
         onClick={() => {
-          if (canPrev) onOffset(Math.max(0, offset - limit));
+          // a page number out of an old link can lie far past the end: back is then the last page
+          // that has rows, not another empty one
+          const last = Math.floor((total - 1) / limit) * limit;
+          if (canPrev) onOffset(Math.max(0, Math.min(offset - limit, last)));
         }}
       >
         ‹ Prev

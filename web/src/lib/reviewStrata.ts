@@ -42,6 +42,14 @@ export function orderStrata<T extends { case_type: string }>(strata: T[]): T[] {
   });
 }
 
+/* ---- the queue ------------------------------------------------------------ */
+/** The queue as a list (see useListParams). A case reads the same list from its own address, so
+    its way back to the queue keeps the filter and the page. */
+export const QUEUE = {
+  limit: 50,
+  filters: { type: [], only: ["unlabeled", "labeled", "all"] },
+} as const;
+
 /* ---- verdicts ------------------------------------------------------------- */
 export interface VerdictMeta {
   key: Verdict;

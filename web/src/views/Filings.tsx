@@ -1,15 +1,17 @@
-import { useEffect, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useState } from "react";
+import { Link } from "react-router-dom";
 import { getFilingDocket, getFilingDocuments, getFilingsMethodology, getPendingFilings } from "../api/client";
 import type { DocketResponse, FilingsMethodology, PendingFiling } from "../api/types";
 import { useApi } from "../hooks/useApi";
+import { useListParams } from "../hooks/useListParams";
+import { useSearchBox } from "../hooks/useSearchBox";
 import { fmtInt } from "../lib/format";
 import { emptyCopy } from "../lib/filingsCopy";
 import { Panel } from "../components/Panel";
 import { Pager, pastTheEnd } from "../components/DataTable";
 import { Async, EmptyState } from "../components/States";
 
-const LIMIT = 100;
+const LIST = { limit: 100, filters: { applicant_slug: [] } } as const;
 
 /** IBFS application types, for the file-number tooltip. A file number is SAT + type + date +
     sequence, and three types carry a literal slash: "SATT/C2025052000121" is a transfer of
@@ -43,57 +45,15 @@ function fileNumberTitle(r: PendingFiling): string {
  *  technical annexes on the FCC's own gateway) and to the builder cohort where the
  *  applicant's corporate group is one. */
 export function Filings() {
-  const [params, setParams] = useSearchParams();
-  const q = params.get("q") ?? "";
-  const slug = params.get("applicant_slug") ?? "";
-  const [draft, setDraft] = useState(q);
-  // The query lives in the URL (a search is a link). The box commits to it as you type, after
-  // a short pause, like the resolver and the buses, so nobody has to know to press Enter; Enter
-  // commits at once. `committed` is what the URL already holds, so a URL change from outside
-  // (the back button, the clear button) never schedules a stale commit over it.
-  const committed = useRef(q);
-  // The live URL, read when a commit fires: the debounce timer holds the commit from the
-  // keystroke's render, and the functional form of setParams would hand it that render's
-  // params, so a cohort chip cleared during the pause came back with the query.
-  const paramsRef = useRef(params);
-  useEffect(() => {
-    paramsRef.current = params;
-  }, [params]);
-  const commit = (value: string) => {
-    if (value === committed.current) return;
-    committed.current = value;
-    const next = new URLSearchParams(paramsRef.current);
-    if (value) next.set("q", value);
-    else next.delete("q");
-    setParams(next, { replace: true });
-  };
-  useEffect(() => {
-    if (draft === committed.current) return;
-    const t = setTimeout(() => commit(draft), 250);
-    return () => clearTimeout(t);
-  }, [draft]);
-  useEffect(() => {
-    committed.current = q;
-    setDraft(q);
-  }, [q]);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const clearSearch = () => {
-    setDraft("");
-    commit("");
-    // the "clear search" button sits in the empty state, which unmounts with the search: the
-    // box takes the focus so it does not fall to the body
-    inputRef.current?.focus();
-  };
-  // One page offset per filter, so a filter change never first asks for the old page.
-  const [offsets, setOffsets] = useState<Record<string, number>>({});
-  const filterKey = `${q}|${slug}`;
-  const offset = offsets[filterKey] ?? 0;
-  const setOffset = (next: number) => setOffsets((o) => ({ ...o, [filterKey]: next }));
+  const list = useListParams(LIST);
+  const { q, offset } = list;
+  const slug = list.filters.applicant_slug;
+  const box = useSearchBox(q, list.search);
   // keep: a page or search change dims the list in place instead of swapping it for a spinner.
   // Each page carries the filter it answered for, so a kept page's empty-state copy describes
   // that page, never the filter that is still loading.
   const filings = useApi(
-    () => getPendingFilings(q, slug, LIMIT, offset).then((d) => ({ ...d, q, slug })),
+    () => getPendingFilings(q, slug, LIST.limit, offset).then((d) => ({ ...d, q, slug })),
     [q, slug, offset],
     { keep: true },
   );
@@ -123,18 +83,18 @@ export function Filings() {
         role="search"
         onSubmit={(e) => {
           e.preventDefault();
-          commit(draft);
+          box.commit();
         }}
       >
         <span className="searchbar__prompt" aria-hidden="true">
           ⌕
         </span>
         <input
-          ref={inputRef}
+          ref={box.ref}
           type="search"
           placeholder="Search applicant, satellite, file number or description"
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
+          value={box.draft}
+          onChange={(e) => box.setDraft(e.target.value)}
           aria-label="Search pending applications"
           autoComplete="off"
           spellCheck={false}
@@ -144,16 +104,7 @@ export function Filings() {
             type="button"
             className="chip chip--clear"
             title="Clear cohort filter"
-            onClick={() =>
-              setParams(
-                (prev) => {
-                  const next = new URLSearchParams(prev);
-                  next.delete("applicant_slug");
-                  return next;
-                },
-                { replace: true },
-              )
-            }
+            onClick={() => list.set({ filters: { applicant_slug: "" } }, { replace: true })}
           >
             cohort: {slug} ✕
           </button>
@@ -190,7 +141,7 @@ export function Filings() {
                   message={empty.message}
                   action={
                     empty.clearable ? (
-                      <button type="button" className="chip chip--clear" onClick={clearSearch}>
+                      <button type="button" className="chip chip--clear" onClick={box.clear}>
                         clear search ✕
                       </button>
                     ) : undefined
@@ -206,10 +157,10 @@ export function Filings() {
               {f.total > 0 ? (
                 <Pager
                   offset={offset}
-                  limit={LIMIT}
+                  limit={LIST.limit}
                   total={f.total}
                   shown={filings.loading ? undefined : f.rows.length}
-                  onOffset={setOffset}
+                  onOffset={list.setOffset}
                 />
               ) : null}
             </>

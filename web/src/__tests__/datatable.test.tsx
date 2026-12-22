@@ -21,6 +21,12 @@ describe("Pager", () => {
     expect(html).toContain("nothing on this page · 1,435 total");
     expect(html).not.toContain("51–50");
   });
+  // an address can name a page past the end, and the rows of a page that is loading are not counted
+  it("names it while it is still loading too", () => {
+    const html = renderToStaticMarkup(<Pager offset={4450} limit={50} total={34} onOffset={noop} />);
+    expect(html).toContain("nothing on this page · 34 total");
+    expect(html).toContain('aria-disabled="true">Next ›');
+  });
   it("prints 0–0 of 0 for an empty list", () => {
     const html = renderToStaticMarkup(<Pager offset={0} limit={50} total={0} shown={0} onOffset={noop} />);
     expect(html).toContain("0–0 of 0");
@@ -50,6 +56,19 @@ describe("Pager", () => {
     };
     expect(presses(0)).toEqual([50]);
     expect(presses(50)).toEqual([0]);
+  });
+  // a page number out of an old link can lie far past the end of a list that has shrunk
+  it("goes back from past the end to the last page that has rows", () => {
+    const back = (offset: number, total: number) => {
+      let went = -1;
+      const tree = Pager({ offset, limit: 50, total, shown: 0, onOffset: (n) => (went = n) });
+      tree.props.children[2].props.onClick();
+      return went;
+    };
+    expect(back(4450, 34)).toBe(0);
+    expect(back(4450, 170)).toBe(150);
+    expect(back(200, 200)).toBe(150);
+    expect(back(200, 0)).toBe(0);
   });
   it("names a page past the end only when the list still has rows", () => {
     expect(pastTheEnd(0, 1435)).toBe(true);

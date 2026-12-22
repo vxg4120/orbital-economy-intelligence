@@ -16,6 +16,7 @@ export interface ConflictTabMeta {
   headline: string; // descriptive paragraph atop the Conflicts table
 }
 
+/** In tab order; the first is the one a plain /conflicts opens. */
 export const CONFLICT_TABS: ConflictTabMeta[] = [
   {
     key: "status",
@@ -45,8 +46,3 @@ export const CONFLICT_TABS: ConflictTabMeta[] = [
       "Objects whose latest catalog owner still resolves to a company that has since been acquired — the graph knows the parent; the catalog still names the child.",
   },
 ];
-
-/** Coerce a raw ?tab= value to a valid ConflictTab, defaulting to "status". */
-export function toConflictTab(raw: string | null): ConflictTab {
-  return CONFLICT_TABS.some((t) => t.key === raw) ? (raw as ConflictTab) : "status";
-}

@@ -1,17 +1,16 @@
 import { useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { getReviewCases, getReviewNext, getReviewStats } from "../api/client";
 import type { ReviewOnly, ReviewStats, ReviewStratum } from "../api/types";
 import { useApi } from "../hooks/useApi";
+import { useListParams } from "../hooks/useListParams";
 import { fmtDate, fmtInt, fmtPct } from "../lib/format";
-import { orderStrata, stratumAccuracy, stratumLabel } from "../lib/reviewStrata";
+import { orderStrata, QUEUE, stratumAccuracy, stratumLabel } from "../lib/reviewStrata";
 import { Panel } from "../components/Panel";
 import { Pager, pastTheEnd } from "../components/DataTable";
 import { Async, EmptyState, visitorMessage } from "../components/States";
 import { coarsePointer } from "../lib/pointer";
 import { VerdictBadge } from "../components/VerdictBadge";
-
-const LIMIT = 50;
 
 /** The span of days the cases were drawn on, served by /api/review/stats. It belongs on
     ReviewStats in api/types.ts; until it moves there it is optional, so the mock stats, which do
@@ -34,33 +33,21 @@ const ONLY_TABS: { key: ReviewOnly; label: string }[] = [
 ];
 
 export function Review() {
-  const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
-  const type = params.get("type") ?? undefined;
-  const only = (params.get("only") as ReviewOnly) ?? "unlabeled";
-  // One page offset per filter, so a filter change never first asks for the old page.
-  const [offsets, setOffsets] = useState<Record<string, number>>({});
-  const filterKey = `${type ?? ""}|${only}`;
-  const offset = offsets[filterKey] ?? 0;
-  const setOffset = (next: number) => setOffsets((o) => ({ ...o, [filterKey]: next }));
+  const list = useListParams(QUEUE);
+  const { offset, setOffset } = list;
+  const type = list.filters.type || undefined;
+  const only = list.filters.only;
 
   const stats = useApi(() => getReviewStats(), []);
   const drawn = drawnSentence((stats.data as (ReviewStats & { drawn?: ReviewDrawn }) | null)?.drawn);
   // keep: a page change dims the list in place instead of unmounting it with the pager; keyed by
   // the filter, so another queue (labeled, a stratum) opens with the loader, not this one's rows
-  const page = useApi(() => getReviewCases(type, only, LIMIT, offset), [type, only, offset], {
+  const page = useApi(() => getReviewCases(type, only, QUEUE.limit, offset), [type, only, offset], {
     keep: true,
-    keepKey: filterKey,
+    keepKey: `${type ?? ""}|${only}`,
   });
-
-  const setFilter = (next: { type?: string; only?: ReviewOnly }) => {
-    const p: Record<string, string> = {};
-    const t = "type" in next ? next.type : type;
-    const o = "only" in next ? next.only : only;
-    if (t) p.type = t;
-    if (o && o !== "unlabeled") p.only = o;
-    setParams(p);
-  };
+  const pickType = (t: string | undefined) => list.set({ filters: { type: t ?? "" } });
 
   const [startErr, setStartErr] = useState<string | null>(null);
   // the lookup's pending state: the button says what it is doing, and a second click while
@@ -87,13 +74,7 @@ export function Review() {
     }
   };
 
-  const openCase = (caseId: number) => {
-    const qs = new URLSearchParams();
-    if (type) qs.set("type", type);
-    if (only !== "unlabeled") qs.set("only", only);
-    const s = qs.toString();
-    navigate(`/review/${caseId}${s ? `?${s}` : ""}`);
-  };
+  const openCase = (caseId: number) => navigate(list.href(`/review/${caseId}`));
 
   return (
     <div className="view fadein">
@@ -129,7 +110,7 @@ export function Review() {
       </header>
 
       <Async state={stats} loadingLabel="Loading progress">
-        {(s) => <ProgressPanel stats={s} activeType={type} onPick={(t) => setFilter({ type: t })} />}
+        {(s) => <ProgressPanel stats={s} activeType={type} onPick={pickType} />}
       </Async>
 
       <Panel
@@ -152,14 +133,14 @@ export function Review() {
                 type="button"
                 className={`tab${only === t.key ? " is-active" : ""}`}
                 aria-pressed={only === t.key}
-                onClick={() => setFilter({ only: t.key })}
+                onClick={() => list.set({ filters: { only: t.key } })}
               >
                 {t.label}
               </button>
             ))}
           </div>
           {type ? (
-            <button className="chip chip--clear" onClick={() => setFilter({ type: undefined })}>
+            <button className="chip chip--clear" onClick={() => pickType(undefined)}>
               {stratumLabel(type)} ✕
             </button>
           ) : (
@@ -181,7 +162,7 @@ export function Review() {
                   title="Nothing on this page"
                   message="The queue changed since it was counted. Go back a page."
                 />
-                <Pager offset={offset} limit={LIMIT} total={data.total} shown={0} onOffset={setOffset} />
+                <Pager offset={offset} limit={QUEUE.limit} total={data.total} shown={0} onOffset={setOffset} />
               </>
             ) : data.rows.length === 0 ? (
               <div className="state">
@@ -222,7 +203,7 @@ export function Review() {
                 </ul>
                 <Pager
                   offset={offset}
-                  limit={LIMIT}
+                  limit={QUEUE.limit}
                   total={data.total}
                   shown={page.loading ? undefined : data.rows.length}
                   onOffset={setOffset}

@@ -571,7 +571,11 @@ export function getPendingFilings(
   limit = 50,
   offset = 0,
 ): Promise<PendingFilingsResponse> {
-  if (MOCK) return delay(filingsFixture as unknown as PendingFilingsResponse);
+  if (MOCK) {
+    // the fixture is the first 25 rows of its total, so only the rows are cut to the page
+    const f = filingsFixture as unknown as PendingFilingsResponse;
+    return delay({ ...f, rows: f.rows.slice(offset, offset + limit) });
+  }
   const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
   if (q) params.set("q", q);
   if (applicantSlug) params.set("applicant_slug", applicantSlug);
