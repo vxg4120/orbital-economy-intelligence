@@ -1,7 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { EnvironmentStrip } from "../components/EnvironmentStrip";
+import { EnvironmentStrip, labelledStorms } from "../components/EnvironmentStrip";
 import type { EnvironmentResponse, EnvironmentRow } from "../api/types";
+
+// the chart's box on a phone; a static render measures nothing
+vi.mock("../hooks/useWidth", () => ({ useWidth: () => [{ current: null }, 326] as const }));
 
 const env = (kp_max: number | null, storm_level: string | null = null): EnvironmentResponse => ({
   rows: [],
@@ -132,4 +135,32 @@ describe("EnvironmentStrip forecast days", () => {
     const observed = { ...env(2), rows: [measured, { ...today, f107_data_type: "OBS" }], worst_drag_day: worst };
     expect(renderToStaticMarkup(<EnvironmentStrip env={observed} />)).toContain("2026-12-22 · G1 storm · median of");
   });
+});
+
+/** The strip was drawn 640 wide and scaled to its box: its 8px storm labels came out at four pixels
+    on a phone, and those of two days in a row were printed over each other. */
+describe("EnvironmentStrip on a narrow screen", () => {
+  const row = (n: number, storm_level: string | null, kp_max: number) =>
+    ({ day: `2026-11-${String(n).padStart(2, "0")}`, storm_level, kp_max, median_dsma_m: -5 }) as EnvironmentRow;
+
+  it("is drawn in the pixels of its box, with labels of ten pixels", () => {
+    const html = renderToStaticMarkup(
+      <EnvironmentStrip env={{ ...env(2), rows: [row(1, null, 2), row(2, "G1", 5)] }} />,
+    );
+    expect(html).toContain('viewBox="0 0 326 98" width="326"');
+    expect(html).toMatch(/<text[^>]*font-size="10"[^>]*>G1</);
+  });
+
+  it("labels the stronger of two storms that are too close for two labels", () => {
+    const days = [row(1, "G1", 5), row(2, "G3", 7), row(3, "G2", 6), ...[4, 5, 6].map((n) => row(n, null, 2)), row(7, "G1", 5.3)];
+    expect([...labelledStorms(days, 4)]).toEqual(["2026-11-02", "2026-11-07"]);
+    expect([...labelledStorms(days, 20)]).toHaveLength(4);
+  });
+});
+
+it("does not call the largest fall a drag day, which the note under the bars denies", () => {
+  const worst = { day: "2026-11-11", storm_level: null, kp_max: 2.7, ap_avg: 6, sats_observed: 15540, median_dsma_m: -17.8 };
+  const html = renderToStaticMarkup(<EnvironmentStrip env={{ ...env(2), worst_drag_day: worst }} />);
+  expect(html).toContain("Largest one-day fall shown");
+  expect(html).not.toMatch(/drag/i);
 });
