@@ -17,7 +17,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from api.deps import get_db
 from api.operator_names import display_name
-from api.place import PLACE_JOIN, place
+from api.place import PLACE_JOIN, landing, place
 from identity.decay_claims import GCAT_DECAY_KEYS_SQL, tracked_after
 from identity.normalize import (
     canonical_object_type,
@@ -412,7 +412,9 @@ def detail(satellite_id: int, db=Depends(get_db)):
         if satellite is None:
             raise HTTPException(status_code=404, detail="satellite not found")
         norad_id = satellite["norad_id"]
-        satellite["place"] = place(satellite.pop("orbit_center"), satellite.pop("orbit_type"))
+        # of one that is no longer in orbit, only where else it came down
+        said = landing if satellite["canonical_status"] == "DECAYED" else place
+        satellite["place"] = said(satellite.pop("orbit_center"), satellite.pop("orbit_type"))
         prediction = {key: satellite.pop(key) for key in ("predicted_date", "msg_epoch")}
         # GCAT can count an object as down without knowing when
         if prediction["predicted_date"] is None or satellite["canonical_status"] == "DECAYED":

@@ -13,7 +13,7 @@ from psycopg.rows import dict_row
 
 with warnings.catch_warnings():
     warnings.simplefilter("ignore")
-    from api import entity_head
+    from api import entity_head, share_card
     from api.routers import operators, satellites, stories
 
 from api.place import AWAY_SQL, DOWN_ELSEWHERE_SQL, PLACE_JOIN, landing, place
@@ -34,6 +34,7 @@ NIGHT = dt.date(2026, 12, 22)
     ("AS", "IMP", "hit an asteroid"),  # DART
     # around Earth, landed on it, docked to the ISS, and back from the Moon
     ("EA", "ORB", None), ("EA", "LAN", None), ("25544", "DOC", None), ("MO", "R/T", None),
+    ("EL1", "R/T", None),  # Genesis brought its samples home
     # nothing recorded, and codes nobody has explained
     (None, None, None), ("MO", None, None), ("ZZ", "ORB", None), ("MO", "ZZZ", None),
 ])
@@ -105,8 +106,13 @@ def test_the_database_tells_them_apart_as_the_words_do(db):
 
 @pytest.mark.db
 def test_the_page_of_a_craft_says_where_it_is(db):
-    said = [satellites.detail(n, db=db)["satellite"]["place"] for n in (1, 2, 3, 4)]
-    assert said == ["is at Earth's L2 point", "landed on the Moon", None, None]
+    def said():
+        return [satellites.detail(n, db=db)["satellite"]["place"] for n in (1, 2, 3, 4)]
+    assert said() == ["is at Earth's L2 point", "landed on the Moon", None, None]
+    # the landing is in GCAT, and SATCAT still has the craft in orbit around the Moon
+    with db.cursor() as cur:
+        cur.execute("UPDATE raw_satcat SET orbit_type = 'ORB' WHERE orbit_type = 'LAN'")
+    assert said() == ["is at Earth's L2 point", None, None, None]
 
 
 @pytest.mark.db
@@ -124,6 +130,21 @@ def test_so_do_the_head_of_its_page_and_its_share_card(db):
     assert (lander.card.status, lander.card.line) == ("Landed on the Moon", "payload · Alpha")
     assert ("Landed", "2026") in [(f.label, f.value) for f in lander.card.facts]
     assert "SATCAT, it" not in cubesat.description and cubesat.card.line == "payload · Alpha"
+
+
+def test_the_card_of_a_craft_that_left_shows_its_orbit_as_the_past():
+    """A mission to the Moon circles Earth for weeks. Its card said "in orbit around the Moon" and
+    drew that old orbit as the present one, "perigee 512 km up"."""
+    row = {"canonical_name": "LUNAR ORBITER", "canonical_status": "ACTIVE", "norad_id": 971900009,
+           "object_type": "PAYLOAD", "launch_date": dt.date(2026, 11, 20), "perigee_km": 512.0,
+           "apogee_km": 65000.0, "elements_epoch": NIGHT - dt.timedelta(days=12)}
+    away = share_card.satellite_card(row, [], where="is in orbit around the Moon", today=NIGHT)
+    assert away.line == "payload · in orbit around the Moon"
+    assert away.figure.last_seen == "Dec 10, 2026"
+    assert [f.label for f in away.facts] == ["NORAD id", "Launched"]
+    here = share_card.satellite_card(row, [], today=NIGHT)
+    assert here.figure.last_seen is None
+    assert [f.label for f in here.facts] == ["NORAD id", "Launched", "Perigee", "Apogee"]
 
 
 @pytest.mark.db
@@ -144,8 +165,10 @@ def test_a_fleet_has_a_group_for_what_is_not_around_earth(db):
     fleet = operators.detail(1, db=db)
     assert fleet["fleet_by_regime"] == {"AWAY": 1, "NO_ELEMENTS": 1}
     assert sum(fleet["fleet_by_regime"].values()) == fleet["operator"]["fleet_on_orbit"] == 2
-    # one with elements keeps its regime, whatever SATCAT's code says: elements are around Earth
+    # Element sets are orbits around Earth. The one that a craft left behind says where it was: it
+    # kept a lunar orbiter among those in HEO for good.
     with db.cursor() as cur:
         cur.execute("INSERT INTO mv_latest_gp_element (norad_id, epoch, source, eccentricity, "
-                    "perigee_km, apogee_km) VALUES (971900001, now(), 'test', 0, 540, 560)")
-    assert operators.detail(1, db=db)["fleet_by_regime"] == {"LEO": 1, "NO_ELEMENTS": 1}
+                    "perigee_km, apogee_km) VALUES (971900001, now(), 'test', 0.8, 512, 65000), "
+                    "(971900005, now(), 'test', 0, 35780, 35790)")
+    assert operators.detail(1, db=db)["fleet_by_regime"] == {"AWAY": 1, "GEO": 1}

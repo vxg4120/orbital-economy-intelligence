@@ -2,8 +2,9 @@
 
 SATCAT files every object under the body it goes around (ORBIT_CENTER) and what it does there
 (ORBIT_TYPE): the Roman telescope is at Earth's L2 point, Voyager 1 on its way out of the solar
-system, a lander on the Moon. An element set describes an orbit around Earth, so none of them has
-one, and the pages said no more than that. A lander also has a decay date, and was counted among
+system, a lander on the Moon. An element set describes an orbit around Earth, so none of them gets
+a new one, and the last one of a craft that went to the Moon says where it was before it left. The
+pages said no more than that there is none. A lander also has a decay date, and was counted among
 the reentries.
 
 The codes are CelesTrak's: https://celestrak.org/satcat/satcat-format.php. One that is not listed
@@ -53,8 +54,8 @@ def landing(center: str | None, kind: str | None) -> str | None:
 
 def place(center: str | None, kind: str | None) -> str | None:
     """Where a craft is, to complete "According to SATCAT, it ...". None for one around Earth."""
-    if center in _POINTS:
+    if kind == "ORB" and center in _POINTS:
         return _POINTS[center]
-    if center in _BODIES and kind == "ORB":
+    if kind == "ORB" and center in _BODIES:
         return f"is in orbit around {_BODIES[center]}"
     return landing(center, kind)

@@ -192,7 +192,8 @@ def satellite_card(row: dict, conflicts: list[str], *, owner: str | None = None,
         label = how[:1].upper() + how[1:]
     norad, cospar = row.get("norad_id"), row.get("cospar_id")
     launched, decay = row.get("launch_date"), row.get("decay_date")
-    orbit = _orbit(row, decayed, today)
+    # around Earth, and so the past of a craft that is elsewhere
+    orbit = _orbit(row, decayed or where is not None, today)
     facts = []
     if norad is not None:
         facts.append(Fact("NORAD id", str(norad), cospar or "", f"NORAD id {norad}"

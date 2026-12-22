@@ -287,6 +287,20 @@ describe("the identity card", () => {
     expect(orbit()).toContain("No GP elements on record.");
   });
 
+  it("shows the orbit that a craft left as its last one around Earth, and no passes", async () => {
+    const elements = { latest_elements: ELEMENTS };
+    const passes = () => card().includes("See when it passes over you");
+    const titles = () => [...host.querySelectorAll(".panel__title")].map((t) => t.textContent);
+    vi.mocked(getSatellite).mockResolvedValue(detail(elements, { place: "is in orbit around the Moon" }));
+    await open("/resolver/13181526");
+    expect(titles()).toContain("Last orbit around Earth");
+    expect(passes()).toBe(false);
+    vi.mocked(getSatellite).mockResolvedValue(detail(elements, { place: null }));
+    await reload();
+    expect(titles()).toContain("Latest orbit");
+    expect(passes()).toBe(true);
+  });
+
   it("does without everything an older API does not send", async () => {
     await open("/resolver/10321");
     expect(host.querySelector(".idhead__name")!.textContent).toBe("Voyager 77-2");

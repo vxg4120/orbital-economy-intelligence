@@ -377,8 +377,10 @@ function IdentityCard({
   const conflicts = new Set(detail.conflicts);
   const names = detail.other_names ?? [];
   const prediction = reentryPrediction(detail.reentry_prediction);
-  // passes are computed from an element set: most debris has none, and Voyager 1 passes over nobody
-  const passes = s.canonical_status !== "DECAYED" && s.decay_date === null && detail.latest_elements !== null;
+  // passes are computed from an element set: most debris has none, and Voyager 1 passes over nobody.
+  // One that went to the Moon has left its last one behind.
+  const passes =
+    s.canonical_status !== "DECAYED" && s.decay_date === null && !s.place && detail.latest_elements !== null;
   // out of orbit: its last owner did not go on owning it to the present
   const gone =
     s.canonical_status === "DECAYED"
@@ -543,7 +545,7 @@ function IdentityCard({
       </div>
 
       <Panel
-        title="Latest orbit"
+        title={s.place && detail.latest_elements ? "Last orbit around Earth" : "Latest orbit"}
         meta={
           detail.latest_elements
             ? `element set of ${fmtDateTime(detail.latest_elements.epoch)}`

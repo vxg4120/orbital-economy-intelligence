@@ -184,25 +184,20 @@ WITH fleet AS (
 # belt and everything above it, the graveyard included.
 # identity.normalize.orbital_regime is not this: it compares objects across catalogs, keeps GEO to
 # within 500 km of the belt on both sides, and calls a satellite retired above that MEO.
-_REGIME_SQL = _FLEET_CTE + """
-SELECT CASE WHEN e.apogee_km < 2000 THEN 'LEO'
+# AWAY are those around the Moon, the Sun or another body, also when they left an element set behind:
+# it says where a lunar mission was before it went.
+_REGIME_SQL = _FLEET_CTE + f"""
+SELECT CASE WHEN {AWAY_SQL} THEN 'AWAY'
+            WHEN e.apogee_km < 2000 THEN 'LEO'
             WHEN e.perigee_km < 2000 OR e.eccentricity >= 0.2 THEN 'HEO'
             WHEN (e.perigee_km + e.apogee_km) / 2.0 < 35286 THEN 'MEO'
             ELSE 'GEO' END AS regime,
        count(*) AS n
-FROM fleet f JOIN mv_latest_gp_element e ON e.norad_id = f.norad_id
-WHERE f.canonical_status <> 'DECAYED' AND e.perigee_km IS NOT NULL AND e.apogee_km IS NOT NULL
-GROUP BY 1
-"""
-
-# Those around the Moon, the Sun or another body. An element set describes an orbit around Earth,
-# so none of them has one.
-_AWAY_SQL = _FLEET_CTE + f"""
-SELECT count(*) AS n
 FROM fleet s {PLACE_JOIN}
-WHERE s.canonical_status <> 'DECAYED' AND {AWAY_SQL}
-  AND NOT EXISTS (SELECT 1 FROM mv_latest_gp_element e WHERE e.norad_id = s.norad_id
-                  AND e.perigee_km IS NOT NULL AND e.apogee_km IS NOT NULL)
+LEFT JOIN mv_latest_gp_element e ON e.norad_id = s.norad_id
+     AND e.perigee_km IS NOT NULL AND e.apogee_km IS NOT NULL
+WHERE s.canonical_status <> 'DECAYED' AND ({AWAY_SQL} OR e.norad_id IS NOT NULL)
+GROUP BY 1
 """
 
 # The joint satellites that another organization owns and this one is a partner in: GCAT gives JWST
@@ -283,8 +278,6 @@ def detail(operator_id: int, db=Depends(get_db)):
 
         cur.execute(_REGIME_SQL, {"operator_id": operator_id})
         fleet_by_regime = {r["regime"]: r["n"] for r in cur.fetchall()}
-        cur.execute(_AWAY_SQL, {"operator_id": operator_id})
-        away = cur.fetchone()["n"]
 
         # A page loaded before the fleet endpoint existed still reads this sample.
         cur.execute(
@@ -307,10 +300,8 @@ def detail(operator_id: int, db=Depends(get_db)):
         n for st, n in fleet_by_status.items() if st != "DECAYED")
     operator["fleet_active"] = fleet_by_status.get("ACTIVE", 0)
 
-    # Objects in orbit with no element set fall outside the four regimes. Some are not around Earth;
-    # surface the remainder as well, so that the regimes add up to the fleet in orbit.
-    if away:
-        fleet_by_regime["AWAY"] = away
+    # Objects in orbit with no element set fall outside the regimes: surface them as well, so that
+    # the groups add up to the fleet in orbit.
     unclassified = operator["fleet_on_orbit"] - sum(fleet_by_regime.values())
     if unclassified > 0:
         fleet_by_regime["NO_ELEMENTS"] = unclassified
