@@ -80,8 +80,8 @@ export function Operators() {
     () => (idNum !== null ? getOperator(idNum) : Promise.resolve(null)),
     [idNum],
   );
-  const opName = detail.data?.operator.canonical_name;
-  useDocumentTitle(opName ? operatorTitle(opName) : undefined);
+  const op = detail.data?.operator;
+  useDocumentTitle(op ? operatorTitle(op.canonical_name, op.operator_class) : undefined);
 
   const sortSpec: SortSpec = { key: `sort:${sort}`, dir: sort === "name" ? "asc" : "desc" };
   const onSort = (key: string) => {

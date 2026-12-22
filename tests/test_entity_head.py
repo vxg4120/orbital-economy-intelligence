@@ -223,13 +223,56 @@ def test_an_operator_head_reads_like_the_league_table():
 
 
 def test_an_operator_with_no_fleet_says_so():
-    row = {**SPACEX, "country": None, "operator_class": None, "fleet_total": 0,
-           "fleet_on_orbit": 0, "fleet_active": 0}
+    row = {**SPACEX, "country": None, "fleet_total": 0, "fleet_on_orbit": 0, "fleet_active": 0}
     assert entity_head.operator_description(row).startswith(
-        "SpaceX owns no cataloged object today.")
+        "SpaceX (commercial) owns no cataloged object today.")
     one = {**row, "fleet_total": 1, "fleet_on_orbit": 1, "fleet_active": 1}
     assert entity_head.operator_description(one).startswith(
-        "SpaceX owns 1 cataloged object: 1 active and 1 still in orbit.")
+        "SpaceX (commercial) owns 1 cataloged object: 1 active and 1 still in orbit.")
+
+
+def test_an_owner_code_is_not_presented_as_a_company():
+    """Audit 2026-12-22 (api.A8): an operator without a class is one of SATCAT's owner codes for a
+    country, or a placeholder. Its page read "To Be Determined · Satellite operator" and "To Be
+    Determined owns 50 cataloged objects", with an Organization of that name in the JSON-LD."""
+    code = {**SPACEX, "operator_id": 3089, "canonical_name": "United States", "country": None,
+            "operator_class": None, "fleet_total": 966, "fleet_on_orbit": 323, "fleet_active": 126}
+    head = entity_head.operator_head(code, ORIGIN, SITE)
+    # web/src/__tests__/seo.test.ts pins the client's operatorTitle to the same string
+    assert head.title == "United States · Orbital Economy Terminal"
+    assert head.description == (
+        "966 cataloged objects could be matched only to the SATCAT owner code United States, not "
+        "to an operator: 126 active and 323 still in orbit.")
+    assert "about" not in head.jsonld
+    assert "Organization" not in json.dumps(head.jsonld)
+    assert head.jsonld["name"] == head.title and head.canonical_path == "/operators/3089"
+
+
+def test_an_owner_code_counts_in_words_that_fit():
+    code = {**SPACEX, "canonical_name": "Belgium", "country": None, "operator_class": None,
+            "fleet_total": 1, "fleet_on_orbit": 0, "fleet_active": 0}
+    assert entity_head.operator_description(code) == (
+        "1 cataloged object could be matched only to the SATCAT owner code Belgium, not to an "
+        "operator: 0 active and 0 still in orbit.")
+    assert entity_head.operator_description({**code, "fleet_total": 0}) == (
+        "No cataloged object is matched only to the SATCAT owner code Belgium today.")
+
+
+def test_an_english_name_leads_and_the_catalogs_own_name_stays_findable():
+    row = {**SPACEX, "canonical_name": "Zhongguo Weixing Wangluo Jituan YG", "country": "China",
+           "operator_class": "civil", "fleet_total": 369, "fleet_on_orbit": 367,
+           "fleet_active": 290, "parent_name": "Shanghai Yuanxin Weixing Keji YG"}
+    head = entity_head.operator_head(row, ORIGIN, SITE)
+    assert head.title == (
+        "China Satellite Network Group · Satellite operator · Orbital Economy Terminal")
+    assert head.description.startswith(
+        "China Satellite Network Group (China, civil) owns 369 cataloged objects: 290 active and "
+        "367 still in orbit. Part of Shanghai Spacecom.")
+    about = head.jsonld["about"]
+    assert about["name"] == "China Satellite Network Group"
+    assert about["alternateName"] == "Zhongguo Weixing Wangluo Jituan YG"
+    assert about["parentOrganization"]["name"] == "Shanghai Spacecom"
+    assert "alternateName" not in entity_head.operator_head(SPACEX, ORIGIN, SITE).jsonld["about"]
 
 
 # ---- the lookup ----------------------------------------------------------------------------
@@ -467,8 +510,8 @@ def test_heads_from_the_lookup_statements_against_a_seeded_graph(conn):
         sat = cur.fetchone()[0]
         cur.execute("INSERT INTO satellite_status_history (satellite_id, canonical_status, "
                     "observed_at, source) VALUES (%s, 'ACTIVE', now(), 'satcat')", (sat,))
-        cur.execute("INSERT INTO operator (canonical_name, country) "
-                    "VALUES ('Test Head Operator', 'US') RETURNING operator_id")
+        cur.execute("INSERT INTO operator (canonical_name, country, operator_class) "
+                    "VALUES ('Test Head Operator', 'US', 'commercial') RETURNING operator_id")
         op = cur.fetchone()[0]
         cur.execute("INSERT INTO satellite_operator (satellite_id, operator_id, role, "
                     "valid_from, source) VALUES (%s, %s, 'owner', '2026-01-01', 'test')",
@@ -490,7 +533,8 @@ def test_heads_from_the_lookup_statements_against_a_seeded_graph(conn):
     head = entity_head.lookup("/operators/:operatorId?", {"operatorId": str(op)}, ORIGIN, SITE,
                               connect=lambda: _Borrowed(conn))
     assert head.description.startswith(
-        "Test Head Operator (US) owns 1 cataloged object: 1 active and 1 still in orbit.")
+        "Test Head Operator (US, commercial) owns 1 cataloged object: 1 active and 1 still in "
+        "orbit.")
 
     with conn.cursor() as cur:
         cur.execute("SELECT coalesce(max(satellite_id), 0) + 1000 AS id FROM satellite")

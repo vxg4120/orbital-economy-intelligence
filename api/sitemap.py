@@ -7,7 +7,7 @@ id and no ``noindex``, in table order, with the ``changefreq`` and ``priority`` 
 then the entity pages worth a crawler's time: every active payload's Resolver card and every
 operator that owns at least one payload. Debris, rocket bodies and dead payloads stay out; they
 are reachable from those pages, and tens of thousands of near-empty cards would only dilute the
-crawl.
+crawl. So do the owners that are a country code or a placeholder and no operator.
 
 A sitemap file holds at most 50,000 URLs. Past ``CHUNK`` the response becomes a sitemap index
 naming ``/sitemap-1.xml`` .. ``/sitemap-N.xml``; below it, ``/sitemap.xml`` is the one urlset and
@@ -45,12 +45,16 @@ ORDER BY s.satellite_id
 """
 
 # Operators that currently own at least one payload, live or not: a fleet that reentered still
-# has a history page worth reading (Swarm Technologies), an owner of only debris does not.
+# has a history page worth reading (Swarm Technologies), an owner of only debris does not. An
+# operator without a class is one of SATCAT's owner codes for a country, or a placeholder
+# ("To Be Determined"): nobody searches for a satellite operator of that name.
 _OPERATORS_SQL = """
 SELECT DISTINCT so.operator_id
 FROM satellite_operator so
 JOIN satellite s ON s.satellite_id = so.satellite_id
+JOIN operator o ON o.operator_id = so.operator_id
 WHERE so.role = 'owner' AND so.valid_to IS NULL AND s.object_type = 'PAYLOAD'
+  AND o.operator_class IS NOT NULL
 ORDER BY so.operator_id
 """
 
