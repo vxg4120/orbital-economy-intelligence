@@ -190,7 +190,7 @@ export function Overview() {
           the latest element set of each one. The element feed is mostly CelesTrak&apos;s list of
           active satellites, so debris and spent rocket bodies are almost entirely missing from it.
           The full field from 0 to 2000 km is on the <Link to="/operators">Operators</Link> view.
-          Hover a shell to read its count.
+          Point at a shell, or tap it, to read its count.
         </p>
       </Panel>
     </div>

@@ -13,6 +13,9 @@ const EMPTY = "var(--seq-0)";
 const ALT_STEP = 50;
 const INC_STEP = 5;
 const INC_MAX = 180;
+/** The room that the box beside the pointer needs. */
+const TIP_W = 150;
+const TIP_H = 84;
 
 interface HoverCell {
   altLow: number;
@@ -214,7 +217,15 @@ export function CongestionHeatmap({ bins, fullest = [], maxAltKm = 2000, cellW: 
       </div>
 
       {hover ? (
-        <div className="hm-tip" style={{ left: hover.x + 14, top: hover.y + 14 }}>
+        // on one line, and kept inside the screen: at the right edge of a phone it was cut off
+        <div
+          className="hm-tip"
+          style={{
+            left: Math.min(hover.x + 14, window.innerWidth - TIP_W),
+            top: Math.min(hover.y + 14, window.innerHeight - TIP_H),
+            whiteSpace: "nowrap",
+          }}
+        >
           <div>
             <span className="hm-tip__k">alt </span>
             <span className="hm-tip__v">
