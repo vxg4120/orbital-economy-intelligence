@@ -1,14 +1,22 @@
-"""Contract + known-data tests for /api/operators and /api/operators/{id} (Task F1)."""
+"""Contract + known-data tests for /api/operators and /api/operators/{id} (Task F1).
+
+The tests from "planted graphs" on run on TEMP tables that shadow the real ones, so every expected
+number is worked out by hand and they mean the same on an empty database and on a full one.
+"""
 
 import warnings
 
 import pytest
+from fastapi import FastAPI
+from psycopg.rows import dict_row
 
 with warnings.catch_warnings():
     warnings.simplefilter("ignore")
     from fastapi.testclient import TestClient
 
+from api.deps import get_db
 from api.main import app
+from api.routers import operators
 
 _LEAGUE_ROW_KEYS = {"operator_id", "canonical_name", "country", "operator_class", "parent_name",
                     "fleet_total", "fleet_on_orbit", "fleet_active"}
@@ -139,3 +147,126 @@ def test_total_is_stable_past_last_row(client):
     beyond = client.get(f"/api/operators?limit=50&offset={true_total + 500}").json()
     assert beyond["rows"] == []
     assert beyond["total"] == true_total
+
+
+# ---- planted graphs ------------------------------------------------------------------------
+
+_PLANTED_TABLES = ("operator", "operator_alias", "operator_relationship", "satellite",
+                   "satellite_operator", "mv_latest_satellite_status", "mv_latest_gp_element")
+
+ALPHA, BETA, EMPTY = 1, 2, 3
+
+
+@pytest.fixture
+def planted(db_conn):
+    """The tables the router reads, empty, for this connection only. LIKE copies the real
+    columns, so a column the router needs and the schema lacks still fails here, and whatever the
+    database holds stays out of the numbers."""
+    db_conn.row_factory = dict_row
+    with db_conn.cursor() as cur:
+        for table in _PLANTED_TABLES:
+            cur.execute(f"CREATE TEMP TABLE {table} "
+                        f"(LIKE public.{table} INCLUDING DEFAULTS INCLUDING INDEXES)")
+    app = FastAPI()
+    app.include_router(operators.router, prefix="/api")
+    app.dependency_overrides[get_db] = lambda: db_conn
+    try:
+        yield db_conn, TestClient(app)
+    finally:
+        db_conn.rollback()
+
+
+def _operators(cur, *rows):
+    for operator_id, name, country, opclass in rows:
+        cur.execute("INSERT INTO operator VALUES (%s, %s, %s, %s)",
+                    (operator_id, name, country, opclass))
+
+
+def _satellite(cur, n, owner, status, orbit=None, launched=None, name=None):
+    """One owned satellite, with its latest status and, given (perigee, apogee) in km, elements."""
+    cur.execute("INSERT INTO satellite (satellite_id, norad_id, canonical_name, object_type, "
+                "launch_date) VALUES (%s, %s, %s, 'PAYLOAD', %s)",
+                (n, 990000000 + n, name or f"SAT {n}", launched))
+    cur.execute("INSERT INTO satellite_operator (satellite_id, operator_id, role, valid_from, "
+                "source) VALUES (%s, %s, 'owner', '2020-01-01', 'test')", (n, owner))
+    if status is not None:
+        cur.execute("INSERT INTO mv_latest_satellite_status VALUES (%s, %s, now(), 'gcat')",
+                    (n, status))
+    if orbit is not None:
+        perigee, apogee = orbit
+        eccentricity = (apogee - perigee) / (2 * (6378.137 + (perigee + apogee) / 2))
+        cur.execute("INSERT INTO mv_latest_gp_element (norad_id, epoch, source, eccentricity, "
+                    "perigee_km, apogee_km) VALUES (%s, now(), 'test', %s, %s, %s)",
+                    (990000000 + n, eccentricity, perigee, apogee))
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("orbit,regime", [
+    ((540, 560), "LEO"),
+    ((1400, 1420), "LEO"),
+    ((666, 39688), "HEO"),      # Arktika-M 1, "MEO" by its mean altitude
+    ((1672, 38683), "HEO"),     # Arktika-M 2
+    ((1145, 39245), "HEO"),     # an early-warning satellite
+    ((500, 39800), "HEO"),      # Molniya
+    ((24000, 47000), "HEO"),    # a Tundra orbit never comes near 2,000 km
+    ((250, 35800), "HEO"),      # left in its transfer orbit
+    ((8060, 8080), "MEO"),
+    ((20180, 20200), "MEO"),
+    ((35780, 35795), "GEO"),
+    ((32600, 38970), "GEO"),    # inclined and a little elongated, like QZSS
+    ((36176, 36229), "GEO"),    # W3A, retired above the belt and "HEO" by its mean altitude
+    ((36326, 36441), "GEO"),    # W1, the same
+])
+def test_a_regime_is_named_by_the_shape_of_the_orbit(planted, orbit, regime):
+    """Audit 2026-12-22 (api.A6): the regime came from the mean altitude alone, so Roskosmos's two
+    Arktika-M satellites were "MEO" and Eutelsat's retired ones "HEO"."""
+    db, client = planted
+    with db.cursor() as cur:
+        _operators(cur, (ALPHA, "Alpha", None, "commercial"))
+        _satellite(cur, 1, ALPHA, "ACTIVE", orbit)
+    assert client.get(f"/api/operators/{ALPHA}").json()["fleet_by_regime"] == {regime: 1}
+
+
+@pytest.mark.db
+def test_regimes_add_up_to_the_fleet_in_orbit(planted):
+    """SpaceX showed 11,927 satellites in LEO with 11,219 in orbit: the last elements of a
+    satellite outlive it."""
+    db, client = planted
+    with db.cursor() as cur:
+        _operators(cur, (ALPHA, "Alpha", None, "commercial"))
+        _satellite(cur, 1, ALPHA, "ACTIVE", (540, 560))
+        _satellite(cur, 2, ALPHA, "INACTIVE", (36326, 36441))
+        _satellite(cur, 3, ALPHA, None, (666, 39688))   # no status on record is not reentered
+        _satellite(cur, 4, ALPHA, "ACTIVE")             # in orbit, no elements
+        _satellite(cur, 5, ALPHA, "DECAYED", (180, 200))
+        _satellite(cur, 6, ALPHA, "DECAYED")
+    body = client.get(f"/api/operators/{ALPHA}").json()
+    assert body["fleet_by_regime"] == {"LEO": 1, "GEO": 1, "HEO": 1, "NO_ELEMENTS": 1}
+    assert body["fleet_by_status"] == {"ACTIVE": 2, "INACTIVE": 1, "UNKNOWN": 1, "DECAYED": 2}
+    counts = {k: body["operator"][k] for k in ("fleet_total", "fleet_on_orbit", "fleet_active")}
+    assert counts == {"fleet_total": 6, "fleet_on_orbit": 4, "fleet_active": 2}
+    assert sum(body["fleet_by_regime"].values()) == counts["fleet_on_orbit"]
+
+
+@pytest.mark.db
+def test_a_fleet_that_is_all_down_has_no_regime(planted):
+    db, client = planted
+    with db.cursor() as cur:
+        _operators(cur, (ALPHA, "Alpha", None, "commercial"))
+        _satellite(cur, 1, ALPHA, "DECAYED", (180, 200))
+    assert client.get(f"/api/operators/{ALPHA}").json()["fleet_by_regime"] == {}
+
+
+@pytest.mark.db
+def test_the_league_and_the_detail_count_one_fleet_the_same(planted):
+    """Both read the latest status from mv_latest_satellite_status, so the row a reader clicks
+    and the page it opens say the same numbers."""
+    db, client = planted
+    with db.cursor() as cur:
+        _operators(cur, (ALPHA, "Alpha", None, "commercial"))
+        for n, status in enumerate(["ACTIVE", "ACTIVE", "SPARE", "DECAYED", None], start=1):
+            _satellite(cur, n, ALPHA, status)
+    keys = ("fleet_total", "fleet_on_orbit", "fleet_active")
+    row = client.get("/api/operators").json()["rows"][0]
+    operator = client.get(f"/api/operators/{ALPHA}").json()["operator"]
+    assert [row[k] for k in keys] == [operator[k] for k in keys] == [5, 4, 2]

@@ -11,9 +11,10 @@ with_fleet alone overstates who has anything up: on 2026-11-13, 413 of its 1,392
 nothing left in orbit (Swarm Technologies, fleet 111, on-orbit 0). Zero-fleet operators sort
 last under the default fleet order.
 The detail endpoint adds the MSO hierarchy (parents/children/acquisitions from
-operator_relationship), a fleet-by-orbital-regime breakdown from the latest element set per
-owned satellite, and the operator's shared shells in the congestion field
-(api/routers/congestion.py, from v_congestion_exposure).
+operator_relationship), the fleet by status, the fleet in orbit by orbital regime, and the
+operator's shared shells in the congestion field (api/routers/congestion.py, from
+v_congestion_exposure). Both read the latest status from the one place, so the page counts what
+the league row counted.
 """
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -103,6 +104,41 @@ def league_table(
     }
 
 
+# One operator's current owned fleet, each object with its latest status: from the same view as the
+# league, so the page a row opens counts what the row counted.
+_FLEET_CTE = """
+WITH fleet AS (
+    SELECT s.satellite_id, s.norad_id, s.cospar_id, s.canonical_name, s.object_type,
+           s.launch_date, s.decay_date,
+           COALESCE(ls.canonical_status, 'UNKNOWN') AS canonical_status
+    FROM (SELECT DISTINCT satellite_id FROM satellite_operator
+          WHERE operator_id = %(operator_id)s AND role = 'owner' AND valid_to IS NULL) o
+    JOIN satellite s ON s.satellite_id = o.satellite_id
+    LEFT JOIN mv_latest_satellite_status ls ON ls.satellite_id = o.satellite_id
+)
+"""
+
+# The fleet in orbit by regime, from the latest element set of each object. Only objects in orbit:
+# the last elements of a satellite outlive it, so SpaceX read 11,927 in LEO with 11,219 up. The
+# shape of the orbit decides and not its mean altitude, which called Molniya orbits (500 by 39,800
+# km) MEO and geostationary satellites retired a few hundred km above the belt HEO. LEO stays
+# under 2,000 km. HEO crosses that height, or is so elongated (eccentricity 0.2 and more) that no
+# one altitude describes it. Of the rest, MEO lies more than 500 km below the belt, and GEO is the
+# belt and everything above it, the graveyard included.
+# identity.normalize.orbital_regime is not this: it compares objects across catalogs, keeps GEO to
+# within 500 km of the belt on both sides, and calls a satellite retired above that MEO.
+_REGIME_SQL = _FLEET_CTE + """
+SELECT CASE WHEN e.apogee_km < 2000 THEN 'LEO'
+            WHEN e.perigee_km < 2000 OR e.eccentricity >= 0.2 THEN 'HEO'
+            WHEN (e.perigee_km + e.apogee_km) / 2.0 < 35286 THEN 'MEO'
+            ELSE 'GEO' END AS regime,
+       count(*) AS n
+FROM fleet f JOIN mv_latest_gp_element e ON e.norad_id = f.norad_id
+WHERE f.canonical_status <> 'DECAYED' AND e.perigee_km IS NOT NULL AND e.apogee_km IS NOT NULL
+GROUP BY 1
+"""
+
+
 @router.get("/{operator_id}")
 def detail(operator_id: int, db=Depends(get_db)):
     with db.cursor() as cur:
@@ -147,51 +183,22 @@ def detail(operator_id: int, db=Depends(get_db)):
         )
         acquisitions = cur.fetchall()
 
-        # Fleet by status over the current owned fleet.
         cur.execute(
-            "WITH owned AS (SELECT DISTINCT satellite_id FROM satellite_operator "
-            "               WHERE operator_id = %s AND role = 'owner' AND valid_to IS NULL), "
-            "ls AS (SELECT DISTINCT ON (satellite_id) satellite_id, canonical_status "
-            "       FROM satellite_status_history WHERE satellite_id IN (SELECT satellite_id "
-            "       FROM owned) ORDER BY satellite_id, observed_at DESC) "
-            "SELECT COALESCE(ls.canonical_status, 'UNKNOWN') AS status, count(*) AS n "
-            "FROM owned o LEFT JOIN ls ON ls.satellite_id = o.satellite_id "
-            "GROUP BY 1 ORDER BY 2 DESC",
-            (operator_id,),
+            _FLEET_CTE + "SELECT canonical_status AS status, count(*) AS n FROM fleet "
+            "GROUP BY 1 ORDER BY 2 DESC, 1",
+            {"operator_id": operator_id},
         )
         fleet_by_status = {r["status"]: r["n"] for r in cur.fetchall()}
 
-        # Fleet by orbital regime from the latest element set per owned satellite (mean altitude).
-        cur.execute(
-            "WITH owned AS (SELECT DISTINCT s.norad_id FROM satellite_operator so "
-            "               JOIN satellite s ON s.satellite_id = so.satellite_id "
-            "               WHERE so.operator_id = %s AND so.role = 'owner' "
-            "                 AND so.valid_to IS NULL AND s.norad_id IS NOT NULL), "
-            "le AS (SELECT norad_id, (perigee_km + apogee_km) / 2.0 AS alt "
-            "       FROM mv_latest_gp_element WHERE norad_id IN (SELECT norad_id FROM owned)) "
-            "SELECT CASE WHEN alt < 2000 THEN 'LEO' WHEN alt < 35586 THEN 'MEO' "
-            "            WHEN alt <= 35986 THEN 'GEO' ELSE 'HEO' END AS regime, count(*) AS n "
-            "FROM le WHERE alt IS NOT NULL GROUP BY 1",
-            (operator_id,),
-        )
+        cur.execute(_REGIME_SQL, {"operator_id": operator_id})
         fleet_by_regime = {r["regime"]: r["n"] for r in cur.fetchall()}
 
         cur.execute(
-            "WITH owned AS (SELECT DISTINCT s.satellite_id, s.norad_id, s.cospar_id, "
-            "                      s.canonical_name, s.object_type "
-            "               FROM satellite_operator so JOIN satellite s "
-            "                 ON s.satellite_id = so.satellite_id "
-            "               WHERE so.operator_id = %s AND so.role = 'owner' "
-            "                 AND so.valid_to IS NULL), "
-            "ls AS (SELECT DISTINCT ON (satellite_id) satellite_id, canonical_status "
-            "       FROM satellite_status_history WHERE satellite_id IN (SELECT satellite_id "
-            "       FROM owned) ORDER BY satellite_id, observed_at DESC, source) "
-            "SELECT o.satellite_id, o.norad_id, o.cospar_id, o.canonical_name, o.object_type, "
-            "       ls.canonical_status "
-            "FROM owned o LEFT JOIN ls ON ls.satellite_id = o.satellite_id "
-            "ORDER BY (ls.canonical_status = 'ACTIVE') DESC NULLS LAST, o.norad_id NULLS LAST "
+            _FLEET_CTE + "SELECT satellite_id, norad_id, cospar_id, canonical_name, object_type, "
+            "canonical_status FROM fleet "
+            "ORDER BY (canonical_status = 'ACTIVE') DESC, norad_id NULLS LAST, satellite_id "
             "LIMIT 20",
-            (operator_id,),
+            {"operator_id": operator_id},
         )
         top_satellites = cur.fetchall()
 
@@ -201,10 +208,11 @@ def detail(operator_id: int, db=Depends(get_db)):
         n for st, n in fleet_by_status.items() if st != "DECAYED")
     operator["fleet_active"] = fleet_by_status.get("ACTIVE", 0)
 
-    # Owned satellites with no element set fall outside the four regimes; surface the remainder.
-    classified = sum(fleet_by_regime.values())
-    if fleet_total > classified:
-        fleet_by_regime["NO_ELEMENTS"] = fleet_total - classified
+    # Objects in orbit with no element set fall outside the four regimes; surface the remainder, so
+    # the regimes add up to the fleet in orbit.
+    unclassified = operator["fleet_on_orbit"] - sum(fleet_by_regime.values())
+    if unclassified > 0:
+        fleet_by_regime["NO_ELEMENTS"] = unclassified
 
     return {
         "operator": operator,
