@@ -153,7 +153,8 @@ def test_total_is_stable_past_last_row(client):
 # ---- planted graphs ------------------------------------------------------------------------
 
 _PLANTED_TABLES = ("operator", "operator_alias", "operator_relationship", "satellite",
-                   "satellite_operator", "mv_latest_satellite_status", "mv_latest_gp_element")
+                   "satellite_operator", "mv_latest_satellite_status", "mv_latest_gp_element",
+                   "raw_satcat")
 
 ALPHA, BETA, EMPTY = 1, 2, 3
 

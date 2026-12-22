@@ -26,6 +26,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from api.deps import get_db
 from api.operator_names import ENGLISH_NAMES
+from api.place import AWAY_SQL, PLACE_JOIN
 from api.routers.congestion import operator_exposure
 
 router = APIRouter(prefix="/operators", tags=["operators"])
@@ -194,6 +195,16 @@ WHERE f.canonical_status <> 'DECAYED' AND e.perigee_km IS NOT NULL AND e.apogee_
 GROUP BY 1
 """
 
+# Those around the Moon, the Sun or another body. An element set describes an orbit around Earth,
+# so none of them has one.
+_AWAY_SQL = _FLEET_CTE + f"""
+SELECT count(*) AS n
+FROM fleet s {PLACE_JOIN}
+WHERE s.canonical_status <> 'DECAYED' AND {AWAY_SQL}
+  AND NOT EXISTS (SELECT 1 FROM mv_latest_gp_element e WHERE e.norad_id = s.norad_id
+                  AND e.perigee_km IS NOT NULL AND e.apogee_km IS NOT NULL)
+"""
+
 # The joint satellites that another organization owns and this one is a partner in: GCAT gives JWST
 # to "GSFC/ESA". They are the owner's fleet, so no count of this page includes them.
 _PARTNER_SQL = """
@@ -272,6 +283,8 @@ def detail(operator_id: int, db=Depends(get_db)):
 
         cur.execute(_REGIME_SQL, {"operator_id": operator_id})
         fleet_by_regime = {r["regime"]: r["n"] for r in cur.fetchall()}
+        cur.execute(_AWAY_SQL, {"operator_id": operator_id})
+        away = cur.fetchone()["n"]
 
         # A page loaded before the fleet endpoint existed still reads this sample.
         cur.execute(
@@ -294,8 +307,10 @@ def detail(operator_id: int, db=Depends(get_db)):
         n for st, n in fleet_by_status.items() if st != "DECAYED")
     operator["fleet_active"] = fleet_by_status.get("ACTIVE", 0)
 
-    # Objects in orbit with no element set fall outside the four regimes; surface the remainder, so
-    # the regimes add up to the fleet in orbit.
+    # Objects in orbit with no element set fall outside the four regimes. Some are not around Earth;
+    # surface the remainder as well, so that the regimes add up to the fleet in orbit.
+    if away:
+        fleet_by_regime["AWAY"] = away
     unclassified = operator["fleet_on_orbit"] - sum(fleet_by_regime.values())
     if unclassified > 0:
         fleet_by_regime["NO_ELEMENTS"] = unclassified

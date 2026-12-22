@@ -95,7 +95,7 @@ describe("the numbers of a fleet", () => {
       fleet_total: 13675, fleet_on_orbit: 11219, fleet_active: 10851,
     },
     fleet_by_status: { ACTIVE: 10851, DECAYED: 2456, PARTIAL: 290, UNKNOWN: 76, INACTIVE: 2 },
-    fleet_by_regime: { NO_ELEMENTS: 590, HEO: 29, LEO: 10600 },
+    fleet_by_regime: { NO_ELEMENTS: 588, AWAY: 2, HEO: 29, LEO: 10600 },
   });
   const text = renderDetail(spacex).replace(/<[^>]+>/g, " ");
 
@@ -108,7 +108,7 @@ describe("the numbers of a fleet", () => {
     const names = [...renderDetail(spacex).matchAll(/role="img" aria-label="([^"]+)"/g)].map((m) => m[1]);
     expect(names).toEqual([
       "Fleet by status: Active 10,851, Decayed 2,456, Partial 290, Unknown 76, Inactive 2.",
-      "Fleet by regime: LEO 10,600, HEO 29, No element set 590.",
+      "Fleet by regime: LEO 10,600, HEO 29, Not around Earth 2, No element set 588.",
     ]);
   });
 

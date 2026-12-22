@@ -145,7 +145,8 @@
       "decay_date": null,
       "operator_name": "Jet Propulsion Lab",
       "canonical_status": "ACTIVE",
-      "decay_precision": null
+      "decay_precision": null,
+      "place": "is on its way out of the solar system"
     },
     "other_names": ["VOYAGER 1"],
     "reentry_prediction": null,

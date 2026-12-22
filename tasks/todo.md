@@ -938,7 +938,7 @@ fact check of what the pages say. Their repairs are in the commits of this day; 
       longer falls off a share picture.
 - [x] Forecast reentries say how far they reach (60 days from the day of issue) and how sure they are.
 - [x] The demo copies of both methodologies are held to what the API serves by a test.
-- [ ] SATCAT's `orbit_center` and `orbit_type` are ingested and never read. A craft around the Sun or the Moon counts
+- [x] SATCAT's `orbit_center` and `orbit_type` are ingested and never read. A craft around the Sun or the Moon counts
       as "On orbit" with "No element set"; reading them would let the pages say where it is.
 - [ ] Amazon's licence also has shells at 590 and 610 km. The filings audit knows only the one at 630 km.
 
@@ -957,7 +957,7 @@ fact check of what the pages say. Their repairs are in the commits of this day; 
 - [x] A tab left open over a deploy loads the new version of the page it is going to. It met
       "Terminal fault", because every build gives the pages' scripts new names. Tried in a browser
       with two builds under one open tab.
-- [ ] The Overview's "Payloads reentered" and "Coming down" still count a landing on the Moon as a
+- [x] The Overview's "Payloads reentered" and "Coming down" still count a landing on the Moon as a
       reentry, a few objects a year.
 - [ ] While the app restarts, Caddy answers with an empty 502. A page that says "back in a minute"
       and reloads itself would be kinder; it belongs into the Caddyfile once the held Caddy change
@@ -965,3 +965,16 @@ fact check of what the pages say. Their repairs are in the commits of this day; 
 - [ ] The tests that pin numbers of the real catalog (tests/test_slug_stability.py among them) skip on
       a small database and fail on a planted one: run them on a copy of production after its first
       night on the new version.
+
+# After the follow-up, 2026-12-22
+
+- [x] Where a craft is that is not around Earth (`api/place.py`, from SATCAT's codes): on its card, in the head of its
+      page, on its share picture, and as a group of its own in an operator's fleet by regime. A lander on the Moon or
+      Mars is no reentry any more in the overview's counts and list. A code nobody has explained says nothing.
+- [x] Panels keep their place while a page loads: the footer waits, and the long lists keep the room they will take.
+      On a slow line the phone's overview moved by 0.47 of the screen, and now by nothing.
+- [x] Icons for a phone's home screen, for bookmarks and for link previews, drawn from the mark by
+      `scripts/make_icons.py`, with a web app manifest.
+- [ ] SATCAT files a docked craft under the NORAD number of what it is docked to. Its page could name that station.
+- [ ] Look at the pages of Roman (NORAD 100532), Voyager 1 (10321) and Blue Ghost (62716) once this is deployed: the
+      codes were read from CelesTrak's description, not from a live file, which this machine cannot reach.

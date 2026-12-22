@@ -17,6 +17,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from api.deps import get_db
 from api.operator_names import display_name
+from api.place import PLACE_JOIN, place
 from identity.decay_claims import GCAT_DECAY_KEYS_SQL, tracked_after
 from identity.normalize import (
     canonical_object_type,
@@ -402,14 +403,16 @@ def track(satellite_id: int, db=Depends(get_db)):
 def detail(satellite_id: int, db=Depends(get_db)):
     with db.cursor() as cur:
         cur.execute(
-            f"SELECT {_RESOLVED_COLS}, pr.predicted_date, pr.msg_epoch "
-            f"FROM satellite s {PREDICTION_JOIN} WHERE s.satellite_id = %s",
+            f"SELECT {_RESOLVED_COLS}, pr.predicted_date, pr.msg_epoch, "
+            "       sc.orbit_center, sc.orbit_type "
+            f"FROM satellite s {PREDICTION_JOIN} {PLACE_JOIN} WHERE s.satellite_id = %s",
             (satellite_id,),
         )
         satellite = cur.fetchone()
         if satellite is None:
             raise HTTPException(status_code=404, detail="satellite not found")
         norad_id = satellite["norad_id"]
+        satellite["place"] = place(satellite.pop("orbit_center"), satellite.pop("orbit_type"))
         prediction = {key: satellite.pop(key) for key in ("predicted_date", "msg_epoch")}
         # GCAT can count an object as down without knowing when
         if prediction["predicted_date"] is None or satellite["canonical_status"] == "DECAYED":

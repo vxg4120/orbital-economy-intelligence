@@ -47,6 +47,7 @@ from psycopg.rows import dict_row
 
 from api import cache, share_card, starlink_head
 from api.operator_names import display_name
+from api.place import PLACE_JOIN, landing, place
 from api.routers.satellites import (
     JOINT_NOTE,
     PREDICTION_JOIN,
@@ -81,6 +82,7 @@ __all__ = ["NOT_FOUND", "EntityHead", "Moved", "jsonld_script", "lookup"]
 _SATELLITE_SQL = f"""
 SELECT s.satellite_id, s.norad_id, s.cospar_id, s.canonical_name, s.object_type,
        s.launch_date, s.decay_date, pr.predicted_date, pr.msg_epoch, op.operator_class,
+       sc.orbit_center, sc.orbit_type,
        op.operator_id, op.operator_name,
        (SELECT coalesce(array_agg(o.canonical_name ORDER BY o.canonical_name), '{{}}')
           FROM satellite_operator so JOIN operator o ON o.operator_id = so.operator_id
@@ -100,7 +102,7 @@ SELECT s.satellite_id, s.norad_id, s.cospar_id, s.canonical_name, s.object_type,
        (SELECT coalesce(json_agg(json_build_array(source, source_value, canonical_status)),
                         '[]'::json)
           FROM status_mapping) AS status_map
-FROM satellite s {PREDICTION_JOIN}
+FROM satellite s {PREDICTION_JOIN} {PLACE_JOIN}
 LEFT JOIN LATERAL (
     SELECT so.operator_id, o.canonical_name AS operator_name, o.operator_class
     FROM satellite_operator so JOIN operator o ON o.operator_id = so.operator_id
@@ -183,7 +185,11 @@ _ENDINGS = {**dict.fromkeys(("R", "D", "S", "AS", "AR", "AR IN"), "reentered"),
 
 
 def _how_it_ended(row: dict) -> str | None:
-    """What became of a satellite that is no longer in orbit, as far as GCAT's status tells."""
+    """What became of a satellite that is no longer in orbit: on another body SATCAT says which,
+    and otherwise GCAT's status tells."""
+    elsewhere = landing(row.get("orbit_center"), row.get("orbit_type"))
+    if elsewhere:
+        return elsewhere
     gcat = {c["attribute"]: c["value"] for c in row.get("claims") or [] if c["source"] == "gcat"}
     how = _ENDINGS.get(gcat_phase(gcat.get("status") or ""))
     # GCAT dates the breakup itself, and what was left can have come down years later
@@ -253,6 +259,9 @@ def satellite_description(row: dict, conflicts: list[str], names: list[str]) -> 
         if status and status != "UNKNOWN":
             sentences.append(f"Status: {status.lower()}.")
         sentences.append(_prediction(row))
+        where = place(row.get("orbit_center"), row.get("orbit_type"))
+        if where:
+            sentences.append(f"According to SATCAT, it {where}.")
     if conflicts:
         words = [_ATTR_WORDS.get(a, a.replace("_", " ")) for a in conflicts]
         sentences.append(f"The catalogs disagree on its {_join(words)}.")
@@ -297,7 +306,8 @@ def satellite_head(row: dict, origin: str, site_name: str) -> EntityHead:
                           "url": f"{origin}/operators/{row['operator_id']}"}
     card = share_card.satellite_card(
         row, conflicts, owner=_owner(row, owned_by="", short=True), how=_how_it_ended(row),
-        known=decay_precision(row.get("decay_date"), claims))
+        known=decay_precision(row.get("decay_date"), claims),
+        where=place(row.get("orbit_center"), row.get("orbit_type")))
     return EntityHead(title, description, path, ld, card=card)
 
 

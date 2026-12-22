@@ -61,7 +61,8 @@ const STATUS_FILL: Record<string, string> = {
   DECAYED: "var(--st-decayed)",
   UNKNOWN: "var(--st-unknown)",
 };
-// regime is an ordinal (altitude-ordered) bucket -> one-hue ramp, one step up with altitude.
+// regime is an ordinal (altitude-ordered) bucket -> one-hue ramp, one step up with altitude, and one
+// more for AWAY (around the Moon, the Sun or at a Lagrange point).
 // NO_ELEMENTS (objects in orbit lacking an element set) is off-ramp -> the hue of an unknown status,
 // so the chart accounts for the whole fleet in orbit and its shares don't overstate the classified
 // regimes.
@@ -70,10 +71,12 @@ const REGIME_FILL: Record<string, string> = {
   MEO: "var(--seq-4)",
   GEO: "var(--seq-5)",
   HEO: "var(--seq-6)",
+  AWAY: "color-mix(in srgb, var(--seq-6) 50%, var(--ink))",
   NO_ELEMENTS: "var(--st-unknown)",
 };
 const REGIME_LABEL: Record<string, string> = {
   GEO: "GEO and above",
+  AWAY: "Not around Earth",
   NO_ELEMENTS: "No element set",
 };
 
@@ -291,7 +294,7 @@ export function OperatorDetailPanel({
     label: statusMeta(key).label,
     value,
   }));
-  // Ordered four regimes first, then any off-ramp bucket (e.g. NO_ELEMENTS) so the shares
+  // Ordered five regimes first, then any off-ramp bucket (e.g. NO_ELEMENTS) so the shares
   // sum over the true fleet in orbit rather than just the classified objects.
   const regimeNames = [
     ...REGIME_ORDER.filter((r) => r in detail.fleet_by_regime),

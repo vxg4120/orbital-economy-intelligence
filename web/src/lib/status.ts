@@ -30,7 +30,7 @@ export function sourceClass(source: string): string {
 }
 
 /** Fleet regime ordering for consistent chart/legend order. */
-export const REGIME_ORDER = ["LEO", "MEO", "GEO", "HEO"];
+export const REGIME_ORDER = ["LEO", "MEO", "GEO", "HEO", "AWAY"];
 
 export interface RunStatusMeta {
   className: string; // run-dot color class

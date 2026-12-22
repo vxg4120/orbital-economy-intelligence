@@ -408,6 +408,7 @@ function IdentityCard({
             ) : null}
           </div>
           {prediction ? <p className="idhead__note">{prediction}</p> : null}
+          {s.place ? <p className="idhead__note">According to SATCAT, it {s.place}.</p> : null}
           {passes && s.norad_id !== null ? (
             <p className="idhead__note">
               <Link to={`/reachability?norad=${s.norad_id}`}>See when it passes over you</Link>
@@ -562,7 +563,11 @@ function IdentityCard({
         ) : (
           <EmptyState
             title="No element set"
-            message="No GP elements on record. Element sets come from CelesTrak's list of active satellites and from Space-Track history since mid-2025 for eight operator fleets, so debris, rocket bodies, most inactive or reentered satellites, spacecraft that have left Earth orbit and classified objects whose elements are not published have none."
+            message={
+              s.place
+                ? `An element set describes an orbit around Earth. According to SATCAT, this craft ${s.place}.`
+                : "No GP elements on record. Element sets come from CelesTrak's list of active satellites and from Space-Track history since mid-2025 for eight operator fleets, so debris, rocket bodies, most inactive or reentered satellites, spacecraft that have left Earth orbit and classified objects whose elements are not published have none."
+            }
           />
         )}
       </Panel>

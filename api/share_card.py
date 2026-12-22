@@ -54,10 +54,15 @@ STATUS = {
     "UNKNOWN": ("Status unknown", "#626d7e"),
 }
 _ACTIVE, _IDLE, _GONE = "#35d07a", "#78828f", "#c06a54"
-# How a satellite's time in orbit ended (api/entity_head.py reads it from GCAT's status) -> what
-# the card calls it, and the label over the date. Without it, the date is what the catalogs say.
-_ENDED = {"reentered": ("Reentered", "Reentered"), "landed": ("Landed", "Landed"),
-          "broke up in orbit": ("Broke up in orbit", "Broke up")}
+# How a satellite's time in orbit ended ("reentered", "landed on the Moon": the words of
+# api/entity_head.py), by its first word -> the label over the date. Without it, the date is what
+# the catalogs say.
+_ENDED = {"reentered": "Reentered", "landed": "Landed", "hit": "Impact", "broke": "Broke up"}
+
+
+def _ended(how: str | None) -> str | None:
+    return _ENDED.get((how or "").split(" ")[0])
+
 
 # the catalogs a card can name, in this order, and the prefix their claims carry
 _CATALOGS = (("SATCAT", "satcat", "#4da6ff"), ("GCAT", "gcat", "#4bb8c9"),
@@ -163,27 +168,28 @@ def _orbit(row: dict, decayed: bool, today: dt.date) -> Orbit | None:
 
 def _end(day: dt.date, how: str | None, known: str | None) -> Fact:
     """The date a satellite's time in orbit ended, no more exactly than a catalog gives it."""
-    label = _ENDED[how][1] if how in _ENDED else "Decay date"
+    label = _ended(how) or "Decay date"
     unit, when = {"month": (f"{day:%B}", f"in {day:%B} {day.year}"),
                   "year": ("day not known", f"in {day.year}")}.get(
                       known, (_day(day), f"on {_date(day)}"))
-    said = f"{label.lower()} {when}" if how in _ENDED else (
+    said = f"{label.lower()} {when}" if _ended(how) else (
         f"no longer in orbit, with the decay date {when.split(' ', 1)[1]} in the catalogs")
     return Fact(label, str(day.year), unit, said)
 
 
 def satellite_card(row: dict, conflicts: list[str], *, owner: str | None = None,
-                   how: str | None = None, known: str | None = None,
+                   how: str | None = None, known: str | None = None, where: str | None = None,
                    today: dt.date | None = None) -> Card:
     """The card for one satellite, from the row its page head is made of and what the head reads
     from it: ``owner`` in the head's words, ``how`` its time in orbit ended and how exactly that
-    day is ``known`` ("day", "month" or "year")."""
+    day is ``known`` ("day", "month" or "year"), and ``where`` it is if not around Earth
+    (api/place.py)."""
     today = today or dt.datetime.now(dt.UTC).date()
     status = (row.get("canonical_status") or "UNKNOWN").upper()
     label, color = STATUS.get(status, (status.capitalize(), STATUS["UNKNOWN"][1]))
     decayed = status == "DECAYED"
-    if decayed and how in _ENDED:
-        label = _ENDED[how][0]
+    if decayed and _ended(how):
+        label = how[:1].upper() + how[1:]
     norad, cospar = row.get("norad_id"), row.get("cospar_id")
     launched, decay = row.get("launch_date"), row.get("decay_date")
     orbit = _orbit(row, decayed, today)
@@ -219,7 +225,8 @@ def satellite_card(row: dict, conflicts: list[str], *, owner: str | None = None,
         title=row["canonical_name"],
         status=label,
         status_color=color,
-        line=" · ".join(filter(None, (kind, owner))),
+        line=" · ".join(filter(None, (
+            kind, owner, None if decayed or not where else where.removeprefix("is ")))),
         facts=tuple(facts[:4]),
         note=_note(conflicts),
         disagrees=bool(conflicts),

@@ -34,6 +34,7 @@ from fastapi import APIRouter, Depends
 
 from api import cache
 from api.deps import optional_db
+from api.place import DOWN_ELSEWHERE_SQL, PLACE_JOIN
 
 router = APIRouter(tags=["stories"])
 
@@ -88,7 +89,8 @@ WHERE status = 'ok'
 """
 
 # Payloads launched (and how many of those carry a company owner) and payloads reentered, per
-# calendar month, for the SCAN_MONTHS months ending with the reference month.
+# calendar month, for the SCAN_MONTHS months ending with the reference month. A lander on the Moon
+# has a decay date as well and is no reentry, here and below (api/place.py).
 _MONTHLY_SQL = f"""
 WITH {_OWNER_CTE},
 months AS (
@@ -110,11 +112,12 @@ launched AS (
     GROUP BY 1
 ),
 reentered AS (
-    SELECT date_trunc('month', decay_date)::date AS m, count(*) AS n
-    FROM satellite
-    WHERE object_type = 'PAYLOAD'
-      AND decay_date >= (SELECT min(m) FROM months)
-      AND decay_date <= %(ref)s
+    SELECT date_trunc('month', s.decay_date)::date AS m, count(*) AS n
+    FROM satellite s {PLACE_JOIN}
+    WHERE s.object_type = 'PAYLOAD'
+      AND s.decay_date >= (SELECT min(m) FROM months)
+      AND s.decay_date <= %(ref)s
+      AND NOT {DOWN_ELSEWHERE_SQL}
     GROUP BY 1
 )
 SELECT to_char(months.m, 'YYYY-MM') AS month,
@@ -129,20 +132,21 @@ ORDER BY months.m
 
 # The trailing window, (ref - WINDOW_DAYS, ref]. A launch is a distinct launch key among the
 # payloads launched in the window, so it counts launches that put at least one payload up.
-_WINDOW_SQL = """
+_WINDOW_SQL = f"""
 SELECT
-    count(DISTINCT oei_launch_key(cospar_id)) FILTER (WHERE in_launch) AS launches,
+    count(DISTINCT oei_launch_key(s.cospar_id)) FILTER (WHERE in_launch) AS launches,
     count(*) FILTER (WHERE in_launch) AS payloads_launched,
-    count(*) FILTER (WHERE in_decay) AS payloads_reentered,
-    count(*) FILTER (WHERE in_decay AND canonical_name ILIKE 'starlink%%') AS starlink,
-    count(*) FILTER (WHERE in_decay AND canonical_name ILIKE 'starlink v1.0%%') AS starlink_v1
+    count(*) FILTER (WHERE reentered) AS payloads_reentered,
+    count(*) FILTER (WHERE reentered AND s.canonical_name ILIKE 'starlink%%') AS starlink,
+    count(*) FILTER (WHERE reentered AND s.canonical_name ILIKE 'starlink v1.0%%') AS starlink_v1
 FROM (
-    SELECT cospar_id, canonical_name,
+    SELECT norad_id, cospar_id, canonical_name,
            launch_date > %(ref)s::date - %(days)s AND launch_date <= %(ref)s AS in_launch,
            decay_date > %(ref)s::date - %(days)s AND decay_date <= %(ref)s AS in_decay
     FROM satellite
     WHERE object_type = 'PAYLOAD'
-) w
+) s {PLACE_JOIN}
+CROSS JOIN LATERAL (SELECT in_decay AND NOT {DOWN_ELSEWHERE_SQL} AS reentered) r
 WHERE in_launch OR in_decay
 """
 
@@ -216,10 +220,11 @@ notable AS (
     SELECT s.satellite_id, s.norad_id, s.canonical_name AS name, s.decay_date AS date,
            s.launch_date AS launched, ow.owner,
            (s.cospar_id LIKE '1998-067%%' AND s.cospar_id <> '1998-067A') AS deployed_from_iss
-    FROM satellite s
+    FROM satellite s {PLACE_JOIN}
     LEFT JOIN owner ow ON ow.satellite_id = s.satellite_id
     WHERE s.object_type = 'PAYLOAD'
       AND s.decay_date > %(ref)s::date - %(days)s AND s.decay_date <= %(ref)s
+      AND NOT {DOWN_ELSEWHERE_SQL}
       AND s.canonical_name NOT ILIKE 'starlink%%'
     ORDER BY s.decay_date DESC, s.satellite_id DESC
     LIMIT %(n)s

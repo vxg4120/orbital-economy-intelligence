@@ -78,6 +78,9 @@ export interface SatelliteSummary {
   decay_precision?: "day" | "month" | "year" | null;
   /** On the card: what GCAT leaves open about the owner it names; absent from an older API. */
   owner_note?: string | null;
+  /** On the card: what SATCAT has a craft doing that is not around Earth, to complete "it ..." ("is
+      at Earth's L2 point", "landed on the Moon"); absent from an older API. */
+  place?: string | null;
 }
 
 export interface SearchResponse {
@@ -268,7 +271,8 @@ export interface OperatorDetail {
   children: OperatorRef[];
   /** The whole fleet, reentered objects included: adds up to fleet_total. */
   fleet_by_status: Record<string, number>;
-  /** Only what is still in orbit: LEO, MEO, GEO, HEO and NO_ELEMENTS add up to fleet_on_orbit. */
+  /** Only what is still in orbit: LEO, MEO, GEO, HEO, AWAY (not around Earth) and NO_ELEMENTS add up
+      to fleet_on_orbit. */
   fleet_by_regime: Record<string, number>;
   acquisitions: Acquisition[];
   /** Twenty objects, for a page loaded before the fleet had its own endpoint. */

@@ -1,0 +1,60 @@
+"""Where a craft is when it does not go around Earth, as SATCAT has it.
+
+SATCAT files every object under the body it goes around (ORBIT_CENTER) and what it does there
+(ORBIT_TYPE): the Roman telescope is at Earth's L2 point, Voyager 1 on its way out of the solar
+system, a lander on the Moon. An element set describes an orbit around Earth, so none of them has
+one, and the pages said no more than that. A lander also has a decay date, and was counted among
+the reentries.
+
+The codes are CelesTrak's: https://celestrak.org/satcat/satcat-format.php. One that is not listed
+here says nothing, and neither does R/T, a craft that came back.
+"""
+
+from __future__ import annotations
+
+_BODIES = {
+    "SU": "the Sun", "ME": "Mercury", "VE": "Venus", "MO": "the Moon", "MA": "Mars",
+    "JU": "Jupiter", "SA": "Saturn", "UR": "Uranus", "NE": "Neptune", "PL": "Pluto",
+    "AS": "an asteroid", "CO": "a comet",
+}
+_POINTS = {
+    **{f"EL{n}": f"is at Earth's L{n} point" for n in range(1, 6)},
+    "EM": "is in the Earth-Moon system",
+    "SS": "is on its way out of the solar system",
+}
+_CAME_DOWN = {"LAN": "landed on {}", "IMP": "hit {}"}
+
+# SATCAT's newest word on satellite `s`.
+PLACE_JOIN = """
+LEFT JOIN LATERAL (
+    SELECT r.orbit_center, r.orbit_type FROM raw_satcat r
+    WHERE r.norad_cat_id = s.norad_id ORDER BY r.ingest_run_id DESC LIMIT 1
+) sc ON true
+"""
+
+
+def _in(codes) -> str:
+    return "coalesce(sc.orbit_center IN ({}), false)".format(
+        ", ".join(f"'{code}'" for code in codes))
+
+
+# With that join, true for a satellite that is not around Earth, and for one that came down
+# somewhere else. Neither is ever null.
+AWAY_SQL = _in([*_BODIES, *_POINTS])
+DOWN_ELSEWHERE_SQL = f"({_in(_BODIES)} AND coalesce(sc.orbit_type IN ('LAN', 'IMP'), false))"
+
+
+def landing(center: str | None, kind: str | None) -> str | None:
+    """What a craft did that came down on another body: "landed on the Moon", "hit Mars"."""
+    if center in _BODIES and kind in _CAME_DOWN:
+        return _CAME_DOWN[kind].format(_BODIES[center])
+    return None
+
+
+def place(center: str | None, kind: str | None) -> str | None:
+    """Where a craft is, to complete "According to SATCAT, it ...". None for one around Earth."""
+    if center in _POINTS:
+        return _POINTS[center]
+    if center in _BODIES and kind == "ORB":
+        return f"is in orbit around {_BODIES[center]}"
+    return landing(center, kind)

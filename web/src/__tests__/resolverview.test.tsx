@@ -273,10 +273,24 @@ describe("the identity card", () => {
     expect(panel.textContent).toContain("observed 2026-07-08 to 2026-12-21");
   });
 
+  it("says where a craft is that is not around Earth, and why it has no element set", async () => {
+    const orbit = () =>
+      [...host.querySelectorAll(".panel")].find((p) => p.textContent!.startsWith("Latest orbit"))!.textContent;
+    vi.mocked(getSatellite).mockResolvedValue(detail({}, { place: "is at Earth's L2 point" }));
+    await open("/resolver/13181526");
+    expect(card()).toContain("According to SATCAT, it is at Earth's L2 point.");
+    expect(orbit()).toContain("An element set describes an orbit around Earth.");
+    expect(orbit()).toContain("this craft is at Earth's L2 point.");
+    vi.mocked(getSatellite).mockResolvedValue(detail({}, { place: null }));
+    await reload();
+    expect(card()).not.toContain("According to SATCAT");
+    expect(orbit()).toContain("No GP elements on record.");
+  });
+
   it("does without everything an older API does not send", async () => {
     await open("/resolver/10321");
     expect(host.querySelector(".idhead__name")!.textContent).toBe("Voyager 77-2");
-    expect(card()).not.toMatch(/Also cataloged|predicts reentry|undefined|null/);
+    expect(card()).not.toMatch(/Also cataloged|predicts reentry|According to|undefined|null/);
   });
 });
 
