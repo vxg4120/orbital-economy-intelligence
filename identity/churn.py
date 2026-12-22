@@ -186,7 +186,7 @@ def expire_moved_gcat_keys(conn) -> int:
     """Retire every current GCAT link that sits on a satellite other than the one GCAT's newest
     row anchors the key to.
 
-    The NORAD pass in identity/match.py is additive and never retires, so when GCAT revises
+    The NORAD pass in identity/match.py adds GCAT's links and never retires one, so when GCAT revises
     which of two co-deployed objects a key belongs to (105 keys on production, 2026-10-06, all
     on anchored satellites that expire_contested is right to leave alone) the old link stays,
     current, at confidence 1.00, and the sibling receives the other's claims. The anchor is

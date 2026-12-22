@@ -193,3 +193,25 @@ def test_hughes_communications_satellites_leave_echostar_on_the_night_after_migr
         assert not {"HCI", "Hughes Communications Inc."} & _aliases(db_conn, "EchoStar",
                                                                     "gcat_orgs")
     db_conn.rollback()
+
+
+# --- what a later night corrects -----------------------------------------------------------------
+
+
+def test_a_satellite_first_seen_without_a_launch_date_gets_its_owner_later(db_conn, tmp_path):
+    """Ownership starts at the launch, so a satellite without a launch date has no owner. The
+    date was only ever written when the row was created: one that arrived blank stayed blank,
+    and the satellite stayed without an owner whatever the catalogs said afterwards."""
+    orgs = [_org("ZZACME", "ZZ Acme Orbital", org_class="B")]
+    _night(db_conn, tmp_path, 1, orgs=orgs,
+           satcat=[_satcat(910001041, launch_date=None)],
+           gcat=[_gcat(910001041, "ZZACME", launch_date=None)])
+    assert _owner(db_conn, 910001041) is None
+    _night(db_conn, tmp_path, 2, orgs=orgs,
+           satcat=[_satcat(910001041, launch_date="2026-12-01", object_id="2026-280A")],
+           gcat=[_gcat(910001041, "ZZACME", launch_date="2026 Dec  1", piece="2026-280A")])
+    assert _owner(db_conn, 910001041) == "ZZ Acme Orbital"
+    with db_conn.cursor() as cur:
+        cur.execute("SELECT cospar_id, launch_date FROM satellite WHERE norad_id = 910001041")
+        assert cur.fetchone() == ("2026-280A", dt.date(2026, 12, 1))
+    db_conn.rollback()

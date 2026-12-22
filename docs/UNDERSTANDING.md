@@ -165,7 +165,10 @@ The matcher (`identity/match.py`) runs in two phases, cheap-and-certain first.
 
 **Deterministic passes (authoritative, confidence 1.0):**
 1. **NORAD exact** — same NORAD number = same object, full stop. Set-based: COPY the snapshot into
-   a temp table, upsert satellites, link norad/cospar/name in a handful of SQL statements.
+   a temp table, upsert satellites, link norad/cospar/name in a handful of SQL statements. The
+   satellite's COSPAR id and launch date follow SATCAT's newest snapshot (GCAT only fills a blank),
+   and a COSPAR id SATCAT has replaced is retired: the pieces of a rideshare are still being sorted
+   out for days after the launch.
 2. **COSPAR exact** — for NORAD-less rows, match on the normalized international designator. But a
    COSPAR can map to **more than one satellite** (48 such cases live — multiple pieces from one
    launch), so `_find_by_cospar` picks the lowest satellite_id **deterministically** and returns an

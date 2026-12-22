@@ -120,6 +120,76 @@ def test_cospar_ambiguity_links_lowest_satellite_id_and_is_counted(db_conn):
     db_conn.rollback()
 
 
+def _card(cur, norad):
+    """The satellite row's COSPAR id and launch date, and the COSPAR ids SATCAT gives it now."""
+    cur.execute(
+        "SELECT s.cospar_id, s.launch_date::text, "
+        "       array(SELECT id_value FROM satellite_identifier si "
+        "             WHERE si.satellite_id = s.satellite_id AND id_type = 'cospar' "
+        "               AND source = 'satcat' AND valid_to IS NULL ORDER BY 1) "
+        "FROM satellite s WHERE norad_id = %s",
+        (norad,),
+    )
+    return cur.fetchone()
+
+
+def test_a_corrected_cospar_id_and_launch_date_reach_the_satellite(db_conn):
+    """The catalogs sort out a rideshare's pieces for days after the launch. The row kept the
+    COSPAR id and launch date it was created with, and the old id stayed current beside the new
+    one. SATCAT's newest snapshot now decides both, and an id it takes back is current again."""
+    nights = [("2026-280A", "2026-12-01"), ("2026-281C", "2026-12-03"),
+              (None, None),  # a blank is not a correction
+              ("2026-280A", "2026-12-01")]
+    cards = []
+    with db_conn.cursor() as cur:
+        for object_id, launch in nights:
+            _satcat(cur, _new_run(cur, "satcat"), 910000501, "NEWSAT", object_id, launch, 540, 560)
+            match.deterministic(db_conn)
+            cards.append(_card(cur, 910000501))
+        cur.execute(
+            "SELECT event, rule_fired, details->>'id_value', details->>'superseded_by' "
+            "FROM identity_event JOIN satellite USING (satellite_id) "
+            "WHERE norad_id = 910000501 ORDER BY identity_event_id")
+        events = cur.fetchall()
+    assert cards == [("2026-280A", "2026-12-01", ["2026-280A"]),
+                     ("2026-281C", "2026-12-03", ["2026-281C"]),
+                     ("2026-281C", "2026-12-03", ["2026-281C"]),
+                     ("2026-280A", "2026-12-01", ["2026-280A"])]
+    assert events == [
+        ("identifier_expired", "satcat_cospar_superseded", "2026-280A", "2026-281C"),
+        ("identifier_revived", "norad_exact", "2026-280A", None),
+        ("identifier_expired", "satcat_cospar_superseded", "2026-281C", "2026-280A")]
+    db_conn.rollback()
+
+
+def test_two_satellites_can_swap_their_cospar_pieces(db_conn):
+    with db_conn.cursor() as cur:
+        for first, second in (("2026-280A", "2026-280B"), ("2026-280B", "2026-280A")):
+            run = _new_run(cur, "satcat")
+            _satcat(cur, run, 910000502, "PIECE ONE", first, "2026-12-01", 540, 560)
+            _satcat(cur, run, 910000503, "PIECE TWO", second, "2026-12-01", 540, 560)
+            match.deterministic(db_conn)
+        assert _card(cur, 910000502) == ("2026-280B", "2026-12-01", ["2026-280B"])
+        assert _card(cur, 910000503) == ("2026-280A", "2026-12-01", ["2026-280A"])
+    db_conn.rollback()
+
+
+def test_gcat_fills_a_blank_cospar_id_or_launch_date_and_never_replaces_one(db_conn):
+    """SATCAT keeps the last word: GCAT's dates can be a month or a year only, and its pieces
+    differ from SATCAT's for objects released from the ISS."""
+    with db_conn.cursor() as cur:
+        _satcat(cur, _new_run(cur, "satcat"), 910000504, "BLANK", None, None, 540, 560)
+        match.deterministic(db_conn)
+        assert _card(cur, 910000504) == (None, None, [])
+        _gcat(cur, _new_run(cur, "gcat"), "S910000504", 910000504, "2026-282B", "Blank", "2026 Dec")
+        match.deterministic(db_conn)
+        assert _card(cur, 910000504)[:2] == ("2026-282B", "2026-12-01")
+        _satcat(cur, _new_run(cur, "satcat"), 910000504, "BLANK", "2026-282A", "2026-12-04", 540, 560)
+        match.deterministic(db_conn)
+        assert _card(cur, 910000504) == ("2026-282A", "2026-12-04", ["2026-282A"])
+    db_conn.rollback()
+
+
 def test_probabilistic_true_positive_autolinks(db_conn, tmp_path):
     review = tmp_path / "review.csv"
     with db_conn.cursor() as cur:

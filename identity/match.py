@@ -137,18 +137,22 @@ def deterministic(conn) -> dict:
     return {"ambiguous_cospar_links": ambiguous}
 
 
-def _bulk_upsert_satellites_by_norad(cur, stage_table: str) -> None:
+def _bulk_upsert_satellites_by_norad(cur, stage_table: str, *, corrects: bool) -> None:
     """Create/refresh a satellite row for every NORAD in a staging table in one statement.
 
-    Same semantics as ``_upsert_norad`` applied row-by-row: canonical_name falls back to the
-    NORAD id, object_type falls back to UNKNOWN, and ON CONFLICT only bumps ``updated_at`` so an
-    already-known satellite keeps the attributes an earlier source gave it. The staging table must
-    expose columns ``norad, cospar, name, obj_type, launch``.
+    A new row takes the staged name (or the NORAD id) and object type (or UNKNOWN); both are
+    resolved again every night from the claim table (identity/resolve.py). The COSPAR id and the
+    launch date have no claims, so this statement is the only place that can correct them: with
+    ``corrects`` the staged value replaces the stored one, without it the staged value only fills
+    a blank. SATCAT corrects and GCAT fills, because GCAT's dates can be a month or a year only.
+    A blank never replaces a value. The staging table must expose columns ``norad, cospar, name,
+    obj_type, launch``.
 
     ``DISTINCT ON (norad)`` collapses rows that share a NORAD id (GCAT registers several JCAT
     pieces under one Satcat number): a single INSERT ... ON CONFLICT DO UPDATE cannot touch the
     same target row twice, and one representative row per object is all a norad-keyed dimension
-    needs — the losing attributes still resolve later from the claim table."""
+    needs."""
+    first, then = ("EXCLUDED", "satellite") if corrects else ("satellite", "EXCLUDED")
     cur.execute(
         f"""
         INSERT INTO satellite (norad_id, cospar_id, canonical_name, object_type, launch_date)
@@ -156,7 +160,10 @@ def _bulk_upsert_satellites_by_norad(cur, stage_table: str) -> None:
                norad, cospar, COALESCE(name, norad::text), COALESCE(obj_type, 'UNKNOWN'), launch
         FROM {stage_table}
         ORDER BY norad
-        ON CONFLICT (norad_id) DO UPDATE SET updated_at = now()
+        ON CONFLICT (norad_id) DO UPDATE SET
+            cospar_id = COALESCE({first}.cospar_id, {then}.cospar_id),
+            launch_date = COALESCE({first}.launch_date, {then}.launch_date),
+            updated_at = now()
         """
     )
 
@@ -211,6 +218,33 @@ def _bulk_link_by_norad(cur, stage_table, id_type, value_expr, source, rule) -> 
     )
 
 
+def _retire_superseded_cospar(cur, run: int) -> None:
+    """Retire every SATCAT COSPAR id that the newest snapshot has replaced with another one for
+    the same NORAD number, with an identity_event each. The links above only ever add, so a
+    corrected piece letter left the satellite with two current COSPAR ids, and a catalog row
+    without a NORAD number could still be matched to it by the wrong one. If SATCAT goes back to
+    an id, _bulk_link_by_norad revives its link."""
+    cur.execute(
+        """
+        WITH retired AS (
+            UPDATE satellite_identifier si
+            SET valid_to = (SELECT started_at::date FROM ingest_run WHERE ingest_run_id = %(run)s)
+            FROM _stage_satcat st
+            JOIN satellite s ON s.norad_id = st.norad
+            WHERE si.satellite_id = s.satellite_id AND si.id_type = 'cospar'
+              AND si.source = 'satcat' AND si.valid_to IS NULL AND si.id_value <> st.cospar
+            RETURNING si.satellite_id, si.id_value, st.cospar AS superseded_by
+        )
+        INSERT INTO identity_event (satellite_id, event, rule_fired, ingest_run_id, details)
+        SELECT satellite_id, 'identifier_expired', 'satcat_cospar_superseded', %(run)s,
+               jsonb_build_object('id_type', 'cospar', 'id_value', id_value, 'source', 'satcat',
+                                  'superseded_by', superseded_by)
+        FROM retired
+        """,
+        {"run": run},
+    )
+
+
 def _deterministic_satcat(conn) -> None:
     """NORAD-exact linking of the whole SATCAT snapshot, set-based: COPY the normalized rows into
     a temp table, then create satellites and link norad/cospar/name in a handful of statements
@@ -238,9 +272,10 @@ def _deterministic_satcat(conn) -> None:
         ) as cp:
             for rec in staged:
                 cp.write_row(rec)
-        _bulk_upsert_satellites_by_norad(cur, "_stage_satcat")
+        _bulk_upsert_satellites_by_norad(cur, "_stage_satcat", corrects=True)
         _bulk_link_by_norad(cur, "_stage_satcat", "norad", "st.norad::text", "satcat", "norad_exact")
         _bulk_link_by_norad(cur, "_stage_satcat", "cospar", "st.cospar", "satcat", "norad_exact")
+        _retire_superseded_cospar(cur, run)
         _bulk_link_by_norad(cur, "_stage_satcat", "name_satcat", "st.name", "satcat", "norad_exact")
         cur.execute("DROP TABLE _stage_satcat")
 
@@ -273,7 +308,7 @@ def _deterministic_gcat_norad(conn) -> None:
         ) as cp:
             for rec in staged:
                 cp.write_row(rec)
-        _bulk_upsert_satellites_by_norad(cur, "_stage_gcat")
+        _bulk_upsert_satellites_by_norad(cur, "_stage_gcat", corrects=False)
         _bulk_link_by_norad(cur, "_stage_gcat", "gcat_id", "st.jcat", "gcat", "norad_exact")
         _bulk_link_by_norad(cur, "_stage_gcat", "name_gcat", "st.name", "gcat", "norad_exact")
         _bulk_link_by_norad(cur, "_stage_gcat", "cospar", "st.cospar", "gcat", "norad_exact")
