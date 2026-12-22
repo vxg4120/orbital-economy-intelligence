@@ -309,6 +309,12 @@ def test_an_owner_too_long_for_its_line_is_cut_and_not_left_out(layout, owner, s
     assert shown in [text for *_, text in layout(_sat(owner=owner, canonical_status="INACTIVE"))]
 
 
+def test_a_name_cut_after_an_abbreviation_does_not_end_in_four_dots(layout):
+    name = "Nizhegorodskiy natsional'niy issledovatel'skiy gos. univ. im. N.I. Lobacheskovo"
+    drawn = [text for *_, text in layout(_op(canonical_name=name))]
+    assert "issledovatel'skiy gos. univ. im…" in drawn
+
+
 def test_the_facts_of_a_row_are_written_in_one_size(layout):
     card = _sat(norad_id=None, cospar_id="1998-067ABC")
     values = {f.value for f in card.facts}

@@ -380,7 +380,7 @@ def _wrap(pen: _Pen, text: str, font: str, size: int, width: float, lines: int) 
         out = out[:lines]
         while pen.width(out[-1] + "…", font, size) > width and out[-1]:
             out[-1] = out[-1][:-1]
-        out[-1] = out[-1].rstrip(" ,·") + "…"
+        out[-1] = out[-1].rstrip(" .,·") + "…"
     return out
 
 
