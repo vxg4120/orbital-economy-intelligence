@@ -186,25 +186,59 @@ const operatorDetailMap = operatorDetailFixture as unknown as Record<string, Ope
 
 const COSPAR_RE = /^\d{4}-\d{3}[a-z]{1,3}$/i;
 
+const SEARCH_LIMIT = 20;
+const SEARCH_TYPES = ["PAYLOAD", "UNKNOWN", "ROCKET_BODY", "DEBRIS"];
+
+/** Names are compared as the API compares them: lower case, letters and digits only. */
+const nameKey = (name: string) => name.replace(/[^A-Za-z0-9]+/g, "").toLowerCase();
+
+/** A satellite's current names, the one it is shown by first. */
+function namesOf(row: SatelliteSummary): string[] {
+  const ids = satelliteMap[String(row.satellite_id)]?.identifiers ?? [];
+  const current = (type: string) =>
+    ids.filter((i) => i.id_type === type && i.valid_to === null).map((i) => i.id_value);
+  return [row.canonical_name, ...current("name_satcat"), ...current("name_gcat")];
+}
+
+/** An exact name first, then the start of one, then the rest; payloads before the other types. A
+    row says which name matched when it is not the one shown. */
+function mockNameSearch(q: string): SatelliteSummary[] {
+  const key = nameKey(q);
+  if (!key) return [];
+  const rank = (name: string) => {
+    const at = nameKey(name).indexOf(key);
+    return at < 0 ? 3 : at > 0 ? 2 : nameKey(name) === key ? 0 : 1;
+  };
+  return searchRows
+    .map((row) => {
+      const best = namesOf(row).reduce((a, b) => (rank(b) < rank(a) ? b : a));
+      return { rank: rank(best), row: { ...row, matched_name: best === row.canonical_name ? null : best } };
+    })
+    .filter((hit) => hit.rank < 3)
+    .sort(
+      (a, b) =>
+        a.rank - b.rank ||
+        SEARCH_TYPES.indexOf(a.row.object_type) - SEARCH_TYPES.indexOf(b.row.object_type) ||
+        a.row.canonical_name.localeCompare(b.row.canonical_name) ||
+        a.row.satellite_id - b.row.satellite_id,
+    )
+    .map((hit) => hit.row);
+}
+
 function mockSearch(q: string): SearchResponse {
   const query = q.trim();
-  if (!query) return { results: [] };
   let hits: SatelliteSummary[];
   if (/^\d+$/.test(query)) {
     hits = searchRows.filter((r) => r.norad_id !== null && String(r.norad_id) === query);
   } else if (COSPAR_RE.test(query)) {
     hits = searchRows.filter((r) => (r.cospar_id ?? "").toLowerCase() === query.toLowerCase());
   } else {
-    const lower = query.toLowerCase();
-    hits = searchRows
-      .filter((r) => r.canonical_name.toLowerCase().includes(lower))
-      .sort((a, b) => {
-        const ap = a.canonical_name.toLowerCase().startsWith(lower) ? 0 : 1;
-        const bp = b.canonical_name.toLowerCase().startsWith(lower) ? 0 : 1;
-        return ap - bp;
-      });
+    hits = mockNameSearch(query);
   }
-  return { results: hits.slice(0, 20) };
+  return {
+    results: hits.slice(0, SEARCH_LIMIT).map((r) => ({ matched_name: null, ...r })),
+    truncated: hits.length > SEARCH_LIMIT,
+  };
 }
 
 function synthDetail(id: number): SatelliteDetail {

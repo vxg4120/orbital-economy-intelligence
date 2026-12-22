@@ -67,10 +67,15 @@ export interface SatelliteSummary {
   decay_date: string | null;
   operator_name: string | null;
   canonical_status: CanonicalStatus | string | null;
+  /** On a search row: the name that matched, when it is not the one shown; absent from an older
+      API. */
+  matched_name?: string | null;
 }
 
 export interface SearchResponse {
   results: SatelliteSummary[];
+  /** more satellites match than there are rows; absent from an older API */
+  truncated?: boolean;
 }
 
 /* ---- GET /api/satellites/{id} ---- */

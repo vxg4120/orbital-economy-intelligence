@@ -1216,6 +1216,11 @@ button {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* the name that matched, when it is not the one above: it wraps, because it is what was typed */
+.result-row__alias {
+  display: block;
+  white-space: normal;
+}
 .result-row .badge {
   grid-area: badge;
 }

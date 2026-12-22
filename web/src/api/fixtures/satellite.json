@@ -124,6 +124,51 @@
       { "rule_fired": "norad_exact", "score": 1.0, "merged_at": "2026-07-08T04:25:55.600309Z", "details": { "source": "satcat", "id_type": "norad", "id_value": "23728" } }
     ]
   },
+  "10321": {
+    "satellite": {
+      "satellite_id": 10321,
+      "norad_id": 10321,
+      "cospar_id": "1977-084A",
+      "canonical_name": "Voyager 77-2",
+      "object_type": "PAYLOAD",
+      "launch_date": "1977-09-05",
+      "decay_date": null,
+      "operator_name": "Jet Propulsion Lab",
+      "canonical_status": "ACTIVE"
+    },
+    "identifiers": [
+      { "id_type": "cospar", "id_value": "1977-084A", "source": "satcat", "confidence": 1.0, "valid_from": null, "valid_to": null },
+      { "id_type": "name_satcat", "id_value": "VOYAGER 1", "source": "satcat", "confidence": 1.0, "valid_from": null, "valid_to": null },
+      { "id_type": "norad", "id_value": "10321", "source": "satcat", "confidence": 1.0, "valid_from": null, "valid_to": null },
+      { "id_type": "cospar", "id_value": "1977-084A", "source": "gcat", "confidence": 1.0, "valid_from": null, "valid_to": null },
+      { "id_type": "gcat_id", "id_value": "S10321", "source": "gcat", "confidence": 1.0, "valid_from": null, "valid_to": null },
+      { "id_type": "name_gcat", "id_value": "Voyager 77-2", "source": "gcat", "confidence": 1.0, "valid_from": null, "valid_to": null }
+    ],
+    "ownership": [
+      { "operator_id": 2188, "operator_name": "Jet Propulsion Lab", "role": "owner", "valid_from": "1977-09-05", "valid_to": null, "source": "resolve", "confidence": 1.0 }
+    ],
+    "status_history": [
+      { "canonical_status": "ACTIVE", "observed_at": "2026-12-21T19:10:11.947856Z", "source": "satcat" },
+      { "canonical_status": "ACTIVE", "observed_at": "2026-12-20T19:10:15.397187Z", "source": "satcat" },
+      { "canonical_status": "ACTIVE", "observed_at": "2026-12-19T19:10:07.874153Z", "source": "satcat" },
+      { "canonical_status": "ACTIVE", "observed_at": "2026-07-21T20:24:48.344378Z", "source": "satcat" },
+      { "canonical_status": "ACTIVE", "observed_at": "2026-07-08T04:24:06.761142Z", "source": "satcat" }
+    ],
+    "assertions": [
+      { "attribute": "decay_date", "value": "1977 Sep  5 1748", "source": "gcat", "observed_at": "2026-12-21T19:10:39.830815Z", "phase_end": true },
+      { "attribute": "name", "value": "Voyager 77-2", "source": "gcat", "observed_at": "2026-12-21T19:10:39.830815Z" },
+      { "attribute": "name", "value": "VOYAGER 1", "source": "satcat", "observed_at": "2026-12-21T19:10:11.947856Z" },
+      { "attribute": "owner", "value": "JPL", "source": "gcat", "observed_at": "2026-12-21T19:10:39.830815Z" },
+      { "attribute": "owner", "value": "US", "source": "satcat", "observed_at": "2026-12-21T19:10:11.947856Z" },
+      { "attribute": "status", "value": "DSO", "source": "gcat", "observed_at": "2026-12-21T19:10:39.830815Z" },
+      { "attribute": "status", "value": "X", "source": "satcat", "observed_at": "2026-12-21T19:10:11.947856Z" }
+    ],
+    "conflicts": ["name"],
+    "latest_elements": null,
+    "merge_events": [
+      { "rule_fired": "norad_exact", "score": 1.0, "merged_at": "2026-07-08T04:25:55.600309Z", "details": {"source": "satcat", "id_type": "norad", "id_value": "10321"} }
+    ]
+  },
   "900001": {
     "satellite": {
       "satellite_id": 900001,
