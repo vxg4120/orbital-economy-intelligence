@@ -268,6 +268,15 @@ describe("the bus leaderboard", () => {
     expect(document.activeElement).toBe(host.querySelector(".idhead__name"));
   });
 
+  it("has an address for every row, and one for every pending application of a cohort", async () => {
+    await open("/buses/spx?kind=manufacturer&page=2");
+    expect(host.querySelector("tr.is-link a")!.getAttribute("href")).toBe("/buses/cohort-51?page=2&kind=manufacturer");
+    expect([...host.querySelectorAll("a[href^='/filings']")].map((a) => a.getAttribute("href"))).toEqual([
+      "/filings?applicant_slug=spx",
+      "/filings?q=SATMOD2025061100144",
+    ]);
+  });
+
   it("shows the word that a cohort was not found, which stands under the whole board", async () => {
     await open("/buses/none-such");
     const word = host.querySelector("[role=alert]")!;

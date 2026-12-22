@@ -890,6 +890,12 @@ button {
 .dtable tbody tr.is-link:hover {
   background: var(--surface-3);
 }
+/* the row says that it can be opened, so the link in it looks like plain text */
+.dtable__to,
+.dtable__to:hover {
+  color: inherit;
+  text-decoration: none;
+}
 .dtable tbody tr.is-link:hover td:first-child {
   box-shadow: inset 2px 0 0 var(--signal);
 }
@@ -1286,6 +1292,8 @@ button {
 }
 .result-row:hover {
   background: var(--surface-2);
+  /* or the line runs under the badge too */
+  text-decoration: none;
 }
 .result-row.is-active {
   background: var(--surface-3);

@@ -221,6 +221,7 @@ export function Operators() {
                   rows={data.rows}
                   rowKey={(r) => r.operator_id}
                   onRowClick={(r) => navigate(list.href(`/operators/${r.operator_id}`))}
+                  rowTo={(r) => list.href(`/operators/${r.operator_id}`)}
                   sort={sortSpec}
                   onSort={(key) => list.sortBy(key.replace("sort:", "") as OperatorSort)}
                   zebra
