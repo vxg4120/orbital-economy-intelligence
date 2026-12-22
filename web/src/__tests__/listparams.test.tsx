@@ -68,6 +68,29 @@ describe("readList and writeList", () => {
   });
 });
 
+/** An operator's fleet is a list of its own on the page of the league, and each has a page. */
+describe("a second list on the same page", () => {
+  const FLEET = { limit: 50, filters: { status: ["", "ACTIVE", "DECAYED"] }, prefix: "fleet_" } as const;
+  const address = new URLSearchParams("page=2&sort=tto&fleet_status=ACTIVE&fleet_page=3");
+
+  it("is read from the names that start with its prefix", () => {
+    expect(readList(address, FLEET)).toMatchObject({ page: 3, filters: { status: "ACTIVE" } });
+    expect(readList(address, BOARD)).toMatchObject({ page: 2, sort: "tto" });
+    expect(readList(new URLSearchParams("page=2&status=ACTIVE"), FLEET)).toMatchObject({
+      page: 1,
+      filters: { status: "" },
+    });
+  });
+
+  it("is written without moving the first one, and the other way round", () => {
+    const fleet = { ...readList(address, FLEET), page: 1, filters: { status: "DECAYED" } } as const;
+    expect(writeList(fleet, FLEET, address).toString()).toBe("page=2&sort=tto&fleet_status=DECAYED");
+    expect(writeList({ ...plain, page: 4 }, BOARD, address).toString()).toBe(
+      "page=4&fleet_status=ACTIVE&fleet_page=3",
+    );
+  });
+});
+
 let list: ReturnType<typeof useListParams<typeof BOARD>>;
 let box: ReturnType<typeof useSearchBox>;
 let at: Location;
