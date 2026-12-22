@@ -144,6 +144,19 @@ def test_a_satellite_without_a_norad_id_says_so():
     assert [f.label for f in _sat(norad_id=None, cospar_id=None).facts][0] == "Launched"
 
 
+def test_an_owner_too_long_to_stand_beside_the_status_gets_a_line_of_its_own(layout):
+    """It was left out: the card of the James Webb Space Telescope named no owner at all."""
+    def texts(owner, **over):
+        return [t for *_, t in layout(_sat(owner=owner, **over))]
+    webb = "NASA Goddard Space Flight Center with European Space Agency"
+    assert {"payload", webb} <= set(texts(webb, perigee_km=None))
+    assert "payload · NASA" in texts("NASA")
+    # beside a drawn orbit there is room for less
+    assert {"payload", "NASA Goddard Space Flight Center"} <= set(
+        texts("NASA Goddard Space Flight Center"))
+    assert any(t.startswith("Ministry of Defence") and t.endswith("…") for t in texts(_LONG))
+
+
 def test_a_note_names_as_much_as_fits_on_its_line():
     assert _sat(["decay_date"]).note == "The catalogs disagree on its decay date"
     assert _sat(["decay_date", "status"]).note == (

@@ -94,6 +94,16 @@ def gcat_owner_codes(value: str | None) -> list[str]:
     return [code for code in parts if code]
 
 
+# --- launched with something else ----------------------------------------------
+
+
+def released_from_iss(cospar_id: str | None) -> bool:
+    """Whether an object left the International Space Station. The catalogs number such a satellite
+    as a piece of the station's own launch (1998-067A is the station) and give it that launch's
+    date, 1998-11-20, so neither its launch date nor its time since then says how long it flew."""
+    return (cospar_id or "").startswith("1998-067") and cospar_id != "1998-067A"
+
+
 # --- orbital regime -----------------------------------------------------------
 
 _GEO_LOW = 35786 - 500
