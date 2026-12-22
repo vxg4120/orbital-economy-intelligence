@@ -54,9 +54,16 @@ describe("StarlinkBody", () => {
     }
     expect(t).toContain("6,865");
     expect(t).toContain("6,465");
-    expect(t).toContain("10.3K");
+    expect(t).toContain("10,260");
     expect(t).toContain("Status as the catalogs report it.");
     expect(t).toContain("965 in 2026 so far");
+  });
+
+  it("gives every count in full, so that two close ones are told apart", () => {
+    // The live counts of December 2026: both were shown as 11.1K, side by side.
+    const s: StarlinkResponse = { ...base, in_orbit: 11145, operational: 11086 };
+    const values = [...html(<StarlinkBody s={s} />).matchAll(/stat__value[^>]*>([^<]*)</g)].map((m) => m[1]);
+    expect(values).toEqual(["11,145", "11,086", "10,260", "3,395", "1,740", "92"]);
   });
 
   it("says status is unavailable when operational is null, with no invented figure", () => {
