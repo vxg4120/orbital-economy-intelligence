@@ -990,3 +990,21 @@ fact check of what the pages say. Their repairs are in the commits of this day; 
       head when the answer came. The count now comes with the rows, and an address with a search in it holds room for
       ten rows and not for forty. Measured again: 0.000, and 0.06 at most with a search.
 - [x] The footer blinked at every key of a search on the resolver.
+
+# One command for an update, 2026-12-22
+
+- [x] `deploy/update.sh` brings both apps to what is on GitHub, and `--back` returns them to what they ran before. The
+      guide had eight steps by hand with four conditions, and both sites have run November's builds since the merges of
+      December 17. What can fail comes first, while the old version serves: the builds, a check of the Caddyfile, the
+      migrations of both databases, and a start of each new app in a container of its own.
+- [x] Rehearsed on a small copy of the server with real containers and empty databases, from November's code on: an
+      update took both apps offline for about three seconds, one with nothing new for none, a version that cannot start
+      for none, and one that fails only once it is in place for 13 seconds. A lost connection does not stop it, at the
+      build or at the switch. What the rehearsal taught, against the first draft:
+      Docker's containerd store forgets the image that a container runs as soon as a build takes its name, so it gets a
+      second name first; and a build that finds nothing new still gives the image a new id, so images are compared by
+      their layers and settings. By the id, a run with nothing new would have lost the version to go back to.
+- [x] `nightly-refresh.sh` and `update.sh` hold one lock, because the nightly runs inside the containers that an
+      update replaces. The nightly waits up to an hour for it and then goes on all the same.
+- [ ] Not tried: the script on the real server, with its full databases and its memory. The trial runs a second copy
+      of one app at a time beside the one that serves.

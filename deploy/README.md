@@ -43,6 +43,7 @@ stable option; splitting across serverless services wouldn't remove that DB cost
 | `bootstrap.sh` | one-time box setup (Docker, clone repos) |
 | `seed/dump-local.sh` | **on laptop** — dump oei + exo to `seed/*.dump` |
 | `seed/restore-remote.sh` | **on box** — restore the dumps into the cluster |
+| `update.sh` | **on box, after a git push**: update both apps, and go back when the new version does not answer |
 | `nightly-refresh.sh` | cron job: refresh both catalogs twice a day (07:10 and 19:10 UTC) |
 | `landing-snapshot.sh` | **before a landing deploy**: re-bake the landing's cached numbers from `/live/*`, then commit |
 
@@ -177,9 +178,28 @@ to the new domains. The GitHub repos stay the durable code home.
 
 ## Operations
 
-**Update after a git push**, outside the 07:10 and 19:10 UTC windows (the nightly runs inside
-the containers, so replacing one stops it halfway). A nightly can take more than an hour. The last
-one is over when `grep ===== refresh.log | tail -1`, run in `deploy/`, says `done`:
+**Update after a git push**: one command on the box does all of it, for both apps:
+
+```bash
+~/apps/space/deploy/update.sh
+```
+
+While the old version serves, it pulls both repos, builds the images, checks the Caddyfile, changes
+the databases and starts each new app once in a container of its own, where it has to answer. Then
+it replaces the containers, which takes the two apps offline for some ten seconds, and waits until
+both answer. If one does not, it puts the old version back. At the end it reloads Caddy, looks at
+the three public addresses and rebuilds the figures of the bus pages. A line that starts with `!!`
+says what went wrong and which version serves. It goes on when the connection to the server is
+lost; `deploy/update.log` has what it said. It can be run again at any point. It does not start
+while a nightly runs, or within half an hour before one: the nightly runs inside the containers,
+so replacing one stops it halfway.
+
+`~/apps/space/deploy/update.sh --back` returns both apps to the images they ran before the last
+update that brought something new. The databases stay as they are. Meant for the hour in which the
+repair is made: the older code would build the bus figures by its own rules at the next nightly.
+
+The same steps by hand, outside the 07:10 and 19:10 UTC windows. A nightly can take more than an
+hour. The last one is over when `grep ===== refresh.log | tail -1`, run in `deploy/`, says `done`:
 ```bash
 cd ~/apps/space && git pull
 cd ~/apps/exodossier && git pull

@@ -1,0 +1,318 @@
+"""deploy/update.sh, run for real with stand-ins for docker, git and the other programs it asks.
+
+It is what brings both sites to a new version, so what matters is which version serves after it, in
+particular after each step that can fail."""
+
+import fcntl
+import os
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+APPS = ("oei-api", "exo-api")
+
+# Every stand-in writes down its call, and the one that contains $BREAK fails.
+CALLED = """#!/bin/bash
+echo "${0##*/} $*" >> "$STATE/calls"
+if [ -n "$BREAK" ] && [[ "${0##*/} $*" == *"$BREAK"* ]]; then echo "broken on purpose" >&2; exit 1; fi
+"""
+# The images, and what the containers run, are files with the id of an image and what is in it. What
+# the containerd store of Docker does is done here too: an image without a name is gone, so that
+# nothing can be asked of it by its id, and every build has an id of its own, also when it finds
+# nothing new. A container does not answer when its image is in $DEAD, and the one that serves does
+# not either when that is in $DEAD_LATER. With $HANGUP the connection is lost at every call.
+DOCKER = CALLED + """
+[ -z "$HANGUP" ] || kill -HUP "$PPID"
+named() { echo "$STATE/images/${1#orbital/}"; }
+case "$*" in
+  "inspect -f {{.Image}} "*) cut -d" " -f1 "$STATE/runs/${4#orbital-}" ;;
+  "image inspect -f {{.RootFS"*) cut -d" " -f2 "$(named "${!#}")" ;;
+  "tag sha256:"*)
+    image=$(grep -l -- "^$2 " "$STATE"/images/* | head -1)
+    [ -n "$image" ] || { echo "No such image: $2" >&2; exit 1; }
+    cp "$image" "$(named "$3")" 2> /dev/null || true ;;
+  "tag "*) cp "$(named "$2")" "$(named "$3")" ;;
+  "compose build oei-api exo-api")
+    for app in oei-api exo-api; do
+      echo "sha256:$RANDOM$RANDOM $(cat "$STATE/next/$app")" > "$STATE/images/$app:latest"
+    done ;;
+  "compose up "*)
+    for app in oei-api exo-api; do
+      [ "$(cut -d" " -f2 "$STATE/images/$app:latest")" = "$(cut -d" " -f2 "$STATE/runs/$app")" ] ||
+        cp "$STATE/images/$app:latest" "$STATE/runs/$app"
+    done ;;
+  "compose run -d --no-deps --name orbital-"*) cp "$STATE/images/$7:latest" "$STATE/runs/${6#orbital-}" ;;
+  "rm -f orbital-"*) rm "$STATE/runs/${3#orbital-}" ;;
+  "inspect -f {{.State.Status}} {{.RestartCount}} "*) echo "$STATUS" ;;
+  "compose exec -T caddy printenv "*) echo "${6,,}.example" ;;
+  "compose exec -T caddy sha256sum "*) sha256sum caddy/Caddyfile ;;
+  "exec orbital-"*" python -c "*)
+    dead=" $DEAD "; [[ $2 == *-trial ]] || dead+="$DEAD_LATER "
+    [[ $dead != *" $(cut -d" " -f2 "$STATE/runs/${2#orbital-}") "* ]] ;;
+esac
+"""
+GIT = CALLED + """
+if [ -n "$NEW_SCRIPT" ] && [[ "$*" == *pull* ]]; then
+  echo 'echo "this is the new script"' > update.new && mv update.new update.sh
+fi
+"""
+STAND_INS = {
+    "docker": DOCKER, "git": GIT, "curl": CALLED, "python3": CALLED,
+    "sleep": "#!/bin/sh\n", "date": '#!/bin/sh\necho "${NOW:-12 00}"\n',
+    "df": '#!/bin/sh\necho Avail; echo " ${FREE:-40}G"\n',
+    "pgrep": '#!/bin/sh\n[ -n "$NIGHTLY" ]\n',
+}
+
+
+class Server:
+    """A box that runs old images of both apps, with newer code on GitHub."""
+
+    def __init__(self, tmp_path):
+        self.deploy, self.state, self.bin = (tmp_path / p for p in ("space/deploy", "state", "bin"))
+        for folder in (self.deploy / "caddy", tmp_path / "exodossier", self.bin,
+                       *(self.state / d for d in ("images", "runs", "next"))):
+            folder.mkdir(parents=True)
+        shutil.copy(ROOT / "deploy/update.sh", self.deploy)
+        (self.deploy / "caddy/Caddyfile").write_text("{}\n")
+        for app in APPS:
+            (self.state / "images" / f"{app}:latest").write_text(f"sha256:1-{app} old-{app}\n")
+            (self.state / "runs" / app).write_text(f"sha256:1-{app} old-{app}\n")
+            self.push(app, f"new-{app}")
+        for name, text in STAND_INS.items():
+            (self.bin / name).write_text(text)
+            (self.bin / name).chmod(0o755)
+
+    def push(self, app, image):
+        """What the code on GitHub is built to from now on."""
+        (self.state / "next" / app).write_text(f"{image}\n")
+
+    def run(self, *args, **env):
+        self.calls = []
+        (self.state / "calls").write_text("")
+        done = subprocess.run(
+            ["bash", str(self.deploy / "update.sh"), *args], capture_output=True, text=True,
+            timeout=60, env={"PATH": f"{self.bin}:{os.environ['PATH']}", "STATE": str(self.state),
+                             **dict.fromkeys(("BREAK", "DEAD", "DEAD_LATER", "HANGUP", "NIGHTLY",
+                                              "NEW_SCRIPT"), ""), "STATUS": "exited 0", **env})
+        self.calls = (self.state / "calls").read_text().splitlines()
+        return done
+
+    def serves(self):
+        return [(self.state / "runs" / app).read_text().split()[1] for app in APPS]
+
+    def would_start(self):
+        """What `docker compose up` starts from now on."""
+        return [(self.state / "images" / f"{app}:latest").read_text().split()[1] for app in APPS]
+
+    def called(self, part):
+        return [i for i, call in enumerate(self.calls) if part in call]
+
+
+OLD, NEW = (["old-oei-api", "old-exo-api"], ["new-oei-api", "new-exo-api"])
+
+
+@pytest.fixture
+def server(tmp_path):
+    return Server(tmp_path)
+
+
+def test_everything_that_can_fail_comes_before_the_containers_are_replaced(server):
+    done = server.run()
+    assert (done.returncode, done.stderr) == (0, "")
+    assert server.serves() == NEW
+    # nothing went wrong on the way, or was said by a program that should be quiet
+    said = [line for line in done.stdout.splitlines() if not re.match(r"$|== \d of 7: |-- |   ", line)]
+    assert said[0] == "== Done. Both apps run the new version."
+    assert [line.split(" ")[0] for line in said[1:]] == ["What", "If"]
+    # and it can be read again
+    log = (server.deploy / "update.log").read_text().split("\n", 1)
+    assert log[0].startswith("===== update.sh ") and log[1] == done.stdout
+    steps = ["git -C .. pull -q --ff-only", "git -C ../../exodossier pull -q --ff-only",
+             "docker tag sha256:1-oei-api orbital/oei-api:running", "compose build", "caddy validate",
+             "oei-api python scripts/migrate.py --wait",
+             "exo-api python scripts/migrate.py --wait", "scripts/apply_metrics.py",
+             "docker exec orbital-oei-api-trial", "docker rm -f orbital-oei-api-trial",
+             "docker exec orbital-exo-api-trial", "docker rm -f orbital-exo-api-trial",
+             "docker tag orbital/oei-api:running orbital/oei-api:before", "compose up -d",
+             "docker exec orbital-exo-api python", "caddy reload", "curl",
+             "python3 ../scripts/check_landing.py https://base_domain.example", "scripts/build_bus.py"]
+    order = [server.called(step)[-1] for step in steps]
+    assert order == sorted(order)
+    # none of the first ones may go through a container that still runs the old code
+    first = server.calls[:server.called("compose up -d")[0]]
+    assert not [c for c in first if "compose exec" in c or re.search(r"exec orbital-\S+-api ", c)]
+
+
+@pytest.mark.parametrize("broken", [
+    "git -C .. pull", "git -C ../../exodossier pull", "compose build", "caddy validate",
+    "oei-api python scripts/migrate.py", "exo-api python scripts/migrate.py", "apply_metrics.py",
+    "compose run -d", "exo-api:before"])
+def test_a_step_that_fails_before_that_leaves_the_old_version_alone(server, broken):
+    done = server.run(BREAK=broken)
+    assert done.returncode == 1
+    assert "Both apps still run the version from before." in done.stdout
+    assert "broken on purpose" in done.stdout  # what went wrong is there to read
+    assert server.serves() == server.would_start() == OLD and not server.called("compose up")
+    # the next run installs it, and knows the way back
+    assert server.run().returncode == 0
+    assert server.serves() == NEW
+    assert server.run("--back").returncode == 0
+    assert server.serves() == OLD
+
+
+def test_without_a_way_back_nothing_starts(server):
+    """An image that somebody built by hand has taken the name of the one that runs."""
+    (server.state / "images/exo-api:latest").write_text("sha256:2 built-by-hand\n")
+    done = server.run()
+    assert done.returncode == 1 and not server.called("compose build")
+    assert done.stdout.endswith("Start what was built, then run this again: docker compose up -d\n")
+
+
+@pytest.mark.parametrize("dead", NEW)
+def test_a_new_version_that_does_not_answer_is_never_put_in_place(server, dead):
+    done = server.run(DEAD=dead)
+    assert done.returncode == 1
+    assert server.serves() == server.would_start() == OLD and not server.called("compose up")
+    app = dead.removeprefix("new-")
+    assert f"The new {app} does not work (see above). Both apps still run" in done.stdout
+    assert server.called(f"docker logs --tail 25 orbital-{app}-trial")
+    # nothing of the trial stays
+    assert sorted(p.name for p in (server.state / "runs").iterdir()) == sorted(APPS)
+
+
+@pytest.mark.parametrize("dead", NEW)
+def test_one_that_answers_only_in_the_trial_is_taken_back(server, dead):
+    # Docker starts it again and again
+    done = server.run(DEAD_LATER=dead, STATUS="restarting 3")
+    assert done.returncode == 1
+    assert server.serves() == OLD
+    assert "The one from before serves again." in done.stdout
+    assert server.called(f"docker logs --tail 25 orbital-{dead.removeprefix('new-')}")
+    # so there is nothing left to go back from
+    done = server.run("--back")
+    assert done.returncode == 1 and server.serves() == OLD
+    assert "Both apps run the version from before already." in done.stdout
+
+
+def test_a_lost_connection_does_not_stop_it_halfway(server):
+    assert server.run(HANGUP="yes").returncode == 0
+    assert server.serves() == NEW
+
+
+def test_when_neither_version_answers_it_says_so(server):
+    done = server.run(DEAD_LATER="new-exo-api old-exo-api")
+    assert done.returncode == 1
+    assert "The version from before does not answer either." in done.stdout
+
+
+def test_without_anything_new_there_is_no_version_to_go_back_to(server):
+    server.run()
+    server.push("exo-api", "newer-exo-api")
+    server.run()
+    assert server.serves() == ["new-oei-api", "newer-exo-api"]
+    # the database is down, say: going back would install the version of two updates ago
+    done = server.run(DEAD_LATER="newer-exo-api")
+    assert done.returncode == 1
+    assert "it is the version that ran before" in done.stdout
+    assert server.serves() == ["new-oei-api", "newer-exo-api"]
+
+
+def test_going_back_returns_both_apps_to_one_moment(server):
+    assert "There is no version from before" in server.run("--back").stdout
+    server.run()
+    server.push("exo-api", "newer-exo-api")
+    server.run()
+    server.run()  # with nothing new, which must not make the newest version the one from before
+    done = server.run("--back")
+    assert done.returncode == 0
+    assert server.serves() == NEW
+
+
+def test_a_version_that_nobody_saw_is_not_the_one_to_go_back_to(server):
+    server.run()
+    server.push("exo-api", "dead-exo-api")
+    assert server.run(DEAD="dead-exo-api").returncode == 1
+    assert server.run("--back").returncode == 0
+    assert server.serves() == OLD
+
+
+@pytest.mark.parametrize("broken", ["caddy reload", "curl", "check_landing.py", "build_bus.py"])
+def test_what_is_left_to_do_is_said_and_the_new_version_stays(server, broken):
+    done = server.run(BREAK=broken)
+    assert done.returncode == 1
+    assert server.serves() == NEW
+    assert "Both apps run the new version, and what is marked !! above is left to do." in done.stdout
+    assert "Done." not in done.stdout
+
+
+def test_caddy_with_an_old_file_mounted_is_not_reloaded(server):
+    docker = server.bin / "docker"
+    docker.write_text(docker.read_text().replace("sha256sum caddy/Caddyfile", "echo 'other  -'"))
+    done = server.run()
+    assert "--force-recreate caddy" in done.stdout and not server.called("caddy reload")
+
+
+def test_it_keeps_clear_of_the_nightly(server):
+    def refused(**env):
+        done = server.run(**env)
+        assert not server.calls or done.returncode == 0
+        return done.returncode == 1
+    assert refused(NIGHTLY="yes")
+    # it takes ten minutes, and the nightly starts at 07:10 and 19:10
+    assert [refused(NOW=now) for now in ("06 40", "06 41", "07 10", "07 11", "18 40", "19 09")] == [
+        False, True, True, False, False, True]
+
+
+def test_it_starts_only_once(server):
+    with open(server.deploy / ".server-lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        done = server.run()
+    assert done.returncode == 1 and not server.calls
+    assert "another update is running" in done.stdout
+    assert server.run().returncode == 0
+
+
+def test_the_nightly_waits_for_the_same_lock():
+    nightly = (ROOT / "deploy/nightly-refresh.sh").read_text()
+    lock = re.search(r"^exec 9>> (\S+)\nflock -w \d+ 9 ", nightly, re.M)[1]
+    assert f"  exec 9>> {lock}\n" in (ROOT / "deploy/update.sh").read_text()
+    assert nightly.index("flock") < nightly.index("$DC exec")
+    assert lock.removeprefix("./") in (ROOT / "deploy/.gitignore").read_text().split()
+
+
+def test_a_full_disk_stops_it(server):
+    done = server.run(FREE="4")
+    assert done.returncode == 1 and "Less than 5 GB" in done.stdout
+    assert not server.called("compose")
+
+
+def test_a_pull_that_brings_a_new_script_goes_on_with_that_one(server):
+    done = server.run(NEW_SCRIPT="yes")
+    assert done.returncode == 0 and done.stdout.endswith("this is the new script\n")
+    assert not server.called("compose build")
+    assert (server.deploy / "update.log").read_text().endswith("\nthis is the new script\n")
+
+
+def test_it_explains_itself(server):
+    done = server.run("--help")
+    assert done.returncode == 2 and not server.calls
+    assert "./update.sh --back" in done.stdout
+
+
+def test_the_guide_gives_the_command_and_the_same_steps_by_hand():
+    script = (ROOT / "deploy/update.sh").read_text()
+    readme = (ROOT / "deploy/README.md").read_text()
+    update = readme.split("**Update after a git push**")[1].split("\n### ")[0]
+    assert "\n~/apps/space/deploy/update.sh\n" in update
+    in_words = " ".join(update.split())
+    assert "`~/apps/space/deploy/update.sh --back`" in in_words
+    by_hand = {*re.findall(r"scripts/\w+\.py", update)}
+    assert by_hand == {*re.findall(r"python (scripts/\w+\.py)", script)}
+    assert "`update.sh`" in readme.split("## Files")[1].split("\n---")[0]
+    # the two times of the nightly are 430 minutes after midnight and noon
+    assert re.search(r"^10 7,19 \* \* \* ", readme, re.M) and "(430 + 720 - " in script
+    assert "QUIET_MINUTES=30" in script and "half an hour" in in_words
