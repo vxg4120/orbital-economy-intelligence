@@ -15,7 +15,12 @@ from pathlib import Path
 import yaml
 
 from identity.decay_claims import tracked_after
-from identity.normalize import canonical_object_type, has_day, parse_date_loose
+from identity.normalize import (
+    canonical_object_type,
+    gcat_owner_codes,
+    has_day,
+    parse_date_loose,
+)
 
 _PRECEDENCE_DEFAULT = Path(__file__).with_name("precedence.yml")
 _DISPLAY_NAMES_DEFAULT = Path(__file__).with_name("display_names.yml")
@@ -323,16 +328,78 @@ def _resolve_status(conn, order, stats, decay_set_aside=None) -> None:
 # --- owner -> operator (SCD2) -------------------------------------------------
 
 
-def _alias_map(conn) -> dict[str, int]:
-    out: dict[str, int] = {}
+# The operator_alias sources that hold each catalog's own owner codes, the curated ones
+# (operator_seed.yml) before those identity/enrich_operators.py files from the catalogs' own lists.
+_OWN_CODES = {"gcat": ("gcat", "gcat_orgs"), "satcat": ("satcat", "satcat_sources")}
+
+
+def _owner_lookups(conn) -> dict[str | None, list[tuple[dict, dict]]]:
+    """Where each catalog's owner values are looked up, in order: its own codes, then operator
+    names (canonical names and the seed's free-text aliases). Each step is a pair of maps to
+    operator_id, by exact spelling and by casefolded spelling.
+
+    One table for every name and code, names first, credited ten US Missile Defense Agency
+    satellites (GCAT code MDA) to a Canadian company from the night a satellite of the company,
+    whose name is MDA, appeared. The other catalog's codes are never tried: the two use the same
+    letters for different owners (SATCAT's SKOR is South Korea). A source that writes names rather
+    than codes (UCS; the key None) is looked up among the names, then among GCAT's spellings."""
+    aliases: dict[str, list[tuple[str, int]]] = defaultdict(list)
     with conn.cursor() as cur:
-        cur.execute("SELECT canonical_name, operator_id FROM operator")
-        for name, oid in cur.fetchall():
-            out[name.casefold()] = oid
-        cur.execute("SELECT alias, operator_id FROM operator_alias")
-        for alias, oid in cur.fetchall():
-            out.setdefault(alias.casefold(), oid)
+        cur.execute(
+            "SELECT 'name', canonical_name, operator_id FROM operator "
+            "UNION ALL SELECT source, alias, operator_id FROM operator_alias ORDER BY 1, 3, 2"
+        )
+        for source, alias, oid in cur.fetchall():
+            aliases[source].append((alias, oid))
+
+    def step(*sources) -> tuple[dict, dict]:
+        exact: dict[str, int] = {}
+        folded: dict[str, int] = {}
+        for source in sources:
+            for alias, oid in aliases[source]:
+                exact.setdefault(alias, oid)
+                folded.setdefault(alias.casefold(), oid)
+        return exact, folded
+
+    names = step("name", "seed")
+    out: dict[str | None, list[tuple[dict, dict]]] = {
+        catalog: [step(*sources), names] for catalog, sources in _OWN_CODES.items()}
+    out[None] = [names, step("gcat_orgs")]
     return out
+
+
+def _find_operator(steps, value: str) -> int | None:
+    value = value.strip()
+    for exact, folded in steps:
+        oid = exact.get(value, folded.get(value.casefold()))
+        if oid is not None:
+            return oid
+    return None
+
+
+def _owner_operator(lookups, source: str, value: str) -> int | None:
+    """The operator an owner claim names, or None when it matches none.
+
+    GCAT gives some satellites two owners ("GSFC/ESA" for JWST) or a doubtful one ("NROC?"). Such
+    a value matches nothing as a whole, so it is taken apart and the first code that matches an
+    operator gets the credit. Crediting the first-listed organisation is a convention of ours, as
+    in identity/bus.py: GCAT does not document what the order means. The claim itself is left as
+    GCAT wrote it, and the satellite's card shows it."""
+    steps = lookups.get(source, lookups[None])
+    codes = gcat_owner_codes(value) if source == "gcat" else []
+    for candidate in [value, *codes]:
+        oid = _find_operator(steps, candidate)
+        if oid is not None:
+            return oid
+    return None
+
+
+def _country_level_operators(conn) -> set[int]:
+    """The operators with no class: a SATCAT owner code for a country or a placeholder, not an
+    organisation (api/routers/stories.py reads a null class the same way)."""
+    with conn.cursor() as cur:
+        cur.execute("SELECT operator_id FROM operator WHERE operator_class IS NULL")
+        return {row[0] for row in cur.fetchall()}
 
 
 def _relationship_map(conn) -> dict[int, tuple[int, object]]:
@@ -355,33 +422,41 @@ def _launch_dates(conn) -> dict[int, object]:
 
 
 def _resolve_owner(conn, order, stats) -> None:
-    aliases = _alias_map(conn)
+    """Resolve each satellite's owner by source precedence and write its ownership periods.
+
+    A GCAT owner that matches no operator falls through to SATCAT's code, usually a country.
+    Those satellites are counted with their GCAT values, because the card then names a country
+    although GCAT knows the owner, and coverage still reads as complete."""
+    lookups = _owner_lookups(conn)
+    country_level = _country_level_operators(conn)
     rel = _relationship_map(conn)
     launches = _launch_dates(conn)
     data = _assertions(conn, "owner")
     unmatched = set()
+    fell_to_country = []
     resolved = 0
     with conn.cursor() as cur:
         for sat_id, by_source in data.items():
             operator_id = None
-            fallback_value = None
+            missed = {}
             for src in order:
                 if src not in by_source:
                     continue
                 value = by_source[src][0]
-                if fallback_value is None:
-                    fallback_value = value
-                oid = aliases.get(value.strip().casefold())
-                if oid is not None:
-                    operator_id = oid
+                operator_id = _owner_operator(lookups, src, value)
+                if operator_id is not None:
                     break
+                missed[src] = value
             if operator_id is None:
-                if fallback_value is not None:
-                    unmatched.add(fallback_value)
+                unmatched.update(list(missed.values())[:1])  # the most trusted source's value
                 continue
+            if "gcat" in missed and operator_id in country_level:
+                fell_to_country.append(missed["gcat"])
             if _write_owner(cur, sat_id, operator_id, launches.get(sat_id), rel):
                 resolved += 1
     stats["unmatched_owners"] = sorted(unmatched)
+    stats["gcat_owner_fell_to_country"] = {
+        "satellites": len(fell_to_country), "values": sorted(set(fell_to_country))}
     stats["operator_resolved"] = resolved
 
 

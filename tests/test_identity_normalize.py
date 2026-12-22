@@ -6,6 +6,7 @@ import pytest
 
 from identity.normalize import (
     canonical_object_type,
+    gcat_owner_codes,
     norm_cospar,
     norm_name,
     orbital_regime,
@@ -46,6 +47,24 @@ def test_norm_name_starlink_patterns(raw, expected):
 )
 def test_norm_cospar_forms(raw, expected, standard):
     assert norm_cospar(raw) == (expected, standard)
+
+
+@pytest.mark.parametrize(
+    "raw,codes",
+    [
+        ("GSFC", ["GSFC"]),
+        ("GSFC/ESA", ["GSFC", "ESA"]),  # JWST: both owners, in GCAT's order
+        ("NROC?", ["NROC"]),            # "?" is GCAT's doubt, not part of the code
+        ("RAYM?/GSFC", ["RAYM", "GSFC"]),
+        ("AFSMC / DISA ?", ["AFSMC", "DISA"]),
+        ("/ESA", ["ESA"]),
+        ("?", []),
+        ("", []),
+        (None, []),
+    ],
+)
+def test_gcat_owner_codes(raw, codes):
+    assert gcat_owner_codes(raw) == codes
 
 
 @pytest.mark.parametrize(

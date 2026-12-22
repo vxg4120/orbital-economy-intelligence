@@ -28,7 +28,7 @@ from pathlib import Path
 
 import yaml
 
-from identity.normalize import norm_name, parse_date_loose
+from identity.normalize import gcat_owner_codes, norm_name, parse_date_loose
 
 # operator_relationship.valid_from is part of the PRIMARY KEY, so Postgres makes it implicitly
 # NOT NULL — a genuine "unknown start" can't be stored as NULL. GCAT-parent subsidiary edges are
@@ -92,6 +92,9 @@ def _load_orgs(conn) -> dict[str, dict]:
 
 
 def _distinct_owner_codes(conn, table: str) -> set[str]:
+    """Every owner code in the table's newest OK snapshot. GCAT's joint and doubtful owners are
+    taken apart as the resolver takes them apart, so an org named only in joint values still gets
+    an operator to be credited to."""
     run = _latest_run(conn, table)
     if run is None:
         return set()
@@ -100,7 +103,10 @@ def _distinct_owner_codes(conn, table: str) -> set[str]:
             f"SELECT DISTINCT owner FROM {table} WHERE ingest_run_id = %s AND owner IS NOT NULL",
             (run,),
         )
-        return {r[0] for r in cur.fetchall()}
+        owners = {r[0] for r in cur.fetchall()}
+    if table == "raw_gcat_satcat":
+        return {code for owner in owners for code in gcat_owner_codes(owner)}
+    return owners
 
 
 def _op_id_by_canonical(conn) -> dict[str, int]:

@@ -139,7 +139,17 @@ operators:
     class: commercial
     aliases: [EchoStar, Hughes, HughesNet, Hughes Network Systems, Dish, EchoStar Hughes]
     satcat_codes: []
-    gcat_codes: [ECHO, ECHOC, ECHOM, ECHOAU, EHNS, DISH, HNS, HCI, HCG, HSES]
+    gcat_codes: [ECHO, ECHOC, ECHOM, ECHOAU, EHNS, DISH, HNS, HCG, HSES]
+
+  # Not EchoStar's: this Hughes launched the Galaxy, Leasat, SBS 6 and first UHF Follow-On
+  # satellites between 1983 and 1996. EchoStar bought a later company of the same name in 2011
+  # (migration 0030 removes the aliases HCI left on EchoStar).
+  - name: Hughes Communications Inc.
+    country: US
+    class: commercial
+    aliases: []
+    satcat_codes: []
+    gcat_codes: [HCI]
 
   - name: Sky Perfect JSAT
     country: Japan

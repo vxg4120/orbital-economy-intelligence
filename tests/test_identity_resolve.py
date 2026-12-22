@@ -122,6 +122,42 @@ def test_unmapped_status_resolves_unknown_and_is_counted(db_conn):
     db_conn.rollback()
 
 
+def test_an_owner_code_is_matched_by_case_first_and_an_operator_name_last(db_conn):
+    """Within its own catalog's codes a claim takes the code spelled exactly like it before one
+    that differs in case, and any of them before an operator that is merely named like it. The
+    name still matches when no code does."""
+    with db_conn.cursor() as cur:
+        run = _run(cur)
+        operators = {}
+        for name, alias, source in (
+            ("OEI Code Lower", "Zzqx", "gcat_orgs"), ("OEI Code Upper", "ZZQX", "gcat_orgs"),
+            ("OEI Other Catalog", "ZZQX", "satcat_sources"), ("ZZQX", "ZZQX by name", "seed"),
+        ):
+            cur.execute("INSERT INTO operator (canonical_name) VALUES (%s) RETURNING operator_id",
+                        (name,))
+            operators[name] = cur.fetchone()[0]
+            cur.execute("INSERT INTO operator_alias (operator_id, alias, source) "
+                        "VALUES (%s, %s, %s)", (operators[name], alias, source))
+        expected = {}
+        for i, (source, value, name) in enumerate((
+            ("gcat", "ZZQX", "OEI Code Upper"), ("gcat", "Zzqx", "OEI Code Lower"),
+            ("gcat", "zzqx", "OEI Code Lower"),  # neither spelling: the older operator's code
+            ("satcat", "zzqx", "OEI Other Catalog"), ("gcat", "zzqx by name", "ZZQX"),
+            ("ucs", "ZZQX", "ZZQX"), ("ucs", "Zzqx", "ZZQX"),  # UCS writes names, not codes
+        )):
+            sat = _sat(cur, 910000361 + i, launch=dt.date(2020, 1, 1))
+            _assert_row(cur, sat, "owner", value, source, run)
+            expected[sat] = operators[name]
+
+    resolve.resolve(db_conn)
+
+    with db_conn.cursor() as cur:
+        cur.execute("SELECT satellite_id, operator_id FROM satellite_operator "
+                    "WHERE satellite_id = ANY(%s)", (list(expected),))
+        assert dict(cur.fetchall()) == expected
+    db_conn.rollback()
+
+
 def test_scd2_split_for_pre_acquisition_launch(db_conn):
     build_graph.seed_operators(db_conn)
     with db_conn.cursor() as cur:

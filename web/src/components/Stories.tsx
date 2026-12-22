@@ -747,7 +747,7 @@ export function FleetShare({ s }: { s: StoriesResponse }) {
       </div>
       <p className="hint story__hint">
         These are the payloads whose latest status is ACTIVE, counted by current owner. The
-        country or placeholder row holds payloads whose owner is known only by a SATCAT owner
+        country or placeholder row holds payloads that could be matched only to a SATCAT owner
         code, which is usually a country and sometimes a placeholder such as To Be Determined. It
         also holds payloads with no owner on record yet, including recent launches that are still
         awaiting company attribution.

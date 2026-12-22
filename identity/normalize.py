@@ -68,6 +68,17 @@ def norm_cospar(s: str | None) -> tuple[str | None, bool]:
     return (f"{year}-{int(num):03d}{piece.upper()}", True)
 
 
+# --- GCAT owner codes ---------------------------------------------------------
+
+
+def gcat_owner_codes(value: str | None) -> list[str]:
+    """The organisation codes in a GCAT owner value, in the order GCAT lists them. GCAT joins the
+    owners of a shared satellite with "/" ('GSFC/ESA') and marks one it is unsure of with a
+    trailing "?" ('NROC?'), which is not part of the code. A plain code gives itself."""
+    parts = (part.strip().rstrip("?").strip() for part in (value or "").split("/"))
+    return [code for code in parts if code]
+
+
 # --- orbital regime -----------------------------------------------------------
 
 _GEO_LOW = 35786 - 500

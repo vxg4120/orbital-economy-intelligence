@@ -118,7 +118,8 @@ logged, never silent.** Live numbers below are from the running DB.
   CannMenus disease — the same object living as N unlinked list-entries with no way to join them.
 - **`operator` + `operator_alias` + `operator_relationship`** — the MSO tree. `operator` is
   canonical companies (**1,435** live, seeded by 17 hand-curated + data-driven from GCAT orgs);
-  `operator_alias` maps every catalog spelling to one operator (**4,391** aliases); 
+  `operator_alias` maps every catalog spelling to an operator, with the catalog it came from,
+  because the same code can mean different owners in two catalogs (**4,391** aliases);
   `operator_relationship` is the parentage graph — `child_id`, `parent_id`, `relationship`
   (acquired_by | merged_into | subsidiary_of), with `valid_from` (**131** edges). *Prevents:*
   attributing OneWeb's fleet to a dead brand instead of Eutelsat.
@@ -217,9 +218,11 @@ flew at 482 km). **Worked example, one satellite
 resolving through conflict:** take an ex-OneWeb bird. Its assertions: SATCAT says `owner=UK`
 (country code), GCAT says `owner=ONEWEB`, and status: SATCAT `+` (ACTIVE), GCAT `O` (in-orbit →
 UNKNOWN). Resolution:
-- **owner** — no operator_seed assertion, so GCAT wins: `ONEWEB`. The `_alias_map` resolves
-  `ONEWEB` → operator OneWeb. Then SCD2 kicks in: OneWeb `merged_into` Eutelsat on 2023-09-28, so
-  `_write_owner` splits ownership — OneWeb `[launch, 2023-09-28)`, Eutelsat `[2023-09-28, NULL)`.
+- **owner** — no operator_seed assertion, so GCAT wins: `ONEWEB`. `_owner_operator` looks it up
+  among GCAT's own codes, then among operator names → operator OneWeb. (SATCAT's codes are a
+  separate vocabulary: the two catalogs use some of the same letters for different owners.) Then
+  SCD2 kicks in: OneWeb `merged_into` Eutelsat on 2023-09-28, so `_write_owner` splits ownership —
+  OneWeb `[launch, 2023-09-28)`, Eutelsat `[2023-09-28, NULL)`.
 - **status** — GCAT is first in precedence but maps to UNKNOWN, so it **falls through** to SATCAT's
   `+` = ACTIVE. That fall-through is the whole reason GCAT's physical phase doesn't clobber
   SATCAT's operational health.
@@ -301,9 +304,13 @@ number *is* the pitch.
   the current pull; I don't yet have status *transitions* over time, which weakens deorbit
   compliance (it needs a real last-active date).
 - **Single-machine.** One Postgres/TimescaleDB instance. Fine at 10M rows; not sharded, not HA.
-- **Alias search gap.** Operator resolution is exact-alias-map lookup after casefolding; there's no
-  fuzzy operator matching, so a novel spelling of a known operator falls to "unmatched owner"
-  rather than being resolved. (Backlog is down to a handful of joint-venture combined codes.)
+- **Alias search gap.** Operator resolution is a lookup (exact case first, then casefolded);
+  there's no fuzzy operator matching, so a novel spelling of a known operator is not resolved. A
+  GCAT owner that misses falls through to SATCAT's code, usually a country, and the build summary
+  counts those satellites ("GCAT owners credited to a country").
+- **One owner per satellite.** GCAT gives some satellites two (`GSFC/ESA` for JWST). The first
+  listed that resolves gets the credit. That is a convention of mine, the same one the bus
+  attribution uses: GCAT does not document what the order means. The claim keeps both.
 
 ---
 
