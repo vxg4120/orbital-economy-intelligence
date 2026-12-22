@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { NavLink, Route, Routes } from "react-router-dom";
 import { getStats, MOCK } from "./api/client";
 import { useApi } from "./hooks/useApi";
+import { useRouteScroll } from "./hooks/useRouteScroll";
 import { compact, fmtInt, fmtPct } from "./lib/format";
 import { Colophon } from "./components/Colophon";
 import { RouteMeta } from "./components/RouteMeta";
@@ -87,6 +88,7 @@ function Telemetry() {
 }
 
 export default function App() {
+  useRouteScroll();
   useEffect(() => maybeAutoStartTour(), []);
   useEffect(() => revealFocus(), []);
 
