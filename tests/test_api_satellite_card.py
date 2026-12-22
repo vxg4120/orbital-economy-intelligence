@@ -1,14 +1,16 @@
 """What GET /api/satellites/{id} says for the card beside the claims: the names the catalogs file
-the satellite under besides the one shown, how exactly its decay date is known, and when
-Space-Track expects it to come down.
+the satellite under besides the one shown, how exactly its decay date is known, when Space-Track
+expects it to come down, who built it, and what the codes in the claims stand for.
 
 Every db test seeds real tables inside db_conn's transaction and rolls back.
 """
 
 import datetime as dt
+import pathlib
 import warnings
 
 import pytest
+import yaml
 from psycopg.rows import dict_row
 
 with warnings.catch_warnings():
@@ -23,12 +25,12 @@ NORAD = 971800001
 
 @pytest.fixture
 def card(db_conn):
-    """card(names, dates, decay_date, status, predicted, owners, holders) -> the endpoint's answer
-    for a satellite named "Voyager 77-2" with these claims ({source: value}), these resolved values
-    and these holders [(role, the operator's class, the day it ended)]."""
+    """card(names, dates, decay_date, status, predicted, owners, holders, maker) -> the endpoint's
+    answer for a satellite named "Voyager 77-2" with these claims ({source: value}), these resolved
+    values, these holders [(role, the operator's class, the day it ended)] and this maker's code."""
 
     def build(names=(), dates=(), decay_date=None, status=None, predicted=None, owners=(),
-              holders=()):
+              holders=(), maker=None):
         with db_conn.cursor() as cur:
             cur.execute("INSERT INTO ingest_run (source, endpoint, started_at, finished_at, "
                         "status) VALUES ('spacetrack', 'decay_60day', now(), now(), 'ok') "
@@ -45,10 +47,17 @@ def card(db_conn):
                             "valid_from, valid_to, source) "
                             "SELECT %s, operator_id, %s, '1977-09-05', %s, 'resolve' FROM o",
                             (f"ZZ Test Holder {i}", kind, sat, role, ended))
-            for attribute, claims in (("name", names), ("decay_date", dates), ("owner", owners)):
+            for attribute, claims in (("name", names), ("decay_date", dates), ("owner", owners),
+                                      ("manufacturer", {"gcat": maker} if maker else {})):
                 for source, value in dict(claims).items():
                     seed_claim(cur, sat, source, attribute, value, run,
                                key=f"S{NORAD}" if source == "gcat" else str(NORAD))
+            if maker:
+                cur.execute("INSERT INTO satellite_bus (satellite_id, bus_model, bus_slug, "
+                            "bus_uncertain, manufacturer_code, manufacturer_org_name, "
+                            "manufacturer_name, manufacturer_slug, source_key, ingest_run_id) "
+                            "VALUES (%s, 'Zz-1', 'zz-1', true, %s, 'ZZ Maker, Works 2', "
+                            "        'ZZ Maker', 'zzm', 'S1', %s)", (sat, maker, run))
             if status:
                 cur.execute("INSERT INTO satellite_status_history (satellite_id, canonical_status,"
                             " observed_at, source) VALUES (%s, %s, now(), 'gcat')", (sat, status))
@@ -139,3 +148,89 @@ def test_the_card_says_when_it_is_expected_to_come_down(card, days, decayed, sta
 @pytest.mark.db
 def test_an_object_nobody_expects_down_has_no_prediction(card):
     assert card(status="ACTIVE")["reentry_prediction"] is None
+
+
+_STATUS_MAP = yaml.safe_load(
+    (pathlib.Path(satellites.__file__).parents[2] / "identity" / "status_map.yml").read_text())
+NOTES = {(source, code): meaning["notes"]
+         for source, codes in _STATUS_MAP.items() for code, meaning in codes.items()}
+NAMES = {("gcat", "SPXS"): "SpaceX", ("gcat", "GSFC"): "NASA Goddard Space Flight Center",
+         ("gcat", "ESA"): "European Space Agency", ("gcat", "NROC"): "National Reconnaissance Office",
+         ("gcat", "ONEWEB"): "OneWeb", ("satcat", "US"): "United States"}
+
+
+def _meaning(source, attribute, value):
+    return satellites.claim_meaning(
+        {"source": source, "attribute": attribute, "value": value}, NOTES, NAMES)
+
+
+@pytest.mark.parametrize("source, attribute, value, meaning", [
+    ("satcat", "status", "+", "operational"),
+    ("satcat", "status", "P", "partially operational"),
+    ("satcat", "status", "X", "extended mission"),
+    ("satcat", "status", "?", "unknown"),  # SATCAT's code, not a mark of doubt
+    ("gcat", "status", "O", "in orbit"),
+    ("gcat", "status", "OX", "in orbit (probably) but lost"),
+    ("gcat", "status", "AO IN", "attached inside"),
+    ("gcat", "status", "R", "reentered"),
+    ("gcat", "status", "R?", "reentered, uncertain"),
+    ("gcat", "status", "ZZZ", None),  # a code nobody described yet
+    ("satcat", "object_type", "PAY", "payload"),
+    ("satcat", "object_type", "R/B", "rocket body"),
+    ("gcat", "object_type", "P      T m", "payload"),
+    ("gcat", "object_type", "R2", "rocket stage"),
+    ("gcat", "object_type", "C  F", "component"),
+    ("satcat", "owner", "US", "United States"),
+    ("gcat", "owner", "SPXS", "SpaceX"),
+    ("gcat", "owner", "GSFC/ESA", "NASA Goddard Space Flight Center with European Space Agency"),
+    ("gcat", "owner", "NROC?", "National Reconnaissance Office, uncertain"),
+    ("gcat", "owner", "ONEWEB", None),  # says it already
+    ("gcat", "owner", "GSFC/ZZQ", None),  # half an answer would hide the other half
+    ("satcat", "owner", "SPXS", None),  # GCAT's code means nothing in SATCAT
+    ("gcat", "manufacturer", "SPXS?", "SpaceX, uncertain"),
+    ("gcat", "bus", "SPXS", None),
+    ("satcat", "name", "P", None),
+    ("satcat", "decay_date", "2021-02-18", None),
+    ("satcat", "status", None, None),
+])
+def test_a_code_in_a_claim_says_what_it_stands_for(source, attribute, value, meaning):
+    """The page listed "O", "+", "P" and "SPXS" under "what each catalog says"."""
+    assert _meaning(source, attribute, value) == meaning
+
+
+@pytest.mark.parametrize("key", [k for k in NOTES if k[0] != "ucs"], ids=" ".join)
+def test_every_status_code_has_short_words_of_its_own(key):
+    """The words come from the notes of identity/status_map.yml, so a note begins with a name."""
+    said = _meaning(key[0], "status", key[1]) or key[1].lower()  # LEASE says it already
+    assert len(said) <= 40 and said == said.lower() and not said.endswith((" ", "-", "("))
+    assert " " in said or len(said) > 3
+
+
+@pytest.mark.db
+def test_the_card_names_the_owners_behind_each_catalogs_codes(card, db_conn):
+    """Each catalog's code among its own: the same letters can be two owners."""
+    with db_conn.cursor() as cur:
+        for name, code, source in (("ZZ Test Agency", "ZZT1", "gcat_orgs"),
+                                   ("ZZ Test Land", "ZZT1", "satcat_sources"),
+                                   ("ZZ Test Seeded", "ZZT2", "gcat"),
+                                   ("ZZ Test Enriched", "ZZT2", "gcat_orgs")):
+            cur.execute("WITH o AS (INSERT INTO operator (canonical_name) VALUES (%s) "
+                        "RETURNING operator_id) INSERT INTO operator_alias (operator_id, alias, "
+                        "source) SELECT operator_id, %s, %s FROM o", (name, code, source))
+    answer = card(owners={"gcat": "ZZT1/ZZT2?", "satcat": "ZZT1"})
+    assert {a["source"]: a["meaning"] for a in answer["assertions"]} == {
+        "gcat": "ZZ Test Agency with ZZ Test Seeded, uncertain", "satcat": "ZZ Test Land"}
+
+
+@pytest.mark.db
+def test_the_card_says_who_built_it(card):
+    answer = card(maker="ZZM")
+    assert answer["built"] == {
+        "maker": "ZZ Maker", "maker_slug": "zzm", "maker_uncertain": False,
+        "bus": "Zz-1", "bus_slug": "zz-1", "bus_uncertain": True}
+    assert [a["meaning"] for a in answer["assertions"]] == ["ZZ Maker, Works 2"]
+
+
+@pytest.mark.db
+def test_a_card_without_a_maker_says_nothing_about_one(card):
+    assert card()["built"] is None

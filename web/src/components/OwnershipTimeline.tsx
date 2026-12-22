@@ -16,17 +16,30 @@ function toMs(iso: string | null, fallback: number): number {
     partner of a joint satellite, because partners hold it at the same time. Each segment is
     labeled with operator + valid range; the boundary between consecutive owner segments (an
     acquisition) is marked with a dashed rule and its date. This is the OneWeb→Eutelsat problem
-    made visible. */
-export function OwnershipTimeline({ segments }: { segments: OwnershipSegment[] }) {
+    made visible.
+
+    The graph leaves the last owner's range open. With `gone` the bar ends on the day the satellite
+    left orbit, or the page would say that NASA owns a satellite "to the present" that came down in
+    1988. */
+export function OwnershipTimeline({
+  segments,
+  gone = null,
+}: {
+  segments: OwnershipSegment[];
+  /** for a satellite that is out of orbit: the day it left, and that day as its card says it */
+  gone?: { date: string | null; said: string } | null;
+}) {
   const now = Date.now();
+  const last = gone?.date ?? null;
+  const endOf = (s: OwnershipSegment) => s.valid_to ?? last;
 
   const model = useMemo(() => {
     if (segments.length === 0) return null;
     const starts = segments.map((s) => toMs(s.valid_from, now));
-    const ends = segments.map((s) => toMs(s.valid_to, now));
+    const ends = segments.map((s) => toMs(s.valid_to ?? last, now));
     const min = Math.min(...starts);
     // pad the open (present) end by ~4% so a current segment always has width.
-    const max = Math.max(...ends, min + DAY);
+    const max = Math.max(...ends, ...starts, min + DAY);
     const span = Math.max(max - min, DAY);
     const padded = max + span * 0.02;
     const domain = Math.max(padded - min, DAY);
@@ -41,12 +54,12 @@ export function OwnershipTimeline({ segments }: { segments: OwnershipSegment[] }
         .sort((a, b) => toMs(a.valid_from, min) - toMs(b.valid_from, min))
         .map((s) => {
           const from = toMs(s.valid_from, min);
-          const to = toMs(s.valid_to, padded);
+          const to = toMs(s.valid_to ?? last, padded);
           return {
             seg: s,
             left: ((from - min) / domain) * 100,
             width: Math.max(((to - from) / domain) * 100, 1.5),
-            current: s.valid_to === null,
+            current: s.valid_to === null && gone === null,
           };
         }),
     }));
@@ -63,7 +76,7 @@ export function OwnershipTimeline({ segments }: { segments: OwnershipSegment[] }
     const open = segments.some((s) => s.valid_to === null);
 
     return { min, max, domain, padded, tracks, boundaries, open };
-  }, [segments, now]);
+  }, [segments, now, last, gone === null]);
 
   if (!model) {
     return <EmptyState title="No ownership on record" message="No resolved operator segments for this object." />;
@@ -72,6 +85,8 @@ export function OwnershipTimeline({ segments }: { segments: OwnershipSegment[] }
   const startYear = new Date(model.min).getUTCFullYear();
   // the padding is geometry (a current segment always has width); the label is the record
   const endYear = new Date(model.max).getUTCFullYear();
+  const until = (s: OwnershipSegment) => (s.valid_to === null && gone ? gone.said : fmtRangeEnd(s.valid_to));
+  const axisEnd = !model.open ? endYear : gone === null ? "present" : last === null ? gone.said : endYear;
 
   return (
     <div className="timeline">
@@ -87,8 +102,8 @@ export function OwnershipTimeline({ segments }: { segments: OwnershipSegment[] }
                 key={`${s.seg.operator_id}-${i}`}
                 className={`tl-seg${s.current ? " is-current" : ""}`}
                 style={{ left: `${s.left}%`, width: `${s.width}%` }}
-                title={`${operatorName(s.seg.operator_name)} · ${fmtDate(s.seg.valid_from)} → ${fmtRangeEnd(
-                  s.seg.valid_to,
+                title={`${operatorName(s.seg.operator_name)} · ${fmtDate(s.seg.valid_from)} → ${until(
+                  s.seg,
                 )} · source ${s.seg.source}`}
               >
                 <span className="tl-seg__op">{operatorName(s.seg.operator_name)}</span>
@@ -97,13 +112,13 @@ export function OwnershipTimeline({ segments }: { segments: OwnershipSegment[] }
                     title and in the status table */}
                 <span className="tl-seg__range num">
                   <span className="tl-seg__range-full">
-                    {fmtDate(s.seg.valid_from)} → {fmtRangeEnd(s.seg.valid_to)}
+                    {fmtDate(s.seg.valid_from)} → {until(s.seg)}
                   </span>
                   <span className="tl-seg__range-short">
                     {/* an open range has a shorter form still: "2023 → present" lost its end */}
-                    {s.seg.valid_to
-                      ? `${fmtYear(s.seg.valid_from)} → ${fmtYear(s.seg.valid_to)}`
-                      : `since ${fmtYear(s.seg.valid_from)}`}
+                    {endOf(s.seg)
+                      ? `${fmtYear(s.seg.valid_from)} → ${fmtYear(endOf(s.seg))}`
+                      : `${gone ? "from" : "since"} ${fmtYear(s.seg.valid_from)}`}
                   </span>
                 </span>
               </div>
@@ -127,7 +142,7 @@ export function OwnershipTimeline({ segments }: { segments: OwnershipSegment[] }
         <span />
         <div className="tl-axis__scale">
           <span className="num">{startYear}</span>
-          <span className="num">{model.open ? "present" : endYear}</span>
+          <span className="num">{axisEnd}</span>
         </div>
       </div>
     </div>

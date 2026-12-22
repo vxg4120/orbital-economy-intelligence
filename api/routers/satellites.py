@@ -16,11 +16,13 @@ import re
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from api.deps import get_db
+from api.operator_names import display_name
 from identity.decay_claims import GCAT_DECAY_KEYS_SQL, tracked_after
 from identity.normalize import (
     canonical_object_type,
     date_precision,
     dates_disagree,
+    gcat_owner_codes,
     norm_name,
     parse_date_loose,
 )
@@ -44,6 +46,58 @@ def owner_note(claims: list[dict], partners: bool) -> str | None:
     if partners:
         return "one of them uncertain in GCAT" if "?" in said else JOINT_NOTE
     return "uncertain in GCAT" if "?" in said else None
+
+
+# The catalogs' own words for their type codes. GCAT's says more behind the first letter
+# (identity/normalize.py, _OBJECT_TYPE_BY_CLASS).
+_SATCAT_TYPES = {"PAY": "payload", "R/B": "rocket body", "DEB": "debris", "UNK": "unknown"}
+_GCAT_TYPES = {
+    "P": "payload", "S": "suborbital payload", "R": "rocket stage", "C": "component",
+    "D": "debris", "X": "deleted entry", "Z": "spurious entry",
+}
+
+
+def claim_meaning(claim: dict, status_notes: dict, names: dict) -> str | None:
+    """What the code in a claim stands for, None where the value is no code or says it already. A
+    visitor read "O", "+", "P" and "SPXS" under "what each catalog says" and learned nothing.
+
+    ``status_notes`` holds each status code's description from the catalog's documentation
+    (identity/status_map.yml), which starts with its short name, and ``names`` the organisation
+    behind (catalog, code)."""
+    attr, source, value = claim["attribute"], claim["source"], str(claim["value"] or "").strip()
+    said = None
+    if attr == "status" and source in ("gcat", "satcat"):
+        code = gcat_phase(value) if source == "gcat" else value
+        note = status_notes.get((source, value)) or status_notes.get((source, code)) or ""
+        said = re.sub(r"\s*\([^)]*\)$", "", re.split(r"[:.]", note, maxsplit=1)[0]).lower()
+    elif attr == "object_type":
+        said = _GCAT_TYPES.get(value[:1]) if source == "gcat" else _SATCAT_TYPES.get(value)
+    elif attr in ("owner", "manufacturer"):
+        codes = gcat_owner_codes(value) if source == "gcat" else [value]
+        found = [names.get((source, code)) for code in codes]
+        said = " with ".join(found) if all(found) else None
+    if not said or said.casefold() == value.casefold():
+        return None
+    # GCAT's mark of doubt; SATCAT's "?" is the code for unknown
+    return f"{said}, uncertain" if source == "gcat" and "?" in value else said
+
+
+def _operator_names(cur, claims: list[dict]) -> dict:
+    """The operators behind the owner and maker codes in the claims, by (catalog, code). Each
+    catalog's codes are looked up among its own: HCI is Hughes to GCAT and nobody to SATCAT."""
+    codes = [code for c in claims if c["attribute"] in ("owner", "manufacturer")
+             for code in (gcat_owner_codes(c["value"]) if c["source"] == "gcat" else [c["value"]])]
+    if not codes:
+        return {}
+    cur.execute(
+        "SELECT DISTINCT ON (catalog, alias) split_part(a.source, '_', 1) AS catalog, a.alias, "
+        "       o.canonical_name "
+        "FROM operator_alias a JOIN operator o ON o.operator_id = a.operator_id "
+        "WHERE a.alias = ANY(%s) AND a.source IN ('gcat', 'gcat_orgs', 'satcat', 'satcat_sources') "
+        "ORDER BY catalog, alias, a.source, a.operator_id",
+        (codes,),
+    )
+    return {(r["catalog"], r["alias"]): display_name(r["canonical_name"]) for r in cur.fetchall()}
 
 
 def _conflict_key(attr: str, source: str, value, status_map: dict):
@@ -361,6 +415,19 @@ def detail(satellite_id: int, db=Depends(get_db)):
         if prediction["predicted_date"] is None or satellite["canonical_status"] == "DECAYED":
             prediction = None
 
+        # Its maker and bus, each with a page of its own under /buses. From the table, not from
+        # v_bus_sat: that view joins the behavior of every satellite with it.
+        cur.execute(
+            "SELECT manufacturer_name AS maker, manufacturer_slug AS maker_slug, "
+            "       manufacturer_uncertain AS maker_uncertain, bus_model AS bus, bus_slug, "
+            "       bus_uncertain, manufacturer_code, manufacturer_org_name "
+            "FROM satellite_bus WHERE satellite_id = %s",
+            (satellite_id,),
+        )
+        built = cur.fetchone()
+        maker = {("gcat", built.pop("manufacturer_code")): built.pop("manufacturer_org_name")
+                 } if built else {}
+
         cur.execute(
             "SELECT id_type, id_value, source, confidence, valid_from, valid_to "
             "FROM satellite_identifier WHERE satellite_id = %s "
@@ -427,9 +494,11 @@ def detail(satellite_id: int, db=Depends(get_db)):
         merge_events = cur.fetchall()
 
     with db.cursor() as cur:
-        cur.execute("SELECT source, source_value, canonical_status FROM status_mapping")
-        status_map = {(r["source"], r["source_value"]): r["canonical_status"]
-                      for r in cur.fetchall()}
+        cur.execute("SELECT source, source_value, canonical_status, notes FROM status_mapping")
+        codes = {(r["source"], r["source_value"]): r for r in cur.fetchall()}
+        status_map = {key: r["canonical_status"] for key, r in codes.items()}
+        status_notes = {key: r["notes"] for key, r in codes.items()}
+        names = maker | _operator_names(cur, assertions)
     conflicts = _conflict_attributes(_comparable_claims(assertions, gcat_decay_keys), status_map)
     satellite["decay_precision"] = decay_precision(satellite["decay_date"], assertions)
     # an owner that is no organisation is SATCAT's code for a country, so GCAT did not name it
@@ -437,6 +506,7 @@ def detail(satellite_id: int, db=Depends(get_db)):
                                if ("owner", True) in holders else None)
     latest_epoch = latest_elements["epoch"] if latest_elements else None
     for a in assertions:
+        a["meaning"] = claim_meaning(a, status_notes, names)
         # The row sits under "decay_date" on the card, so the response says when it is not one,
         # and when the resolver set it aside because the object was tracked long after it.
         if _is_phase_end(a, gcat_decay_keys):
@@ -447,6 +517,7 @@ def detail(satellite_id: int, db=Depends(get_db)):
 
     return {
         "satellite": satellite,
+        "built": built,
         "other_names": other_names(satellite["canonical_name"], assertions),
         "reentry_prediction": prediction,
         "identifiers": identifiers,

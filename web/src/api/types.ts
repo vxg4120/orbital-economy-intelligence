@@ -117,6 +117,8 @@ export interface Assertion {
   value: string;
   source: string;
   observed_at: string;
+  /** What the value stands for when it is a code: "in orbit" for GCAT's O, "SpaceX" for SPXS. */
+  meaning?: string | null;
   /** Present and true on a GCAT decay_date claim whose phase ended in something other than a
       decay (a docking, a transfer, a departure to deep space). The date is not a decay date. */
   phase_end?: boolean;
@@ -147,8 +149,21 @@ export interface ReentryPrediction {
   msg_epoch: string | null; // when Space-Track issued it
 }
 
+/** Who built a satellite and on which bus, as GCAT has it. The slugs lead to /buses. */
+export interface Built {
+  maker: string | null;
+  maker_slug: string | null;
+  maker_uncertain: boolean;
+  bus: string | null;
+  bus_slug: string | null;
+  bus_uncertain: boolean;
+}
+
 export interface SatelliteDetail {
   satellite: SatelliteSummary;
+  /** null for debris, rocket stages and satellites that GCAT names no maker for; absent from an
+      older API */
+  built?: Built | null;
   /** the names SATCAT and GCAT have for it besides the one shown; absent from an older API */
   other_names?: string[];
   /** null for an object that is down, or that nobody expects down; absent from an older API */

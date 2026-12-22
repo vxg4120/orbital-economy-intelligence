@@ -941,3 +941,16 @@ fact check of what the pages say. Their repairs are in the commits of this day; 
 - [ ] SATCAT's `orbit_center` and `orbit_type` are ingested and never read. A craft around the Sun or the Moon counts
       as "On orbit" with "No element set"; reading them would let the pages say where it is.
 - [ ] Amazon's licence also has shells at 590 and 610 km. The filings audit knows only the one at 630 km.
+
+### What a first-time visitor asked for, 2026-12-22
+
+- [x] The satellite card says who built it and on which bus, with links to both benchmark pages.
+      The graph's own id moved into the crosswalk's heading.
+- [x] Every catalog code in a claim says what it stands for (`meaning` in `/api/satellites/{id}`):
+      the status words are the beginnings of the notes in `identity/status_map.yml`, so a new note
+      has to begin with a short name (tests/test_api_satellite_card.py checks it).
+- [x] The ownership bar of a satellite that is out of orbit ends on the day it left. The graph still
+      leaves the last owner's range open.
+- [x] Rows and search results are real links; the keyboard can skip the rail.
+- [ ] Only three operators have a curated English name, so the meaning of an owner code can be in
+      the owner's language ("Voenno-vozdushnye kosmicheskie voyska").

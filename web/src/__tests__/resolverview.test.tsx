@@ -90,7 +90,7 @@ const enter = () =>
   act(async () => {
     box().form!.requestSubmit();
   });
-const rows = () => [...host.querySelectorAll<HTMLButtonElement>(".result-row")];
+const rows = () => [...host.querySelectorAll<HTMLAnchorElement>("a.result-row")];
 const card = () => host.querySelector(".idhead")?.textContent ?? "";
 
 beforeEach(() => {
@@ -116,6 +116,7 @@ describe("the resolver's search", () => {
     await type("voyager");
     await enter();
     expect(address).toBe("/resolver?q=voyager");
+    expect(rows()[0].getAttribute("href")).toBe("/resolver/10321?q=voyager"); // for a new tab
     await act(async () => rows()[0].click());
     expect(address).toBe("/resolver/10321?q=voyager");
     expect(rows()[0].getAttribute("aria-current")).toBe("true");

@@ -1395,6 +1395,11 @@ button {
   color: var(--ink-faint);
   font-size: var(--fs-micro);
 }
+/* what a catalog's code stands for, behind the code */
+.assert-mean {
+  margin-left: 8px;
+  color: var(--ink-dim);
+}
 /* On its own line under the value: beside it, the note wrapped mid-phrase in the narrow panel. */
 .assert-note {
   display: block;

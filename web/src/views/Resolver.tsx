@@ -1,8 +1,9 @@
 import { Fragment, useMemo, type RefObject } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { MOCK, getSatellite, getSatelliteTrack, searchSatellites } from "../api/client";
 import type {
   Assertion,
+  Built,
   Identifier,
   OwnershipSegment,
   SatelliteDetail,
@@ -107,7 +108,6 @@ function groupByAttribute(items: Assertion[]): [string, Assertion[]][] {
 
 export function Resolver() {
   const { satelliteId } = useParams<{ satelliteId: string }>();
-  const navigate = useNavigate();
 
   const list = useListParams(HITS);
   const box = useSearchBox(list.q, list.search, 180);
@@ -173,7 +173,7 @@ export function Resolver() {
             reload={search.reload}
             results={search.data?.results ?? []}
             activeId={idNum}
-            onPick={(id) => navigate(list.href(`/resolver/${id}`))}
+            to={(id) => list.href(`/resolver/${id}`)}
           />
         </Panel>
 
@@ -225,7 +225,7 @@ export function ResultsList({
   reload,
   results,
   activeId,
-  onPick,
+  to,
 }: {
   debounced: string;
   loading: boolean;
@@ -233,7 +233,8 @@ export function ResultsList({
   reload: () => void;
   results: SatelliteSummary[];
   activeId: number | null;
-  onPick: (id: number) => void;
+  /** where a result leads: its card, with the search kept beside it */
+  to: (id: number) => string;
 }) {
   if (!debounced.trim()) return <Examples />;
   // retyping the same query does not re-run the search, so a failure needs its Retry
@@ -262,11 +263,10 @@ export function ResultsList({
     <ul className="results">
       {results.map((r) => (
         <li key={r.satellite_id}>
-          <button
-            type="button"
+          <Link
             className={`result-row${activeId === r.satellite_id ? " is-active" : ""}`}
             aria-current={activeId === r.satellite_id ? "true" : undefined}
-            onClick={() => onPick(r.satellite_id)}
+            to={to(r.satellite_id)}
           >
             <span className="result-row__name">{r.canonical_name}</span>
             <span className="result-row__meta">
@@ -277,7 +277,7 @@ export function ResultsList({
               <span className="muted"> · {r.operator_name ? operatorName(r.operator_name) : "unattributed"}</span>
             </span>
             <StatusBadge status={r.canonical_status} />
-          </button>
+          </Link>
         </li>
       ))}
     </ul>
@@ -294,6 +294,7 @@ export function AssertionLine({ a }: { a: Assertion }) {
       <SourceBadge source={a.source} />
       <span className="assert-val">
         {a.value}
+        {a.meaning ? <span className="assert-mean">{a.meaning}</span> : null}
         {a.phase_end ? <span className="assert-note">end of a phase, not a decay</span> : null}
         {a.tracked_after ? <span className="assert-note">not used: tracked in orbit after this date</span> : null}
       </span>
@@ -340,6 +341,30 @@ export function Holders({
   );
 }
 
+/** Who built it, and on which bus: each leads to its page among the bus benchmarks. */
+export function BuiltBy({ built }: { built: Built }) {
+  const link = (slug: string | null, kind: string, name: string | null) =>
+    slug ? <Link to={`/buses/${slug}?kind=${kind}`}>{name}</Link> : name;
+  const doubt = (uncertain: boolean) => (uncertain ? ", uncertain in GCAT" : "");
+  return (
+    <>
+      {built.maker ? (
+        <>
+          {link(built.maker_slug, "manufacturer", built.maker)}
+          {doubt(built.maker_uncertain)}
+        </>
+      ) : null}
+      {built.bus ? (
+        <span className={built.maker ? "kv__more" : undefined}>
+          {built.maker ? "on " : null}
+          {link(built.bus_slug, "bus", built.bus)}
+          {doubt(built.bus_uncertain)}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
 function IdentityCard({
   detail,
   heading,
@@ -354,6 +379,11 @@ function IdentityCard({
   const prediction = reentryPrediction(detail.reentry_prediction);
   // passes are computed from an element set: most debris has none, and Voyager 1 passes over nobody
   const passes = s.canonical_status !== "DECAYED" && s.decay_date === null && detail.latest_elements !== null;
+  // out of orbit: its last owner did not go on owning it to the present
+  const gone =
+    s.canonical_status === "DECAYED"
+      ? { date: s.decay_date, said: s.decay_date === null ? "day unknown" : decayDate(s) }
+      : null;
   const crosswalk = useMemo(() => groupBySource<Identifier>(detail.identifiers), [detail.identifiers]);
   const assertionGroups = useMemo(() => groupByAttribute(detail.assertions), [detail.assertions]);
 
@@ -412,16 +442,20 @@ function IdentityCard({
             <span className="kv__k">Decay</span>
             <span className="kv__v">{decayDate(s)}</span>
           </div>
-          <div className="kv__item">
-            <span className="kv__k">Object id</span>
-            <span className="kv__v">{s.satellite_id}</span>
-          </div>
+          {detail.built ? (
+            <div className="kv__item">
+              <span className="kv__k">Built by</span>
+              <span className="kv__v">
+                <BuiltBy built={detail.built} />
+              </span>
+            </div>
+          ) : null}
         </div>
       </div>
 
       <Panel
         title="Identifier crosswalk"
-        meta={`${detail.identifiers.length === 1 ? "1 id" : `${detail.identifiers.length} ids`} · by source`}
+        meta={`object ${s.satellite_id} · ${detail.identifiers.length === 1 ? "1 id" : `${detail.identifiers.length} ids`} · by source`}
         flush
       >
         {crosswalk.length === 0 ? (
@@ -447,8 +481,11 @@ function IdentityCard({
         )}
       </Panel>
 
-      <Panel title="Ownership timeline" meta="who has owned it, and since when">
-        <OwnershipTimeline segments={detail.ownership} />
+      <Panel
+        title="Ownership timeline"
+        meta={gone ? "who owned it while it was in orbit" : "who has owned it, and since when"}
+      >
+        <OwnershipTimeline segments={detail.ownership} gone={gone} />
       </Panel>
 
       <Panel title="Life track" meta="its altitude, day by day">
@@ -466,7 +503,7 @@ function IdentityCard({
                 return (
                   <div className={`assert-group${isConflict ? " is-conflict" : ""}`} key={attr}>
                     <div className="assert-group__head">
-                      <span className="assert-attr">{attr}</span>
+                      <span className="assert-attr">{attr.replace("_", " ")}</span>
                       {isConflict ? (
                         <span className="badge badge--conflict">
                           <span className="badge__glyph" aria-hidden="true" />
