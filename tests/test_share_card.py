@@ -46,8 +46,9 @@ SPACEX = {"operator_id": 3, "canonical_name": "SpaceX", "country": "US",
 STARLINK = json.loads((_ROOT / "web/src/api/fixtures/starlink.json").read_text(encoding="utf-8"))
 
 
-def _sat(conflicts=(), **over):
-    return share_card.satellite_card({**ISS, **over}, list(conflicts), TODAY)
+def _sat(conflicts=(), owner="NASA", how="reentered", known="day", **over):
+    return share_card.satellite_card({**ISS, **over}, list(conflicts), owner=owner, how=how,
+                                     known=known, today=TODAY)
 
 
 def _op(**over):
@@ -88,6 +89,38 @@ def test_a_reentered_satellite_shows_how_long_it_was_up_and_no_current_orbit():
                  decay_date=dt.date(1958, 1, 4), perigee_km=None)
     assert _shown(short)[-1] == ("In orbit for", "92", "days")
     assert short.figure is None
+
+
+@pytest.mark.parametrize("how, known, status, end, said", [
+    ("landed", "day", "Landed", ("Landed", "1966", "Jun 2"), "landed on Jun 2, 1966"),
+    ("landed", "month", "Landed", ("Landed", "1966", "June"), "landed in June 1966"),
+    ("reentered", "year", "Reentered", ("Reentered", "1966", "day not known"),
+     "reentered in 1966"),
+    ("broke up in orbit", "day", "Broke up in orbit", ("Broke up", "1966", "Jun 2"),
+     "broke up on Jun 2, 1966"),
+    (None, "month", "No longer in orbit", ("Decay date", "1966", "June"),
+     "no longer in orbit, with the decay date June 1966 in the catalogs"),
+])
+def test_a_card_says_what_became_of_it_no_more_exactly_than_it_is_known(
+        how, known, status, end, said):
+    card = _sat(canonical_status="DECAYED", launch_date=dt.date(1966, 5, 30),
+                decay_date=dt.date(1966, 6, 2), how=how, known=known)
+    assert card.status == status
+    # the days between two dates are the time in orbit only for what came down on a known day
+    assert _shown(card)[2:] == [end]
+    assert said in alt(card)
+
+
+def test_a_satellite_gone_without_a_date_is_no_longer_in_orbit():
+    card = _sat(canonical_status="DECAYED", how=None, known=None)
+    assert (card.status, [f.label for f in card.facts]) == (
+        "No longer in orbit", ["NORAD id", "Launched"])
+
+
+def test_an_owner_is_told_in_the_heads_own_words():
+    assert _sat(owner="cataloged under United States").line == (
+        "payload · cataloged under United States")
+    assert _sat(owner=None).line == "payload"
 
 
 def test_an_old_element_set_is_not_shown_as_where_it_is():
@@ -213,14 +246,20 @@ _AWKWARD = {
     "out to the moon": lambda: _sat(perigee_km=106000, apogee_km=1375000),
     "inside the Earth": lambda: _sat(perigee_km=-300, apogee_km=200),
     "a long name": lambda: _sat(canonical_name="TIANGONG CARGO SPACECRAFT DEBRIS (CZ-7 Y8 UPPER)",
-                                operator_name=_LONG),
+                                owner=_LONG),
     "a name in one word": lambda: _sat(canonical_name="W" * 60),
-    "a long owner": lambda: _sat(operator_name=_LONG),
+    "a long owner": lambda: _sat(owner=_LONG),
+    "a country's object": lambda: _sat(
+        owner="cataloged under Commonwealth of Independent States (former USSR)"),
     "nothing known": lambda: _sat(
         canonical_name="OBJECT A", norad_id=None, cospar_id=None, launch_date=None,
-        operator_name=None, canonical_status=None, perigee_km=None, object_type=None, claims=[]),
+        owner=None, canonical_status=None, perigee_km=None, object_type=None, claims=[]),
     "a status of its own": lambda: _sat(canonical_status="SOMETHING_NEW_AND_LONG"),
     "reentered": lambda: _sat(canonical_status="DECAYED", decay_date=dt.date(2026, 12, 1)),
+    "broken up in a year": lambda: _sat(canonical_status="DECAYED", how="broke up in orbit",
+                                        known="year", decay_date=dt.date(2026, 1, 1)),
+    "gone, nobody says how": lambda: _sat(canonical_status="DECAYED", how=None, known="month",
+                                          decay_date=dt.date(2026, 9, 1)),
     "an ISS module's id": lambda: _sat(cospar_id="1998-067ABC", norad_id=270134),
     "a long operator": lambda: _op(canonical_name="European Organisation for the Exploitation of "
                                    "Meteorological Satellites", operator_class="government"),

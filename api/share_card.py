@@ -47,10 +47,14 @@ STATUS = {
     "SPARE": ("Spare", "#8595b0"),
     "INACTIVE": ("Inactive", "#78828f"),
     "GRAVEYARD": ("Graveyard orbit", "#9a8ce0"),
-    "DECAYED": ("Reentered", "#c06a54"),
+    "DECAYED": ("No longer in orbit", "#c06a54"),
     "UNKNOWN": ("Status unknown", "#626d7e"),
 }
 _ACTIVE, _IDLE, _GONE = "#35d07a", "#78828f", "#c06a54"
+# How a satellite's time in orbit ended (api/entity_head.py reads it from GCAT's status) -> what
+# the card calls it, and the label over the date. Without it, the date is what the catalogs say.
+_ENDED = {"reentered": ("Reentered", "Reentered"), "landed": ("Landed", "Landed"),
+          "broke up in orbit": ("Broke up in orbit", "Broke up")}
 
 # the catalogs a card can name, in this order, and the prefix their claims carry
 _CATALOGS = (("SATCAT", "satcat", "#4da6ff"), ("GCAT", "gcat", "#4bb8c9"),
@@ -154,12 +158,29 @@ def _orbit(row: dict, decayed: bool, today: dt.date) -> Orbit | None:
     return Orbit(round(perigee), round(apogee), seen)
 
 
-def satellite_card(row: dict, conflicts: list[str], today: dt.date | None = None) -> Card:
-    """The card for one satellite, from the row its page head is made of."""
+def _end(day: dt.date, how: str | None, known: str | None) -> Fact:
+    """The date a satellite's time in orbit ended, no more exactly than a catalog gives it."""
+    label = _ENDED[how][1] if how in _ENDED else "Decay date"
+    unit, when = {"month": (f"{day:%B}", f"in {day:%B} {day.year}"),
+                  "year": ("day not known", f"in {day.year}")}.get(
+                      known, (_day(day), f"on {_date(day)}"))
+    said = f"{label.lower()} {when}" if how in _ENDED else (
+        f"no longer in orbit, with the decay date {when.split(' ', 1)[1]} in the catalogs")
+    return Fact(label, str(day.year), unit, said)
+
+
+def satellite_card(row: dict, conflicts: list[str], *, owner: str | None = None,
+                   how: str | None = None, known: str | None = None,
+                   today: dt.date | None = None) -> Card:
+    """The card for one satellite, from the row its page head is made of and what the head reads
+    from it: ``owner`` in the head's words, ``how`` its time in orbit ended and how exactly that
+    day is ``known`` ("day", "month" or "year")."""
     today = today or dt.datetime.now(dt.UTC).date()
     status = (row.get("canonical_status") or "UNKNOWN").upper()
     label, color = STATUS.get(status, (status.capitalize(), STATUS["UNKNOWN"][1]))
     decayed = status == "DECAYED"
+    if decayed and how in _ENDED:
+        label = _ENDED[how][0]
     norad, cospar = row.get("norad_id"), row.get("cospar_id")
     launched, decay = row.get("launch_date"), row.get("decay_date")
     orbit = _orbit(row, decayed, today)
@@ -174,8 +195,9 @@ def satellite_card(row: dict, conflicts: list[str], today: dt.date | None = None
         facts.append(Fact("Launched", str(launched.year), _day(launched),
                           f"launched {_date(launched)}"))
     if decayed and decay:
-        facts.append(Fact("Reentered", str(decay.year), _day(decay), f"reentered {_date(decay)}"))
-        if launched and decay >= launched:
+        facts.append(_end(decay, how, known))
+        # not for a lander, which left its orbit on the way, nor for remains that stay up
+        if launched and decay >= launched and known == "day" and how in ("reentered", None):
             days = (decay - launched).days
             n, unit = ((f"{days / 365.25:.1f}", "years") if days >= 730
                        else (f"{days:,}", "day" if days == 1 else "days"))
@@ -189,7 +211,7 @@ def satellite_card(row: dict, conflicts: list[str], today: dt.date | None = None
         title=row["canonical_name"],
         status=label,
         status_color=color,
-        line=" · ".join(filter(None, (kind, row.get("operator_name")))),
+        line=" · ".join(filter(None, (kind, owner))),
         facts=tuple(facts[:4]),
         note=_note(conflicts),
         disagrees=bool(conflicts),

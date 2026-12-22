@@ -150,14 +150,14 @@ def _join(words: list[str]) -> str:
 _NO_OWNER = ("To Be Determined", "Unknown")
 
 
-def _owner(row: dict) -> str | None:
+def _owner(row: dict, owned_by: str = "owned by ") -> str | None:
     """An owner without a class is one of SATCAT's owner codes, for a country or for nobody: the
     United States does not own the James Webb Space Telescope, SATCAT files it under them."""
     name = row.get("operator_name")
     if not name:
         return None
     if row.get("operator_class"):
-        return f"owned by {name}"
+        return f"{owned_by}{name}"
     return None if name in _NO_OWNER else f"cataloged under {name}"
 
 
@@ -170,18 +170,22 @@ _ENDINGS = {**dict.fromkeys(("R", "D", "S", "AS", "AR", "AR IN"), "reentered"),
             **dict.fromkeys(("C", "E"), _BROKE_UP)}
 
 
-def _ending(row: dict) -> str:
-    """What became of a satellite that is no longer in orbit and when, as far as GCAT's status
-    tells and no more exactly than a catalog gives the date."""
-    claims = row.get("claims") or []
-    gcat = {c["attribute"]: c["value"] for c in claims if c["source"] == "gcat"}
-    how, day = _ENDINGS.get(gcat_phase(gcat.get("status") or "")), row.get("decay_date")
+def _how_it_ended(row: dict) -> str | None:
+    """What became of a satellite that is no longer in orbit, as far as GCAT's status tells."""
+    gcat = {c["attribute"]: c["value"] for c in row.get("claims") or [] if c["source"] == "gcat"}
+    how = _ENDINGS.get(gcat_phase(gcat.get("status") or ""))
     # GCAT dates the breakup itself, and what was left can have come down years later
-    if how == _BROKE_UP and dates_disagree([day, gcat.get("decay_date")]):
-        how = None
+    if how == _BROKE_UP and dates_disagree([row.get("decay_date"), gcat.get("decay_date")]):
+        return None
+    return how
+
+
+def _ending(row: dict) -> str:
+    """How a satellite's time in orbit ended, no more exactly than a catalog gives the date."""
+    how, day = _how_it_ended(row), row.get("decay_date")
     if day is None:
         return f"It {how or 'is no longer in orbit'}."
-    known = decay_precision(day, claims)
+    known = decay_precision(day, row.get("claims") or [])
     when = {"day": f"{day:%Y-%m-%d}", "month": f"{day:%B %Y}", "year": f"{day:%Y}"}[known]
     if how is None:
         return f"It is no longer in orbit ({when} in the catalogs)."
@@ -276,8 +280,10 @@ def satellite_head(row: dict, origin: str, site_name: str) -> EntityHead:
     if row.get("operator_class") and row.get("operator_name"):
         ld["mentions"] = {"@type": "Organization", "name": row["operator_name"],
                           "url": f"{origin}/operators/{row['operator_id']}"}
-    return EntityHead(title, description, path, ld,
-                      card=share_card.satellite_card(row, conflicts))
+    card = share_card.satellite_card(
+        row, conflicts, owner=_owner(row, owned_by=""), how=_how_it_ended(row),
+        known=decay_precision(row.get("decay_date"), claims))
+    return EntityHead(title, description, path, ld, card=card)
 
 
 # ---- operator -------------------------------------------------------------------------------
