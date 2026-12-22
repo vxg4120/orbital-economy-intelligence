@@ -144,12 +144,12 @@ export function Review() {
               {stratumLabel(type)} ✕
             </button>
           ) : (
-            <span className="hint">All strata</span>
+            <span className="hint">All kinds</span>
           )}
         </div>
         <p className="hint" style={{ padding: "8px 14px 0" }}>
           Researched: an AI dossier is attached, nothing decided. Labeled: a human verdict is
-          recorded. The stratum meters count labels only, so they stay at zero until you decide.
+          recorded. The bars above count labeled cases only.
         </p>
 
         <Async state={page} loadingLabel="Loading cases" loadingRows={10}>
@@ -229,7 +229,7 @@ function ProgressPanel({
   const strata = orderStrata(stats.strata);
   return (
     <Panel
-      title="Progress by stratum"
+      title="Progress by kind of case"
       meta={
         stats.accuracy_so_far !== null ? (
           <span className="acc-chip">
@@ -242,7 +242,7 @@ function ProgressPanel({
     >
       <div className="strata-grid">
         <StratumMeter
-          label="All strata"
+          label="All kinds"
           labeled={stats.overall.labeled}
           total={stats.overall.total}
           accuracy={stats.accuracy_so_far}

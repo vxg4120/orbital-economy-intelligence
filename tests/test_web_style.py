@@ -56,6 +56,14 @@ def test_no_phone_rule_is_undone_by_a_plain_rule_further_down():
     assert not lost, "\n".join(lost)
 
 
+def test_a_phone_shows_two_lines_of_a_review_question():
+    # On one line every case of a kind reads the same: "COSPAR 2023-046AH is currently mapped to ..."
+    phone = [declared for _, at, selector, declared in _rules(
+        re.sub(r"/\*.*?\*/", "", SHEET.read_text("utf-8"), flags=re.S))
+        if at == "@media (max-width: 560px)" and selector == ".case-row__q"]
+    assert [(d["white-space"], d["-webkit-line-clamp"]) for d in phone] == [("normal", "2")]
+
+
 def test_the_bars_of_the_lingering_payloads_share_one_grid():
     # With a grid for each row, a longer number beside the bar left a shorter track under it, and
     # the bars could not be compared.

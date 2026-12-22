@@ -2561,6 +2561,18 @@ button {
   .case-row__open {
     grid-area: open;
   }
+  /* the kind on show wraps under the tabs, and stood on the rule below it */
+  .review-filters > .hint,
+  .review-filters > .chip {
+    margin: 6px 0;
+  }
+  /* one line holds only the words that every case of a kind begins with */
+  .case-row__q {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+  }
 }
 
 /* verdict badge */
