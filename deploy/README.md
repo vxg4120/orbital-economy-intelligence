@@ -199,7 +199,9 @@ a second container or a run by hand never applies the same file twice.
 - **The views in `metrics/`** are not migrations, and the image does not apply them. After a pull
   that changes that folder, run
   `docker compose exec -T oei-api python scripts/apply_metrics.py`. It replaces the plain views;
-  a materialized one that already exists has to be dropped by hand first.
+  a materialized one that already exists has to be dropped by hand first. The two files behind the
+  bus pages (`benchmark_views.sql`, `bus_benchmarks.sql`) need nothing: `scripts/build_bus.py`
+  installs them at every refresh.
 - **Rolling back:** `git revert` the change and run the `up` line again. Migrations only go
   forward. What one added stays, and the older code does not look at it; what one dropped or
   rewrote has to come back from a backup image or a dump.
