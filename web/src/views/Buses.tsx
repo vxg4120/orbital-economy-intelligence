@@ -224,7 +224,7 @@ export function Buses() {
   ];
 
   return (
-    <div className="view fadein">
+    <div className={`view fadein${slug ? " view--open" : ""}`}>
       <header className="vhead">
         <div>
           <h1 className="vhead__title">Bus benchmarks</h1>
@@ -820,6 +820,7 @@ function ReceiptsPanel({ slug, kind }: { slug: string; kind: BusGroup }) {
 function MethodologyPanel({ m }: { m: BusMethodology }) {
   return (
     <Panel
+      className="panel--keep"
       title="Methodology"
       meta={
         <a href={m.doc_url} target="_blank" rel="noreferrer">

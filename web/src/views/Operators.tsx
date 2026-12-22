@@ -154,7 +154,7 @@ export function Operators() {
   const sortSpec: SortSpec = { key: `sort:${sort}`, dir: list.dir };
 
   return (
-    <div className="view fadein">
+    <div className={`view fadein${idNum === null ? "" : " view--open"}`}>
       <header className="vhead">
         <div>
           <h1 className="vhead__title">Operators</h1>

@@ -57,6 +57,6 @@ def test_the_bus_board_puts_the_country_under_the_name_on_a_phone():
     phone_blocks = re.findall(
         r"^@media \(max-width: 560px\) \{\n(.*?)^\}", (WEB_SRC / "theme.css").read_text(), re.M | re.S
     )
-    [pinned] = [block for block in phone_blocks if "position: sticky" in block]
+    [pinned] = [block for block in phone_blocks if ".name-note {" in block]
     assert re.search(r"\.name-note \{[^}]*display: block;", pinned)
     assert re.search(r"\.name-note__dot \{[^}]*display: none;", pinned)

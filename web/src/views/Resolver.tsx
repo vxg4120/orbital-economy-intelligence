@@ -124,7 +124,7 @@ export function Resolver() {
   const opened = useRevealDetail({ id: satelliteId, ready: !search.loading && !detail.loading });
 
   return (
-    <div className="view fadein">
+    <div className={`view fadein${idNum === null ? "" : " view--open"}`}>
       <header className="vhead">
         <div>
           <h1 className="vhead__title">Resolver</h1>

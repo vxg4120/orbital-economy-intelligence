@@ -34,6 +34,7 @@
   --signal: #82b4e8;
   --signal-dim: #5d87ad;
   --signal-wash: rgba(130, 180, 232, 0.1);
+  --track: #12202f; /* the empty part of a meter */
 
   /* ---- reserved status scale (state only; always paired with glyph+label) ---- */
   --st-active: #35d07a;
@@ -137,6 +138,11 @@ a:hover {
 :focus-visible {
   outline: 1.5px solid var(--signal);
   outline-offset: 1px;
+}
+/* a heading takes the focus when its page opens, for the screen reader; nothing can be done with
+   it, so it gets no ring */
+[tabindex="-1"]:focus-visible {
+  outline: none;
 }
 /* inside a scroller (overflow-x: auto clips to its box) a ring drawn 1px outside the control
    shows as two side ticks at best; these draw it inside the control instead */
@@ -614,7 +620,7 @@ button {
 .meter__track {
   position: relative;
   height: 8px;
-  background: #12202f; /* dim step of the signal ramp */
+  background: var(--track); /* dim step of the signal ramp */
   overflow: hidden;
 }
 .meter__fill {
@@ -1384,6 +1390,13 @@ button {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
   gap: 10px 22px;
+}
+/* beside the name the facts take the room that is left; without a width of their own they stood in
+   one tall column */
+.idhead .kv {
+  flex: 1 1 340px;
+  min-width: 0;
+  max-width: 540px;
 }
 .kv__item {
   display: flex;
@@ -2370,7 +2383,7 @@ button {
 .stratum-meter__track {
   position: relative;
   height: 6px;
-  background: #12202f;
+  background: var(--track);
   overflow: hidden;
 }
 .stratum-meter__fill {
@@ -4433,4 +4446,134 @@ button {
 }
 .faq__a + .faq__a {
   margin-top: 10px;
+}
+
+/* =============================================================================
+   Paper: ink on white, without the instrument around it. Browsers print no dark
+   backgrounds and keep the pale text that stood on them, so a printed page came
+   out as light gray values between black rules, with a black map in the middle.
+   ============================================================================= */
+@media print {
+  @page {
+    margin: 13mm 12mm;
+  }
+  :root {
+    --void: #fff;
+    --surface: #fff;
+    --surface-2: #fff;
+    --surface-3: #f1f3f5;
+    --rule: #d9dadd;
+    --rule-2: #aeb0b6;
+    --ink: #141414;
+    --ink-dim: #3b3a37;
+    --ink-faint: #5b5954;
+    --ink-ghost: #8f8c86;
+    --signal: #1d5a94;
+    --signal-dim: #7ba3c9;
+    --signal-wash: transparent;
+    --track: #e6ebf0;
+    --st-active: #11763f;
+    --st-partial: #146f7f;
+    --st-spare: #4e5d78;
+    --st-inactive: #55606e;
+    --st-graveyard: #5b4bb0;
+    --st-decayed: #9a3f28;
+    --st-unknown: #545f6e;
+    --conflict: #8f5300;
+    --ok: #11763f;
+    --err: #a83222;
+    /* the ramp turned round: the fullest shell is the darkest */
+    --seq-1: #dfe8f1;
+    --seq-2: #c0d3e6;
+    --seq-3: #94b4d3;
+    --seq-4: #6592bf;
+    --seq-5: #3a71a6;
+    --seq-6: #1d4f80;
+    /* sizes for paper: about 8 pt for a value and 7 pt for a label */
+    --fs-micro: 9px;
+    --fs-xs: 10px;
+    --fs-sm: 10.5px;
+    --fs-base: 11px;
+    --fs-md: 13px;
+    --fs-lg: 16px;
+    --fs-xl: 22px;
+    --fs-hero: 30px;
+    --pad: 14px;
+    color-scheme: light;
+  }
+  /* the few fills left (status marks, bars, the map) are data, so they print, and nothing moves,
+     glows or casts a shadow */
+  *,
+  *::before,
+  *::after {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+    animation: none !important;
+    transition: none !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+  }
+  /* what is for the hand and not for the eye */
+  body::before,
+  body::after,
+  .topbar,
+  .rail,
+  .btn,
+  .chip--clear,
+  .pager button,
+  .searchbar,
+  .hm-tip {
+    display: none !important;
+  }
+  /* with one satellite, operator or bus open, the page is about that one: the search, the league
+     and the whole field around it stay on the screen, and the bus methodology comes along */
+  .view--open > .vhead,
+  .view--open > .panel:not(.panel--keep),
+  .view--open .resolver-grid > .panel {
+    display: none;
+  }
+  html,
+  body,
+  #root {
+    height: auto;
+  }
+  .app {
+    display: block;
+  }
+  .main {
+    padding: 0;
+    overflow: visible;
+  }
+  /* a table is as wide as the paper, and a list as long as it is: nothing scrolls */
+  .table-wrap,
+  .results,
+  .heatmap__plot {
+    overflow: visible;
+    max-height: none;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  .dtable tbody td,
+  .dtable thead th {
+    position: static;
+    padding: 5px 7px;
+    white-space: normal;
+  }
+  /* no row, tile or chart is cut in two by the end of a page, and no title is left behind on one */
+  tr,
+  li,
+  .stat,
+  .grid > *,
+  .assert-line,
+  .colophon,
+  .heatmap,
+  svg {
+    break-inside: avoid;
+  }
+  .panel__head,
+  h1,
+  h2,
+  h3 {
+    break-after: avoid;
+  }
 }
