@@ -73,7 +73,7 @@
       "end": true,
       "changefreq": "daily",
       "title": "Filings · Orbital Economy Terminal",
-      "description": "This page lists pending FCC space-station applications from IBFS bulk data and harvested ICFS documents. A new application can describe satellites that are not in any tracking catalog yet, and a modification or temporary authority can concern a satellite that is already in orbit."
+      "description": "This page lists the satellite applications that are pending at the FCC, from IBFS bulk data and harvested ICFS documents. A new application can describe satellites that are not in any tracking catalog yet, and a modification or temporary authority can concern a satellite that is already in orbit."
     },
     {
       "pattern": "/reentries",

@@ -25,7 +25,12 @@ vi.mock("../api/client", async (original) => {
   const list = (total: number, row: (n: number) => object) => async (limit: number, offset: number) =>
     page(total, row, limit, offset);
   const conflict = (n: number) => ({ satellite_id: n, norad_id: n, canonical_name: `object ${n}` });
-  const filings = list(1435, (n) => ({ filing_key: n, file_number: `SAT-${n}`, documents_n: 0 }));
+  const filings = list(1435, (n) => ({
+    filing_key: n,
+    file_number: `SAT-${n}`,
+    documents_n: 0,
+    applicant_slug: n === 1 ? "ffly" : null,
+  }));
   const cases = list(400, (n) => ({ case_id: n, case_type: "status_conflict", subject_ref: `norad:${n}` }));
   return {
     ...(await original<object>()),
@@ -147,6 +152,13 @@ describe("the open conflict tab", () => {
       layout.forEach((spy) => spy.mockRestore());
     }
   });
+});
+
+/** The link to the applicant's own satellites said "FFLY". */
+it("a filing says where the link beside its applicant leads", async () => {
+  await open("/filings");
+  const links = [...host.querySelectorAll(".filing-row a.chip")];
+  expect(links.map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["bus benchmarks", "/buses/ffly"]]);
 });
 
 /** Each conflict tab goes back to the page it was left on. */
