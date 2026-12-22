@@ -568,7 +568,9 @@ function FleetList({ operatorId, byStatus }: { operatorId: number; byStatus: Rec
   );
 }
 
-/** The line under an object's name. Most of a fleet is payloads, so only the rest says what it is. */
+/** The line under an object's name. Most of a fleet is payloads, so only the rest says what it is.
+    One that is down is dated in the badge's word, not as a reentry: a lander on the Moon has a decay
+    date as well. */
 function fleetFacts(s: FleetSatellite): string {
   return [
     s.norad_id === null ? "no NORAD id" : `NORAD ${s.norad_id}`,
@@ -576,7 +578,7 @@ function fleetFacts(s: FleetSatellite): string {
       ? null
       : s.object_type.toLowerCase().replace("_", " "),
     s.launch_date ? `launched ${fmtDate(s.launch_date)}` : null,
-    s.canonical_status === "DECAYED" && s.decay_date ? `reentered ${fmtDate(s.decay_date)}` : null,
+    s.canonical_status === "DECAYED" && s.decay_date ? `decayed ${fmtDate(s.decay_date)}` : null,
   ]
     .filter(Boolean)
     .join(" · ");
