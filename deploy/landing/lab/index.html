@@ -92,7 +92,7 @@
   .top .brand{font-family:var(--serif); font-weight:600; font-size:1.05rem; letter-spacing:-.01em; text-decoration:none}
   .top .brand .star{margin-right:8px}
   .top .where{font-family:var(--mono); font-size:.72rem; letter-spacing:.14em; color:var(--faint); text-transform:uppercase}
-  .nav{display:flex; gap:22px; align-items:center; margin-left:auto}
+  .nav{display:flex; gap:22px; align-items:baseline; margin-left:auto}
   .nav a{font-family:var(--mono); font-size:.72rem; letter-spacing:.1em; text-transform:uppercase; color:var(--muted); text-decoration:none; padding-bottom:2px; border-bottom:1.5px solid transparent}
   .nav a:hover{color:var(--gold-ink); border-color:var(--gold)}
   /* Projects menu: a disclosure that lists every project directly, so a visitor never has to
@@ -142,7 +142,7 @@
   }
 
   /* ---------- hero ---------- */
-  .hero{padding-top:9vh; position:relative; z-index:2; display:grid; grid-template-columns:minmax(0,1fr) 300px; gap:0 72px; align-items:start}
+  .hero{padding-top:9vh; padding-bottom:56px; position:relative; z-index:2; display:grid; grid-template-columns:minmax(0,1fr) 300px; gap:0 72px; align-items:start}
   .hero .left{min-width:0}
   .hero h1{
     font-family:var(--serif); font-weight:380; font-variation-settings:"opsz" 144;
@@ -822,9 +822,22 @@
     c.width=W*dpr; c.height=H*dpr;
     var x=c.getContext('2d'); x.setTransform(dpr,0,0,dpr,0,0); x.clearRect(0,0,W,H);
     var gold=css('--gold'), faint=css('--faint'), line=css('--line');
-    var small=W<640, padX=Math.max(24, W*0.04), chartH=H-46;
+    var small=W<640, padX=Math.max(24, W*0.04);
     function px(s){ return padX + s.t*(W-padX*2); }
-    function py(s){ return 16 + s.y*(chartH-32); }
+    /* The labels stand under the chart, which leaves them as many rows as they need: one that
+       would run into the label before it goes a row lower, and one that would leave the canvas
+       ends at its edge. */
+    x.font='10px ui-monospace,Menlo,monospace';
+    var ends=[], labels=STARS.map(function(s){
+      if(small && s.mag!==3) return null;
+      var w=x.measureText(s.l).width, left=Math.min(px(s)-11, W-w-12), row=0;
+      while(ends[row]>left-8) row++;
+      ends[row]=left+w;
+      return {left:left, row:row};
+    });
+    /* on a phone the caption takes two lines, and the stars start under it */
+    var chartH=H-33-13*ends.length, top=small?34:16;
+    function py(s){ return top + s.y*(chartH-top-16); }
     // graticule: faint arcs + verticals, like a star chart's grid
     x.strokeStyle=line; x.globalAlpha=.55; x.lineWidth=.7;
     for(var g=1; g<4; g++){
@@ -855,11 +868,13 @@
       var r = S.mag===3 ? 9 : S.mag===2 ? 6.5 : 4.5;
       star4(x, sx, sy, r*2.1, hue, .2);
       star4(x, sx, sy, r, hue, 1);
-      if(!small || S.mag===3){
-        x.fillStyle=faint; x.font='10px ui-monospace,Menlo,monospace';
+      var at=labels[k];
+      if(at){
+        x.fillStyle=faint;
         x.fillText(S.yr, sx-11, chartH+6);
-        x.fillStyle=hue;
-        x.fillText(S.l, sx-11, chartH+19);
+        /* a star may be lighter than small text can be */
+        x.fillStyle=css(S.h+'-ink')||hue;
+        x.fillText(S.l, at.left, chartH+19+13*at.row);
       }
     }
   }
