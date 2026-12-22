@@ -203,6 +203,36 @@ def test_scd2_split_for_pre_acquisition_launch(db_conn):
     db_conn.rollback()
 
 
+def test_a_satellite_gone_before_the_takeover_stays_with_its_owner(db_conn):
+    """The buyer gets what was still up on the day the deal closed. INTELSAT V F9 reentered in
+    1984 and was shown as owned by SES, which bought Intelsat in 2025."""
+    build_graph.seed_operators(db_conn)
+    launch, deal = dt.date(2021, 2, 1), dt.date(2023, 9, 28)
+    with db_conn.cursor() as cur:
+        run = _run(cur)
+        oneweb, eutelsat = _operator_id(cur, "OneWeb"), _operator_id(cur, "Eutelsat")
+        kept = [(oneweb, launch, None)]
+        handed_over = [(oneweb, launch, deal), (eutelsat, deal, None)]
+        expected = {}
+        for norad, decayed, periods in ((910000361, "2022-03-05", kept),
+                                        (910000362, "2023-09-27", kept),
+                                        (910000363, "2023-09-28", handed_over),
+                                        (910000364, "2024-06-01", handed_over)):
+            sat = _sat(cur, norad, launch=launch)
+            _assert_row(cur, sat, "owner", "ONEWEB", "gcat", run)
+            _assert_row(cur, sat, "decay_date", decayed, "satcat", run)
+            expected[sat] = periods
+
+    resolve.resolve(db_conn)
+
+    with db_conn.cursor() as cur:
+        for sat, periods in expected.items():
+            cur.execute("SELECT operator_id, valid_from, valid_to FROM satellite_operator "
+                        "WHERE satellite_id = %s ORDER BY valid_from", (sat,))
+            assert cur.fetchall() == periods
+    db_conn.rollback()
+
+
 def test_scd2_single_row_for_post_acquisition_launch(db_conn):
     build_graph.seed_operators(db_conn)
     with db_conn.cursor() as cur:

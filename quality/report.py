@@ -212,6 +212,8 @@ def _section_stale_post_ma_owners(cur):
            AND orl.relationship IN ('acquired_by', 'merged_into')
            AND orl.valid_from <= current_date
            AND (orl.valid_to IS NULL OR orl.valid_to > current_date)
+           -- An object that was gone before the deal never belonged to the buyer (_write_owner).
+           AND (s.decay_date IS NULL OR s.decay_date >= orl.valid_from)
         JOIN operator o_parent ON o_parent.operator_id = orl.parent_id
         ORDER BY s.norad_id NULLS LAST, s.satellite_id
         """,

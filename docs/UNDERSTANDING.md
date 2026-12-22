@@ -131,8 +131,9 @@ logged, never silent.** Live numbers below are from the running DB.
   Bird, `satellite_id` 1317) has *two* rows — `Intelsat [1965-04-06, 2025-07-17)` and
   `SES [2025-07-17, NULL)` — because SES's acquisition of Intelsat closed 2025-07-17. Ask "who
   owned this in 1990?" → Intelsat. "Who owns it now?" → SES. One satellite, two truths, both
-  correct, split at the deal-close date. *Prevents:* the single-value overwrite that makes all
-  historical analysis silently wrong after any merger.
+  correct, split at the deal-close date. A satellite that had come down before the deal closed
+  keeps its one row: INTELSAT V F9 reentered in 1984 and never belonged to SES. *Prevents:* the
+  single-value overwrite that makes all historical analysis silently wrong after any merger.
 - **`status_mapping` + `satellite_status_history`** — the canonical status taxonomy. Canonical set
   is exactly seven: ACTIVE | PARTIAL | SPARE | INACTIVE | GRAVEYARD | DECAYED | UNKNOWN.
   `status_mapping` translates each source's raw codes into that set (SATCAT `+` → ACTIVE, GCAT `R`

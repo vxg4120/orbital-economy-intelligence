@@ -450,10 +450,11 @@ def _relationship_map(conn) -> dict[int, tuple[int, object]]:
     return out
 
 
-def _launch_dates(conn) -> dict[int, object]:
+def _lifetimes(conn) -> dict[int, tuple]:
+    """satellite_id -> (launch_date, decay_date), the decay date as this run resolved it."""
     with conn.cursor() as cur:
-        cur.execute("SELECT satellite_id, launch_date FROM satellite")
-        return {sid: ld for sid, ld in cur.fetchall()}
+        cur.execute("SELECT satellite_id, launch_date, decay_date FROM satellite")
+        return {sid: (launch, decay) for sid, launch, decay in cur.fetchall()}
 
 
 def _resolve_owner(conn, order, stats) -> None:
@@ -465,7 +466,7 @@ def _resolve_owner(conn, order, stats) -> None:
     lookups = _owner_lookups(conn)
     country_level = _country_level_operators(conn)
     rel = _relationship_map(conn)
-    launches = _launch_dates(conn)
+    lifetimes = _lifetimes(conn)
     data = _assertions(conn, "owner")
     unmatched = set()
     fell_to_country = []
@@ -487,7 +488,7 @@ def _resolve_owner(conn, order, stats) -> None:
                 continue
             if "gcat" in missed and operator_id in country_level:
                 fell_to_country.append(missed["gcat"])
-            if _write_owner(cur, sat_id, operator_id, launches.get(sat_id), rel):
+            if _write_owner(cur, sat_id, operator_id, *lifetimes[sat_id], rel):
                 resolved += 1
     stats["unmatched_owners"] = sorted(unmatched)
     stats["gcat_owner_fell_to_country"] = {
@@ -495,7 +496,12 @@ def _resolve_owner(conn, order, stats) -> None:
     stats["operator_resolved"] = resolved
 
 
-def _write_owner(cur, sat_id, operator_id, launch, rel) -> bool:
+def _write_owner(cur, sat_id, operator_id, launch, decay, rel) -> bool:
+    """Write the satellite's ownership periods: its owner from launch on and, when that owner was
+    taken over, the buyer from the day the deal closed. A satellite that had come down by then
+    never belonged to the buyer (INTELSAT V F9 reentered in 1984, SES bought Intelsat in 2025),
+    so it keeps the one period. api/routers/conflicts.py and the two reports in quality/ draw the
+    line for a stale owner at the same place."""
     cur.execute(
         "DELETE FROM satellite_operator WHERE satellite_id = %s AND source = 'resolve' "
         "AND role = 'owner'",
@@ -503,8 +509,8 @@ def _write_owner(cur, sat_id, operator_id, launch, rel) -> bool:
     )
     if launch is None:
         return False  # cannot time-bound ownership without a launch date
-    if operator_id in rel and launch < rel[operator_id][1]:
-        parent_id, split = rel[operator_id]
+    parent_id, split = rel.get(operator_id, (None, None))
+    if split and launch < split and (decay is None or decay >= split):
         _insert_owner(cur, sat_id, operator_id, launch, split)
         _insert_owner(cur, sat_id, parent_id, split, None)
     else:
