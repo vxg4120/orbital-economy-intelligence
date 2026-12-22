@@ -320,6 +320,24 @@ def test_a_status_its_source_takes_back_becomes_unknown(db_conn, tmp_path):
     db_conn.rollback()
 
 
+def test_a_status_that_is_back_before_the_feed_runs_again_is_shown(db_conn, tmp_path):
+    """The build runs twice a day and each feed is read once, so every second build finds the
+    withdrawal of the one before it in the place its own row belongs in. A code SATCAT starts to
+    use has no mapping yet and makes the satellite unknown. Adding the mapping, which is what the
+    summary's list of unmapped codes is for, showed nothing until SATCAT was read again."""
+    _night(db_conn, tmp_path, 1, satcat=[_satcat(910001057)])
+    summary = _night(db_conn, tmp_path, 2, satcat=[_satcat(910001057, ops_status_code="N")])
+    assert ("satcat", "N") in summary["unmapped_status"]
+    assert _statuses(db_conn, 910001057) == [("UNKNOWN", "satcat"), ("ACTIVE", "satcat")]
+
+    with db_conn.cursor() as cur:
+        cur.execute("INSERT INTO status_mapping (source, source_value, canonical_status) "
+                    "VALUES ('satcat', 'N', 'INACTIVE')")
+    _night(db_conn, tmp_path, 2)
+    assert _statuses(db_conn, 910001057) == [("INACTIVE", "satcat"), ("ACTIVE", "satcat")]
+    db_conn.rollback()
+
+
 class _FullSizeCursor(psycopg.Cursor):
     """In a pipeline, sends nothing until the replies to all it has sent are back. A build of
     70,000 satellites always gets into that state and one of ten never does."""

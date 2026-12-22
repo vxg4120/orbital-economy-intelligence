@@ -126,7 +126,8 @@ def test_a_status_lost_with_its_link_is_unknown_before_the_feed_runs_again(db_co
     """A retired link takes the satellite's claims away on a night its feed did not run, so the
     withdrawal is observed at the very time the old row was. The old row is corrected in place:
     a second row for that source and time cannot exist, and skipping it would leave the
-    satellite reentered until the feed's next run."""
+    satellite reentered until the feed's next run. The same holds the other way round, for a link
+    that is back before then."""
     build_graph.seed_status_map(db_conn)
     with db_conn.cursor() as cur:
         sat = _sat(cur, 910000371)
@@ -135,10 +136,17 @@ def test_a_status_lost_with_its_link_is_unknown_before_the_feed_runs_again(db_co
         cur.execute("UPDATE satellite_identifier SET valid_to = current_date "
                     "WHERE satellite_id = %s AND source = 'gcat'", (sat,))
         stats = resolve.resolve(db_conn)
-        cur.execute("SELECT canonical_status, source, observed_at FROM satellite_status_history "
-                    "WHERE satellite_id = %s", (sat,))
+        history = ("SELECT canonical_status, source, observed_at FROM satellite_status_history "
+                   "WHERE satellite_id = %s")
+        cur.execute(history, (sat,))
         assert cur.fetchall() == [("UNKNOWN", "gcat", OBS)]
-    assert stats["status_withdrawn"] >= 1
+        assert stats["status_withdrawn"] >= 1
+
+        cur.execute("UPDATE satellite_identifier SET valid_to = NULL "
+                    "WHERE satellite_id = %s AND source = 'gcat'", (sat,))
+        resolve.resolve(db_conn)
+        cur.execute(history, (sat,))
+        assert cur.fetchall() == [("DECAYED", "gcat", OBS)]
     db_conn.rollback()
 
 
