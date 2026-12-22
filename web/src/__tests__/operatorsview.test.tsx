@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { MemoryRouter, Route, Routes, useLocation, useNavigate, type NavigateFunction } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { RouteMeta } from "../components/RouteMeta";
 import { Operators } from "../views/Operators";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -83,11 +84,14 @@ function Shell() {
   const at = useLocation();
   address = at.pathname + at.search;
   return (
-    <Routes>
-      <Route path="/operators" element={<Operators />} />
-      <Route path="/operators/:operatorId" element={<Operators />} />
-      <Route path="*" element={<p>elsewhere</p>} />
-    </Routes>
+    <>
+      <RouteMeta />
+      <Routes>
+        <Route path="/operators" element={<Operators />} />
+        <Route path="/operators/:operatorId" element={<Operators />} />
+        <Route path="*" element={<p>elsewhere</p>} />
+      </Routes>
+    </>
   );
 }
 const close = () => act(async () => root?.unmount());
@@ -168,6 +172,17 @@ describe("the league beside an open operator", () => {
     await open("/operators/1?page=2");
     await click(all("a.op-chip")[0]);
     expect([address, ranges()[0]]).toEqual(["/operators/9?page=2", "101–130 of 130"]);
+  });
+
+  it("leaves the operator's name on the browser's tab as either list is paged", async () => {
+    const name = "Company 5 · Satellite operator · Orbital Economy Terminal";
+    await open("/operators/5");
+    await press("Next");
+    expect([address, document.title]).toEqual(["/operators/5?page=2", name]);
+    await press("Decayed");
+    expect([address, document.title]).toEqual(["/operators/5?page=2&fleet_status=DECAYED", name]);
+    await act(async () => go("/operators"));
+    expect(document.title).toBe("Operators · Orbital Economy Terminal");
   });
 });
 
