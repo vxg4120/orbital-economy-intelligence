@@ -3976,8 +3976,9 @@ button {
   color: var(--ink-faint);
 }
 /* While something still loads, the page is short, so the colophon would stand in the middle of the
-   screen until what comes pushes it off. It keeps its place unseen until then. */
-main:has(.state--loading, .state--skeleton) > .colophon {
+   screen until what comes pushes it off. It keeps its place unseen until then. Not while somebody
+   types: a search looks things up at every key, and the colophon would blink with each. */
+main:has(.state--loading, .state--skeleton):not(:has(.searchbar :focus)) > .colophon {
   visibility: hidden;
 }
 

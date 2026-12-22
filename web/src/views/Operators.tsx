@@ -80,20 +80,21 @@ const REGIME_LABEL: Record<string, string> = {
   NO_ELEMENTS: "No element set",
 };
 
-/** The league's meta line. A fleet counts every cataloged object an operator owns, reentered
-    ones included, so the line says how many still have one in orbit when the API reports it.
-    Under a search the counts are of what it found, and only their number says something. */
-export function leagueMeta(sort: OperatorSort, data: OperatorsResponse | null, q = ""): string {
-  if (data && q) {
-    return `sorted by ${sort} · ${fmtInt(data.total)} ${data.total === 1 ? "operator matches" : "operators match"} the search.`;
+/** The league in a sentence, null when there is nothing to say. A fleet counts every cataloged
+    object an operator owns, reentered ones included, so it says how many still have one in orbit
+    when the API reports it. Under a search the counts are of what it found, and only their number
+    says something. */
+export function leagueCount(data: OperatorsResponse, q = ""): string | null {
+  if (q) {
+    return `${fmtInt(data.total)} ${data.total === 1 ? "operator matches" : "operators match"} the search.`;
   }
-  if (!data || data.with_fleet === undefined) return `sorted by ${sort}`;
+  if (data.with_fleet === undefined) return null;
   const owners =
     `${fmtInt(data.with_fleet)} of ${fmtInt(data.total)} operators own at least one ` +
     "cataloged object";
   return data.with_on_orbit === undefined
-    ? `sorted by ${sort} · ${owners}.`
-    : `sorted by ${sort} · ${owners}, and ${fmtInt(data.with_on_orbit)} of them still have one in orbit.`;
+    ? `${owners}.`
+    : `${owners}, and ${fmtInt(data.with_on_orbit)} of them still have one in orbit.`;
 }
 
 /** An operator in the league. The name wraps: on one line the long ones took most of the table,
@@ -194,10 +195,16 @@ export function Operators() {
         />
       </form>
 
-      <Panel title="Operator league" meta={leagueMeta(sort, league.data, league.data?.q)} flush>
-        <Async state={league} loadingLabel="Loading operators" loadingRows={40}>
+      <Panel title="Operator league" meta={`sorted by ${sort}`} flush>
+        {/* a search mostly finds a few: forty lines held for them would fall together */}
+        <Async state={league} loadingLabel="Loading operators" loadingRows={q ? 10 : 40}>
           {(data) => (
             <>
+              {/* with the rows, not in the panel's head: there it wrapped once the answer came, and
+                  pushed the whole table down */}
+              {data.total > 0 && leagueCount(data, data.q) ? (
+                <p className="hint panel__lead">{leagueCount(data, data.q)}</p>
+              ) : null}
               {data.total === 0 ? (
                 <EmptyState
                   title={

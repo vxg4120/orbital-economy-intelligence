@@ -978,3 +978,13 @@ fact check of what the pages say. Their repairs are in the commits of this day; 
 - [ ] SATCAT files a docked craft under the NORAD number of what it is docked to. Its page could name that station.
 - [ ] Look at the pages of Roman (NORAD 100532), Voyager 1 (10321) and Blue Ghost (62716) once this is deployed: the
       codes were read from CelesTrak's description, not from a live file, which this machine cannot reach.
+
+### What two reviews of it found, 2026-12-22
+
+- [x] A craft that left Earth kept its last element set, so an operator's page counted a lunar lander under LEO, and
+      its share picture drew the old orbit around Earth as today's. The place now comes first, and the old orbit is
+      called the last one. A craft that came back or came down is no longer said to be at L1 or around the Moon.
+- [x] /operators still jumped on a slow line at 390, 768 and 1024 px (0.12 to 0.37): its count wrapped in the panel's
+      head when the answer came. The count now comes with the rows, and an address with a search in it holds room for
+      ten rows and not for forty. Measured again: 0.000, and 0.06 at most with a search.
+- [x] The footer blinked at every key of a search on the resolver.

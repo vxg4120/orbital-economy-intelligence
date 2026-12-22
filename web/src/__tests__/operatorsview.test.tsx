@@ -49,14 +49,17 @@ vi.mock("../api/client", async (original) => {
   return {
     ...(await original<object>()),
     getCongestion: () => new Promise(() => {}),
-    getOperators: async (limit: number, offset: number, _sort: string, q = "") =>
-      page(
+    getOperators: async (limit: number, offset: number, _sort: string, q = "") => ({
+      ...page(
         league
           .filter((r) => !q || r.canonical_name.includes(q) || (q === "Hughes" && r.operator_id === 7))
           .map((r) => ({ ...r, matched_alias: q === "Hughes" ? "Hughes Network" : null })),
         limit,
         offset,
       ),
+      with_fleet: 120,
+      with_on_orbit: 90,
+    }),
     getOperator: async (id: number) => {
       const row = league[id - 1];
       if (!row) throw new ApiError(`404 operator not found for /operators/${id}`, 404);
@@ -147,6 +150,30 @@ describe("a row of the league", () => {
     expect([english.textContent, catalog.textContent]).toEqual([
       "China Satellite Network Group", "cataloged as Zhongguo Weixing Wangluo Jituan YG",
     ]);
+  });
+});
+
+/** Audit 2026-12-22: the count stood in the panel's head, wrapped there when the answer came and
+    pushed the table down under the reader's finger. */
+describe("the count above the league", () => {
+  const head = () => host.querySelector(".panel__meta")!.textContent;
+  const lead = () => host.querySelector(".panel__lead")?.textContent;
+
+  it("comes with the rows, under a head that says the same before and after", async () => {
+    await open("/operators");
+    expect([head(), lead()]).toEqual([
+      "sorted by fleet",
+      "120 of 130 operators own at least one cataloged object, and 90 of them still have one in orbit.",
+    ]);
+    await press("Operator");
+    expect(head()).toBe("sorted by name");
+  });
+
+  it("is of what a search found, and is left to the empty state when that is nothing", async () => {
+    await open("/operators?q=Company+12");
+    expect([head(), lead()]).toEqual(["sorted by fleet", "11 operators match the search."]);
+    await open("/operators?q=nobody");
+    expect(lead()).toBeUndefined();
   });
 });
 
