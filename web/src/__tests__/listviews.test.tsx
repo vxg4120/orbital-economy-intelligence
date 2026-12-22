@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigate, type NavigateFun
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import busDetail from "../api/fixtures/bus_detail.json";
 import busBoard from "../api/fixtures/buses.json";
+import { CONFLICT_TABS } from "../lib/conflicts";
 import { Buses } from "../views/Buses";
 import { Conflicts } from "../views/Conflicts";
 import { Filings } from "../views/Filings";
@@ -24,7 +25,12 @@ vi.mock("../api/client", async (original) => {
   });
   const list = (total: number, row: (n: number) => object) => async (limit: number, offset: number) =>
     page(total, row, limit, offset);
-  const conflict = (n: number) => ({ satellite_id: n, norad_id: n, canonical_name: `object ${n}` });
+  const conflict = (n: number) => ({
+    satellite_id: n,
+    norad_id: n,
+    canonical_name: `object ${n}`,
+    sources_and_dates: "gcat: 1958 Jan 4?; satcat: 1958-01-03",
+  });
   const filings = list(1435, (n) => ({
     filing_key: n,
     file_number: `SAT-${n}`,
@@ -162,6 +168,22 @@ it("a filing says where the link beside its applicant leads", async () => {
 });
 
 /** Each conflict tab goes back to the page it was left on. */
+it("the conflict tabs say what they hold in words a visitor knows", async () => {
+  await open("/conflicts?tab=stale");
+  expect(host.querySelector(".conflict-headline")!.textContent).toBe(
+    "Objects that SATCAT still lists under a company that has since been bought. The graph files them under the buyer.",
+  );
+  const all = CONFLICT_TABS.map((t) => [t.cardLabel, t.cardSub, t.headline].join(" ")).join(" ");
+  expect(all).not.toMatch(/canonical|parsed|M&A|child|\u2014/);
+});
+
+it("a line of the decay dates breaks between two catalogs, not inside a date", async () => {
+  await open("/conflicts?tab=decay");
+  const cell = host.querySelector(".wrap-cell")!;
+  expect(cell.textContent).toBe("gcat: 1958 Jan 4?; satcat: 1958-01-03");
+  expect([...cell.children].map((c) => c.textContent)).toEqual(["gcat: 1958 Jan 4?;", "satcat: 1958-01-03"]);
+});
+
 describe("the pages of the conflict tabs", () => {
   it("are kept through a tab change, and through a visit to a satellite", async () => {
     await open("/conflicts?tab=decay");

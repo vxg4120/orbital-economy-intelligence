@@ -23,26 +23,26 @@ export const CONFLICT_TABS: ConflictTabMeta[] = [
     statsKey: "status",
     tabLabel: "Status",
     cardLabel: "Status disagreements",
-    cardSub: "SATCAT vs GCAT canonical state",
+    cardSub: "SATCAT has it in orbit, GCAT does not",
     headline:
-      "Objects where SATCAT and GCAT map to different canonical states. SATCAT still lists each object as in orbit, whether active, inactive, partly operational or spare, while GCAT records that it has reentered or been destroyed. The resolver ranks GCAT first for status, so every object listed here resolves to decayed.",
+      "SATCAT still lists each of these objects as in orbit, whether active, inactive, partly operational or spare, while GCAT records that it has reentered or been destroyed. The resolver ranks GCAT first for status, so every object listed here resolves to decayed.",
   },
   {
     key: "decay",
     statsKey: "decay",
     tabLabel: "Decay dates",
     cardLabel: "Decay-date conflicts",
-    cardSub: "Reentry date across sources",
+    cardSub: "The sources give different reentry dates",
     headline:
-      "Objects whose reentry date differs across sources once parsed to a real date, so “1957 Dec 1 1000?” and “1957-12-01” don't count. The raw claims stay visible.",
+      "Objects whose reentry date differs from one source to another. The dates stand as each source writes them, and two ways to write one day, such as “1957 Dec 1 1000?” and “1957-12-01”, are no conflict.",
   },
   {
     key: "stale",
     statsKey: "stale_owners",
     tabLabel: "Stale owners",
-    cardLabel: "Stale post-M&A owners",
-    cardSub: "Catalog names the acquired child",
+    cardLabel: "Stale owners",
+    cardSub: "SATCAT names a company that was bought",
     headline:
-      "Objects whose latest catalog owner still resolves to a company that has since been acquired — the graph knows the parent; the catalog still names the child.",
+      "Objects that SATCAT still lists under a company that has since been bought. The graph files them under the buyer.",
   },
 ];

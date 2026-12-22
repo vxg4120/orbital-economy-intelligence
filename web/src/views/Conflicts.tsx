@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   getConflictsDecay,
@@ -154,26 +155,37 @@ const noradCell = (norad: number | null) => (
   </span>
 );
 
+const nameCell = (name: string) => <span className="wrap-name mono-hi">{name}</span>;
+
 const STATUS_COLS: Column<StatusConflictRow>[] = [
   { key: "norad", header: "NORAD", num: true, render: (r) => noradCell(r.norad_id) },
-  { key: "name", header: "Object", render: (r) => <span className="mono-hi">{r.canonical_name}</span> },
+  { key: "name", header: "Object", render: (r) => nameCell(r.canonical_name) },
   { key: "satcat", header: "SATCAT", render: (r) => <StatusBadge status={r.satcat_status} /> },
   { key: "gcat", header: "GCAT", render: (r) => <StatusBadge status={r.gcat_status} /> },
 ];
 
 const DECAY_COLS: Column<DecayConflictRow>[] = [
   { key: "norad", header: "NORAD", num: true, render: (r) => noradCell(r.norad_id) },
-  { key: "name", header: "Object", render: (r) => <span className="mono-hi">{r.canonical_name}</span> },
+  { key: "name", header: "Object", render: (r) => nameCell(r.canonical_name) },
   {
     key: "dates",
     header: "Sources and dates",
-    render: (r) => <span className="wrap-cell">{r.sources_and_dates}</span>,
+    render: (r) => (
+      <span className="wrap-cell">
+        {r.sources_and_dates.split("; ").map((claim, i, all) => (
+          <Fragment key={claim}>
+            {i > 0 ? " " : null}
+            <span>{i < all.length - 1 ? `${claim};` : claim}</span>
+          </Fragment>
+        ))}
+      </span>
+    ),
   },
 ];
 
 const STALE_COLS: Column<StaleOwnerRow>[] = [
   { key: "norad", header: "NORAD", num: true, render: (r) => noradCell(r.norad_id) },
-  { key: "name", header: "Object", render: (r) => <span className="mono-hi">{r.canonical_name}</span> },
+  { key: "name", header: "Object", render: (r) => nameCell(r.canonical_name) },
   { key: "catalog", header: "Catalog owner", render: (r) => r.catalog_owner },
   { key: "resolved", header: "Resolves to", render: (r) => <span className="mono-hi">{r.resolved_operator}</span> },
   {

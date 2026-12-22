@@ -1153,6 +1153,18 @@ button {
   white-space: normal;
   color: var(--ink-dim);
 }
+/* the line breaks between what two catalogs say, and not inside a date */
+.wrap-cell > span {
+  white-space: nowrap;
+}
+/* an object's name in the lists of conflicts. On one line the long ones pushed what the catalogs
+   say about the object off a phone's screen */
+.wrap-name {
+  display: block;
+  min-width: 11ch;
+  white-space: normal;
+  overflow-wrap: break-word;
+}
 .acq-arrow {
   /* faint, not --conflict: inside a clickable row an orange glyph read as a second link */
   color: var(--ink-faint);
