@@ -975,8 +975,10 @@ fact check of what the pages say. Their repairs are in the commits of this day; 
       On a slow line the phone's overview moved by 0.47 of the screen, and now by nothing.
 - [x] Icons for a phone's home screen, for bookmarks and for link previews, drawn from the mark by
       `scripts/make_icons.py`, with a web app manifest.
-- [ ] SATCAT files a docked craft under the NORAD number of what it is docked to. Its page could name that station.
-- [ ] Look at the pages of Roman (NORAD 100532), Voyager 1 (10321) and Blue Ghost (62716) once this is deployed: the
+- [x] SATCAT files a docked craft under the NORAD number of what it is docked to. Its page could name that station.
+      (Done the same day: it does, and a station's page lists what is docked to it. Migration 0034 is a small index.)
+- [ ] Look at the pages of Roman (NORAD 100532), Voyager 1 (10321), Blue Ghost (62716) and the ISS (25544, with what is
+      docked to it) once this is deployed: the
       codes were read from CelesTrak's description, not from a live file, which this machine cannot reach.
 
 ### What two reviews of it found, 2026-12-22

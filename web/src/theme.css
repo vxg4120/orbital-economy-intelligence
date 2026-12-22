@@ -2340,6 +2340,10 @@ button {
     display: inline-block;
     padding-block: 12px;
   }
+  /* a station can have a dozen craft docked to it: closer lines keep them one list */
+  .idhead__note--list a {
+    padding-block: 6px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

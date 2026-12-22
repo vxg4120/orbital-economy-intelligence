@@ -47,7 +47,7 @@ from psycopg.rows import dict_row
 
 from api import cache, share_card, starlink_head
 from api.operator_names import display_name
-from api.place import PLACE_JOIN, landing, place
+from api.place import HOST_JOIN, PLACE_JOIN, landing, place
 from api.routers.satellites import (
     JOINT_NOTE,
     PREDICTION_JOIN,
@@ -82,7 +82,7 @@ __all__ = ["NOT_FOUND", "EntityHead", "Moved", "jsonld_script", "lookup"]
 _SATELLITE_SQL = f"""
 SELECT s.satellite_id, s.norad_id, s.cospar_id, s.canonical_name, s.object_type,
        s.launch_date, s.decay_date, pr.predicted_date, pr.msg_epoch, op.operator_class,
-       sc.orbit_center, sc.orbit_type,
+       sc.orbit_center, sc.orbit_type, host.canonical_name AS docked_to,
        op.operator_id, op.operator_name,
        (SELECT coalesce(array_agg(o.canonical_name ORDER BY o.canonical_name), '{{}}')
           FROM satellite_operator so JOIN operator o ON o.operator_id = so.operator_id
@@ -102,7 +102,7 @@ SELECT s.satellite_id, s.norad_id, s.cospar_id, s.canonical_name, s.object_type,
        (SELECT coalesce(json_agg(json_build_array(source, source_value, canonical_status)),
                         '[]'::json)
           FROM status_mapping) AS status_map
-FROM satellite s {PREDICTION_JOIN} {PLACE_JOIN}
+FROM satellite s {PREDICTION_JOIN} {PLACE_JOIN} {HOST_JOIN}
 LEFT JOIN LATERAL (
     SELECT so.operator_id, o.canonical_name AS operator_name, o.operator_class
     FROM satellite_operator so JOIN operator o ON o.operator_id = so.operator_id
@@ -260,6 +260,8 @@ def satellite_description(row: dict, conflicts: list[str], names: list[str]) -> 
             sentences.append(f"Status: {status.lower()}.")
         sentences.append(_prediction(row))
         where = place(row.get("orbit_center"), row.get("orbit_type"))
+        if row.get("docked_to"):
+            where = f"is docked to {row['docked_to']}"
         if where:
             sentences.append(f"According to SATCAT, it {where}.")
     if conflicts:

@@ -287,6 +287,30 @@ describe("the identity card", () => {
     expect(orbit()).toContain("No GP elements on record.");
   });
 
+  it("links a craft to its station, and a station to what is docked to it", async () => {
+    const links = () =>
+      [...host.querySelectorAll(".idhead__note a")].map((a) => [a.textContent, a.getAttribute("href")]);
+    vi.mocked(getSatellite).mockResolvedValue({
+      ...detail({}),
+      docked_to: { satellite_id: 25544, name: "ISS (Zarya)" },
+      docked: [],
+    });
+    await open("/resolver/13181526");
+    expect(card()).toContain("According to SATCAT, it is docked to ISS (Zarya).");
+    expect(links()).toContainEqual(["ISS (Zarya)", "/resolver/25544"]);
+    vi.mocked(getSatellite).mockResolvedValue({
+      ...detail({}),
+      docked_to: null,
+      docked: [
+        { satellite_id: 26400, name: "Zvezda" },
+        { satellite_id: 68992, name: "Soyuz MS-29" },
+      ],
+    });
+    await reload();
+    expect(card()).toContain("Docked to it, according to SATCAT: Zvezda, Soyuz MS-29");
+    expect(links()).toContainEqual(["Soyuz MS-29", "/resolver/68992"]);
+  });
+
   it("shows the orbit that a craft left as its last one around Earth, and no passes", async () => {
     const elements = { latest_elements: ELEMENTS };
     const passes = () => card().includes("See when it passes over you");

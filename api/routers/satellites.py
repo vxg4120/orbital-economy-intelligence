@@ -17,7 +17,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from api.deps import get_db
 from api.operator_names import display_name
-from api.place import PLACE_JOIN, landing, place
+from api.place import DOCKED_SQL, HOST_JOIN, PLACE_JOIN, landing, place
 from identity.decay_claims import GCAT_DECAY_KEYS_SQL, tracked_after
 from identity.normalize import (
     canonical_object_type,
@@ -404,8 +404,10 @@ def detail(satellite_id: int, db=Depends(get_db)):
     with db.cursor() as cur:
         cur.execute(
             f"SELECT {_RESOLVED_COLS}, pr.predicted_date, pr.msg_epoch, "
-            "       sc.orbit_center, sc.orbit_type "
-            f"FROM satellite s {PREDICTION_JOIN} {PLACE_JOIN} WHERE s.satellite_id = %s",
+            "       sc.orbit_center, sc.orbit_type, "
+            "       host.satellite_id AS host_id, host.canonical_name AS host_name "
+            f"FROM satellite s {PREDICTION_JOIN} {PLACE_JOIN} {HOST_JOIN} "
+            "WHERE s.satellite_id = %s",
             (satellite_id,),
         )
         satellite = cur.fetchone()
@@ -415,6 +417,14 @@ def detail(satellite_id: int, db=Depends(get_db)):
         # of one that is no longer in orbit, only where else it came down
         said = landing if satellite["canonical_status"] == "DECAYED" else place
         satellite["place"] = said(satellite.pop("orbit_center"), satellite.pop("orbit_type"))
+        # what it is docked to, and what is docked to it
+        host = {"satellite_id": satellite.pop("host_id"), "name": satellite.pop("host_name")}
+        up = satellite["canonical_status"] != "DECAYED" and satellite["decay_date"] is None
+        docked_to = host if up and host["satellite_id"] is not None else None
+        docked = []
+        if up and norad_id is not None:
+            cur.execute(DOCKED_SQL, {"norad_id": norad_id})
+            docked = cur.fetchall()
         prediction = {key: satellite.pop(key) for key in ("predicted_date", "msg_epoch")}
         # GCAT can count an object as down without knowing when
         if prediction["predicted_date"] is None or satellite["canonical_status"] == "DECAYED":
@@ -524,6 +534,8 @@ def detail(satellite_id: int, db=Depends(get_db)):
         "satellite": satellite,
         "built": built,
         "other_names": other_names(satellite["canonical_name"], assertions),
+        "docked_to": docked_to,
+        "docked": docked,
         "reentry_prediction": prediction,
         "identifiers": identifiers,
         "ownership": ownership,

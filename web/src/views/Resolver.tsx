@@ -4,6 +4,7 @@ import { MOCK, getSatellite, getSatelliteTrack, searchSatellites } from "../api/
 import type {
   Assertion,
   Built,
+  DockedCraft,
   Identifier,
   OwnershipSegment,
   SatelliteDetail,
@@ -365,6 +366,27 @@ export function BuiltBy({ built }: { built: Built }) {
   );
 }
 
+/** A station and what is docked to it, each with a link to the other's page. */
+function Docked({ to, here }: { to?: DockedCraft | null; here?: DockedCraft[] }) {
+  const link = (craft: DockedCraft) => <Link to={`/resolver/${craft.satellite_id}`}>{craft.name}</Link>;
+  return (
+    <>
+      {to ? <p className="idhead__note">According to SATCAT, it is docked to {link(to)}.</p> : null}
+      {here && here.length > 0 ? (
+        <p className="idhead__note idhead__note--list">
+          Docked to it, according to SATCAT:{" "}
+          {here.map((craft, i) => (
+            <Fragment key={craft.satellite_id}>
+              {i === 0 ? null : ", "}
+              {link(craft)}
+            </Fragment>
+          ))}
+        </p>
+      ) : null}
+    </>
+  );
+}
+
 function IdentityCard({
   detail,
   heading,
@@ -411,6 +433,7 @@ function IdentityCard({
           </div>
           {prediction ? <p className="idhead__note">{prediction}</p> : null}
           {s.place ? <p className="idhead__note">According to SATCAT, it {s.place}.</p> : null}
+          <Docked to={detail.docked_to} here={detail.docked} />
           {passes && s.norad_id !== null ? (
             <p className="idhead__note">
               <Link to={`/reachability?norad=${s.norad_id}`}>See when it passes over you</Link>

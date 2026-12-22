@@ -1,4 +1,4 @@
-"""Where a craft is when it does not go around Earth, as SATCAT has it.
+"""Where a craft is when it does not go around Earth alone, as SATCAT has it.
 
 SATCAT files every object under the body it goes around (ORBIT_CENTER) and what it does there
 (ORBIT_TYPE): the Roman telescope is at Earth's L2 point, Voyager 1 on its way out of the solar
@@ -6,6 +6,9 @@ system, a lander on the Moon. An element set describes an orbit around Earth, so
 a new one, and the last one of a craft that went to the Moon says where it was before it left. The
 pages said no more than that there is none. A lander also has a decay date, and was counted among
 the reentries.
+
+A docked craft is filed under the NORAD number of what it is docked to, so its page can name the
+station, and the station's page its visitors.
 
 The codes are CelesTrak's: https://celestrak.org/satcat/satcat-format.php. One that is not listed
 here says nothing, and neither does R/T, a craft that came back.
@@ -31,6 +34,28 @@ LEFT JOIN LATERAL (
     SELECT r.orbit_center, r.orbit_type FROM raw_satcat r
     WHERE r.norad_cat_id = s.norad_id ORDER BY r.ingest_run_id DESC LIMIT 1
 ) sc ON true
+"""
+
+# With that join, what satellite `s` is docked to, as satellite `host`.
+HOST_JOIN = """
+LEFT JOIN satellite host ON sc.orbit_type = 'DOC'
+    AND host.norad_id = CASE WHEN sc.orbit_center ~ '^[0-9]{1,9}$' THEN sc.orbit_center::bigint END
+"""
+
+# Everything docked to the craft with the NORAD number %(norad_id)s, in the order of launch. A
+# visitor that has left has a newer row, so only a craft's newest word counts, and one that is no
+# longer in orbit is docked to nothing.
+DOCKED_SQL = """
+SELECT v.satellite_id, v.canonical_name AS name
+FROM raw_satcat r
+JOIN satellite v ON v.norad_id = r.norad_cat_id
+LEFT JOIN mv_latest_satellite_status st ON st.satellite_id = v.satellite_id
+WHERE r.orbit_type = 'DOC' AND r.orbit_center = %(norad_id)s::text
+  AND r.ingest_run_id = (SELECT max(n.ingest_run_id) FROM raw_satcat n
+                         WHERE n.norad_cat_id = r.norad_cat_id)
+  AND r.norad_cat_id <> %(norad_id)s
+  AND v.decay_date IS NULL AND st.canonical_status IS DISTINCT FROM 'DECAYED'
+ORDER BY v.launch_date, v.norad_id
 """
 
 

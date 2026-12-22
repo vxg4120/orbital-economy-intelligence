@@ -1,6 +1,6 @@
 """A craft that is not around Earth (api/place.py): what is said of it on its page, in the head of
 that page and on its share card, that its operator's fleet has a group for it, and that a landing on
-the Moon is not counted as a reentry.
+the Moon is not counted as a reentry. And one docked to a station: each names the other.
 
 The db tests plant temp tables that shadow the real ones for this connection, and roll back.
 """
@@ -16,7 +16,15 @@ with warnings.catch_warnings():
     from api import entity_head, share_card
     from api.routers import operators, satellites, stories
 
-from api.place import AWAY_SQL, DOWN_ELSEWHERE_SQL, PLACE_JOIN, landing, place
+from api.place import (
+    AWAY_SQL,
+    DOCKED_SQL,
+    DOWN_ELSEWHERE_SQL,
+    HOST_JOIN,
+    PLACE_JOIN,
+    landing,
+    place,
+)
 
 NIGHT = dt.date(2026, 12, 22)
 
@@ -113,6 +121,49 @@ def test_the_page_of_a_craft_says_where_it_is(db):
     with db.cursor() as cur:
         cur.execute("UPDATE raw_satcat SET orbit_type = 'ORB' WHERE orbit_type = 'LAN'")
     assert said() == ["is at Earth's L2 point", None, None, None]
+
+
+@pytest.mark.db
+def test_a_station_and_what_is_docked_to_it_name_each_other(db):
+    """Satellite 5 is the station here. ROMAN and QUIET arrive, QUIET leaves again, and CUBESAT
+    burned up while SATCAT still had it docked."""
+    def docked(n):
+        page = satellites.detail(n, db=db)
+        return ((page["docked_to"] or {}).get("name"), [c["name"] for c in page["docked"]],
+                page["satellite"]["place"])
+
+    with db.cursor() as cur:
+        cur.execute("UPDATE satellite SET decay_date = NULL WHERE satellite_id = 4")
+        for norad, was, now in ((971900001, "EA", "971900005"), (971900004, "971900005", "EA"),
+                                (971900003, "971900005", "971900005")):
+            for run, host in ((901, was), (902, now)):
+                cur.execute("UPDATE raw_satcat SET orbit_center = %s, orbit_type = %s "
+                            "WHERE norad_cat_id = %s AND ingest_run_id = %s",
+                            (host, "ORB" if host == "EA" else "DOC", norad, run))
+    assert docked(5) == (None, ["ROMAN"], None)
+    assert docked(1) == ("GEOSTATIONARY", [], None)
+    assert docked(3) == docked(4) == docked(2)[:2] + (None,) == (None, [], None)
+    with db.cursor() as cur:
+        cur.execute(entity_head._SATELLITE_SQL, (1,))
+        head = entity_head.satellite_head(cur.fetchone(), "https://example.org", "Site")
+        assert "According to SATCAT, it is docked to GEOSTATIONARY." in head.description
+        assert head.card.line == "payload · Alpha"  # around Earth, and so its orbit is today's
+        # a number that is no craft of ours, and what is no number
+        for center in ("971909999", "99999999999999999999", "-1", "", None):
+            cur.execute("UPDATE raw_satcat SET orbit_center = %s WHERE norad_cat_id = 971900001",
+                        (center,))
+            cur.execute(f"SELECT host.satellite_id FROM satellite s {PLACE_JOIN} {HOST_JOIN} "
+                        "WHERE s.satellite_id = 1")
+            assert cur.fetchall() == [{"satellite_id": None}], center
+
+
+@pytest.mark.db
+def test_a_station_finds_its_visitors_through_the_index(db_conn):
+    with db_conn.cursor() as cur:
+        cur.execute("SET LOCAL enable_seqscan = off")
+        cur.execute("EXPLAIN " + DOCKED_SQL, {"norad_id": 25544})
+        assert "raw_satcat_docked" in "\n".join(r[0] for r in cur.fetchall())
+    db_conn.rollback()
 
 
 @pytest.mark.db

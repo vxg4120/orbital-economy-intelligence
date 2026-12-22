@@ -162,8 +162,17 @@ export interface Built {
   bus_uncertain: boolean;
 }
 
+export interface DockedCraft {
+  satellite_id: number;
+  name: string;
+}
+
 export interface SatelliteDetail {
   satellite: SatelliteSummary;
+  /** the station SATCAT has it docked to, and what SATCAT has docked to it, in the order of
+      launch; both absent from an older API */
+  docked_to?: DockedCraft | null;
+  docked?: DockedCraft[];
   /** null for debris, rocket stages and satellites that GCAT names no maker for; absent from an
       older API */
   built?: Built | null;
