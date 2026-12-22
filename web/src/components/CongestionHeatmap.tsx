@@ -65,7 +65,7 @@ export function CongestionHeatmap({ bins, fullest = [], maxAltKm = 2000, cellW: 
 
   const rows = Math.round(maxAltKm / ALT_STEP);
   const cols = Math.round(INC_MAX / INC_STEP);
-  const mL = 46;
+  const mL = 50; // the axis title, and four figures beside it
   const mT = 6;
   const mB = 36;
   const mR = 14; // half of the last label, "180", hangs over the plot's edge
@@ -151,10 +151,10 @@ export function CongestionHeatmap({ bins, fullest = [], maxAltKm = 2000, cellW: 
             </text>
             <text
               className="hm-axis-title"
-              x={12}
+              x={10}
               y={mT + plotH / 2}
               textAnchor="middle"
-              transform={`rotate(-90 12 ${mT + plotH / 2})`}
+              transform={`rotate(-90 10 ${mT + plotH / 2})`}
             >
               Altitude (km)
             </text>
@@ -199,17 +199,17 @@ export function CongestionHeatmap({ bins, fullest = [], maxAltKm = 2000, cellW: 
 
       <div className="hm-foot">
         <span className="hint">
-          LEO focus · {fmtInt(lookup.size)} occupied bins · {ALT_STEP} km × {INC_STEP}° · peak{" "}
-          <span className="num">{fmtInt(maxCount)}</span> objects
+          Each cell is a shell of {ALT_STEP} km by {INC_STEP}°, and {fmtInt(lookup.size)} of the{" "}
+          {fmtInt(rows * cols)} hold objects.
         </span>
         <div className="hm-legend">
-          <span className="hm-legend__label">low</span>
+          <span className="hm-legend__label">1 object</span>
           <div className="hm-legend__ramp">
             {RAMP.map((c) => (
               <span key={c} className="hm-legend__swatch" style={{ background: c }} />
             ))}
           </div>
-          <span className="hm-legend__label">high (log)</span>
+          <span className="hm-legend__label">{fmtInt(maxCount)} (log scale)</span>
         </div>
       </div>
 

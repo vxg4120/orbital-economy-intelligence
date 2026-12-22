@@ -1651,7 +1651,7 @@ button {
 }
 @container (min-width: 860px) {
   .heatmap__body {
-    grid-template-columns: 530px minmax(0, 1fr);
+    grid-template-columns: 532px minmax(0, 1fr);
   }
 }
 .heatmap__plot {

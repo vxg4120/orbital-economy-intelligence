@@ -252,7 +252,7 @@ export function Operators() {
         <OperatorDetailPanel detail={detail.data} heading={opened} href={list.href} />
       ) : null}
 
-      <Panel title="Orbital congestion" meta="full field · 0–2000 km">
+      <Panel title="Orbital congestion" meta="the full field, 0 to 2000 km">
         <Async state={congestion} loadingLabel="Loading congestion field">
           {(c) => <CongestionHeatmap bins={c.bins} fullest={c.fullest} maxAltKm={2000} />}
         </Async>
