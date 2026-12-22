@@ -82,14 +82,14 @@ export function Review() {
         <div>
           <h1 className="vhead__title">Review</h1>
           <p className="vhead__desc">
-            The arbitration workbench for the {stats.data ? fmtInt(stats.data.overall.total) : "gold"}
-            {" "}hard cases. Each is a resolved identity decision the graph made under conflicting
-            sources; you record the verdict that turns coverage into an honest, per-failure-mode
-            accuracy.{" "}
+            {stats.data ? `${fmtInt(stats.data.overall.total)} hard cases` : "Hard cases"}, each a
+            decision the graph made about an object whose sources disagree. A person checks the
+            decision and records a verdict, and the verdicts add up to an accuracy for each kind of
+            mistake. Everyone can read the cases, but recording a verdict takes a review token.{" "}
             {drawn ? `${drawn} ` : null}
             {coarsePointer()
               ? "Open a case and pick a verdict."
-              : "Keyboard-first — open a case and press c/i/p/u."}
+              : "Open a case and press c, i, p or u for a verdict."}
           </p>
         </div>
         <div className="review-start">

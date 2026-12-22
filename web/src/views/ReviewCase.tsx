@@ -25,6 +25,7 @@ import {
   QUEUE,
   VERDICT_META,
   buildCanonicalMap,
+  claimsDisagree,
   stratumLabel,
   verdictMeta,
 } from "../lib/reviewStrata";
@@ -572,9 +573,7 @@ function ClaimsGrid({ ev }: { ev: GoldSatelliteEvidence }) {
           <tbody>
             {attrs.map((attr) => {
               const row = cell.get(attr)!;
-              const values = sources.map((s) => row.get(s) ?? "");
-              const distinct = new Set(values.filter((v) => v !== ""));
-              const conflict = distinct.size > 1;
+              const conflict = claimsDisagree(ev, attr, row, canon);
               return (
                 <tr key={attr} className={conflict ? "is-conflict" : ""}>
                   <th className="claims__attr">
@@ -824,7 +823,7 @@ function VerdictBar(props: {
               className="vinput vinput--token"
               value={props.token}
               onChange={(e) => props.onToken(e.target.value)}
-              placeholder="X-Review-Token"
+              placeholder="Review token"
               aria-label="Review token"
               type="password"
               autoComplete="off"
