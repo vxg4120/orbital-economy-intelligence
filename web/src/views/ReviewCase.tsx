@@ -406,7 +406,7 @@ function CaseBody({
             <div className="lifetrack" aria-hidden="true">
               <div className="skeleton" style={{ height: LIFETRACK_COMPACT_H }} />
               <LifeTrackFoot
-                right={(!cluster && ev.norad_id !== null ? `NORAD ${ev.norad_id} · ` : "") + "… d · … pts"}
+                right={(!cluster && ev.norad_id !== null ? `NORAD ${ev.norad_id} · ` : "") + "… days · … points"}
               />
             </div>
           </Panel>
