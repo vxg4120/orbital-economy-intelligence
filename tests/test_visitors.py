@@ -58,7 +58,7 @@ def test_a_visit_from_a_sister_site_is_not_taken_for_a_click_on_the_same_site():
         _line("/checkup/", host="vibcreates.com", ref="https://vibcreates.com/?a=1"),
         _line("/lab/", host="vibcreates.com", ref="https://vibcreates.com"),
         _line("/fun/", host="vibcreates.com", ref="https://example.org/?to=vibcreates.com"),
-        _line("/tracking/", host="vibcreates.com", ref="http://[bad"),  # junk must not end the report
+        _line("/tracking/", host="vibcreates.com", ref="http://[bad"),  # must not end the report
     ])
     came_from = out.split("came from:")[1].split("read:")[0]
     assert re.findall(r"^    (\S+)", came_from, re.M) == [
@@ -72,7 +72,7 @@ def test_the_reading_list_holds_pages_and_not_what_a_page_loads():
     loaded = ["/css/site.css", "/img/portrait.jpg", "/og.png?v=20261222", "/og-lab.png",
               "/live/orbital", "/api/stats", "/api/operators?limit=25", "/assets/index-x.js",
               "/fonts/Fraunces-var.woff2", "/favicon.ico"]
-    out = _summarize([_line(u) for u in loaded for _ in range(3)] + [_line("/conflicts"), _line("/")])
+    out = _summarize([_line(u) for u in loaded * 3] + [_line("/conflicts"), _line("/")])
     assert re.findall(r"^    (\S+)", out.split("read:")[1], re.M) == ["/conflicts", "/"]
 
 
