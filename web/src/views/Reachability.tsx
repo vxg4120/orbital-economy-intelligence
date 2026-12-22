@@ -16,7 +16,6 @@ import { useRevealDetail } from "../hooks/useRevealDetail";
 import { useSearchBox } from "../hooks/useSearchBox";
 import { DASH, fmtDateTime, fmtInt, fmtNum } from "../lib/format";
 import {
-  aboveFloor,
   cameDown,
   compass,
   fmtDuration,
@@ -326,7 +325,7 @@ export function Reachability() {
 
       <Panel
         title="Observer"
-        meta={spot ? `${spot.lat}, ${spot.lon} · min elev ${minElev}°` : "no observer set"}
+        meta={spot ? `${spot.lat}, ${spot.lon}` : "no observer set"}
       >
         {norad !== null && !spot && flies ? (
           <p className="reach-line">
@@ -378,21 +377,26 @@ export function Reachability() {
               aria-label="Longitude in decimal degrees"
             />
           </label>
-          <div className="tabs tabs--sub" role="group" aria-label="Minimum elevation above the horizon">
-            {FLOORS.map((e) => (
-              <button
-                key={e}
-                type="button"
-                className={`tab${list.filters.min === e ? " is-active" : ""}`}
-                aria-pressed={list.filters.min === e}
-                title={`Only satellites at least ${e}° above the horizon`}
-                onClick={() => list.set({ filters: { min: e } })}
-              >
-                {e}°
-              </button>
-            ))}
+          <div className="reach-floor">
+            <span className="label" aria-hidden="true">
+              Above
+            </span>
+            <div className="tabs tabs--sub" role="group" aria-label="Minimum elevation above the horizon">
+              {FLOORS.map((e) => (
+                <button
+                  key={e}
+                  type="button"
+                  className={`tab${list.filters.min === e ? " is-active" : ""}`}
+                  aria-pressed={list.filters.min === e}
+                  title={`Only satellites at least ${e}° above the horizon`}
+                  onClick={() => list.set({ filters: { min: e } })}
+                >
+                  {e}°
+                </button>
+              ))}
+            </div>
           </div>
-          <div className="tabs tabs--sub" role="group" aria-label="RF filter">
+          <div className="tabs tabs--sub" role="group" aria-label="Which satellites">
             <button
               type="button"
               className={`tab${rf === "only" ? " is-active" : ""}`}
@@ -400,7 +404,7 @@ export function Reachability() {
               title="Only satellites with a cataloged transmitter or FCC license"
               onClick={() => list.set({ filters: { rf: "only" } })}
             >
-              RF only
+              With radio data
             </button>
             <button
               type="button"
@@ -433,7 +437,7 @@ export function Reachability() {
 
       <Panel
         title="Next passes"
-        meta={norad === null ? "of one satellite" : `next ${PASS_WINDOW_HOURS} hours · ${aboveFloor(minElev)}`}
+        meta={norad === null ? "of one satellite" : undefined}
       >
         <NextPasses
           norad={norad}
@@ -463,7 +467,7 @@ export function Reachability() {
         ) : sweep.data && rows.length === 0 ? (
           <EmptyState
             title="Quiet sky"
-            message={`Nothing${asked.rf === "only" ? " with cataloged RF" : ""} is above ${asked.minElev}° here right now. Low orbits move fast; check back in a minute or two, or lower the elevation floor.`}
+            message={`Nothing${asked.rf === "only" ? " with radio data on record" : ""} is above ${asked.minElev}° here right now. Low orbits move fast; check back in a minute or two, or lower the elevation floor.`}
           />
         ) : sweep.data ? (
           <div ref={body}>
@@ -735,7 +739,7 @@ const VisibleTable = memo(function VisibleTable({
             <th className="is-num">Elev</th>
             <th className="is-num">Azimuth</th>
             <th className="is-num">Range km</th>
-            <th>RF layers</th>
+            <th>Radio</th>
           </tr>
         </thead>
         <tbody>
@@ -988,7 +992,11 @@ function PassEdge({
   );
 }
 
-function Transmitter({ t }: { t: SatnogsTransmitter }) {
+export function Transmitter({ t }: { t: SatnogsTransmitter }) {
+  const down = fmtMHz(t.downlink_low);
+  // SatNOGS gives most single frequencies both ends of a range, and a real one can be narrower
+  // than the three decimals shown
+  const downEnd = t.downlink_high === null ? down : fmtMHz(t.downlink_high);
   return (
     <div className="tx">
       <div className="tx__head">
@@ -1003,8 +1011,8 @@ function Transmitter({ t }: { t: SatnogsTransmitter }) {
       <div className="tx__freq num">
         {t.downlink_low !== null ? (
           <>
-            down {fmtMHz(t.downlink_low)}
-            {t.downlink_high !== null ? ` to ${fmtMHz(t.downlink_high)}` : ""}
+            down {down}
+            {downEnd !== down ? ` to ${downEnd}` : ""}
           </>
         ) : (
           <span className="muted">no downlink listed</span>

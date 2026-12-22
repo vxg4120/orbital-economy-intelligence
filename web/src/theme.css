@@ -3636,7 +3636,8 @@ button {
   gap: 12px;
   flex-wrap: wrap;
 }
-.reach-coord {
+.reach-coord,
+.reach-floor {
   display: flex;
   align-items: center;
   gap: 8px;

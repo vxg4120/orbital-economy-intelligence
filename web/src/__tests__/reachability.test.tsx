@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter, Route, Routes, useLocation, useNavigate, type NavigateFunction } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getReachability, getReachabilityPasses, searchSatellites, type ReachabilityOpts } from "../api/client";
-import { Reachability } from "../views/Reachability";
+import { Reachability, Transmitter } from "../views/Reachability";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -348,6 +349,33 @@ describe("a long list of transmitters", () => {
     await press("Show all 41 transmitters");
     expect(host.querySelectorAll(".reach-chosen .tx")).toHaveLength(41);
     expect(document.activeElement).toBe(button("Show the first 6"));
+  });
+});
+
+/** 36 of the 41 transmitters of the space station read "down 121.100 MHz to 121.100 MHz". */
+describe("the downlink of a transmitter", () => {
+  const line = (downlink_low: number, downlink_high: number | null) => {
+    const t = { description: "Mode V", downlink_low, downlink_high, uplink_low: null, citation: "" };
+    const html = renderToStaticMarkup(<Transmitter t={t as unknown as Parameters<typeof Transmitter>[0]["t"]} />);
+    return /tx__freq num">([^<]*)</.exec(html)![1];
+  };
+  it.each([
+    [121_100_000, 121_100_000, "down 121.100 MHz"],
+    [145_800_000, null, "down 145.800 MHz"],
+    [437_800_000, 437_800_400, "down 437.800 MHz"], // narrower than the decimals shown
+    [2_200_000_000, 2_290_000_000, "down 2200.000 MHz to 2290.000 MHz"],
+  ])("from %d to %s Hz is a range only when its ends read differently", (low, high, expected) => {
+    expect(line(low, high)).toBe(expected);
+  });
+});
+
+describe("the panel of the observer", () => {
+  it("labels the choice of degrees, and says the chosen one once", async () => {
+    await open(HOME);
+    const observer = host.querySelector(".reach-floor")!.closest(".panel")!;
+    expect(observer.querySelector(".reach-floor .label")!.textContent).toBe("Above");
+    expect(observer.querySelector(".panel__meta")!.textContent).toBe("34.05, -118.24");
+    expect(button("With radio data")).toBeTruthy();
   });
 });
 
