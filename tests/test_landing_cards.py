@@ -60,7 +60,9 @@ def test_consulting_card_says_what_the_homepage_says():
 def test_a_shared_portfolio_link_keeps_the_portfolio_card(name):
     html = (LANDING / name / "index.html").read_text(encoding="utf-8")
     images = re.findall(r'(?:og:image|twitter:image)" content="([^"]+)"', html)
-    assert images and set(images) == {"https://vibcreates.com/og-lab.png"}
+    # one address on the page, with or without the date that render.sh asks for
+    assert images and len(set(images)) == 1
+    assert images[0].split("?v=")[0] == "https://vibcreates.com/og-lab.png"
 
 
 @pytest.mark.parametrize("name", ["og.png", "og-lab.png"])

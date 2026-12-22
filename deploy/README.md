@@ -66,7 +66,8 @@ subdomains `orbital.` and `exo.`.
 
 ### 2. Create the Hetzner box
 Hetzner Cloud → new project → **Add Server**:
-- Location: pick one near you (e.g. Ashburn/Hillsboro for US, Falkenstein for EU).
+- Location: Falkenstein, Nuremberg or Helsinki. The CX types are sold only there; Ashburn and
+  Hillsboro have AMD types, at other prices.
 - Image: **Ubuntu 24.04**.
 - Type: **x86 → CX33** (4 vCPU / 8 GB / 80 GB; the price is under **Cost** above).
 - SSH key: add yours (`cat ~/.ssh/id_ed25519.pub`; create with `ssh-keygen -t ed25519` if needed).
