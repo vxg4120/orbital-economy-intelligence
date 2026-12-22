@@ -960,6 +960,8 @@ export interface ReachabilityResponse {
   observer: ReachabilityObserver;
   computed_at: string;
   candidates_screened: number;
+  // everything above the floor, of which `visible` holds the highest; absent from an older API
+  visible_total?: number;
   visible: VisibleSatellite[];
   attribution: string;
 }
@@ -974,6 +976,11 @@ export interface SatellitePass {
   set: string;
   set_azimuth_deg: number;
   duration_s: number;
+  // The flags are absent from an older API, whose first pass began at the request.
+  in_progress?: boolean; // up now, so the rise and maybe the peak lie in the past
+  always_up?: boolean; // never below the floor: rise and set are the edges of the window
+  up_at_start?: boolean; // up since before the scan began: `rise` is the start of the scan
+  up_at_end?: boolean; // still up when the scan ended: `set` is the end of the scan
 }
 
 export interface ReachabilityPassesResponse {

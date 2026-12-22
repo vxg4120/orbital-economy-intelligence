@@ -3419,6 +3419,48 @@ button {
   width: 118px;
   min-width: 0;
 }
+/* the field that chooses a satellite keeps a phone's whole line, and the chip beside it wraps */
+.reach-controls .searchbar {
+  flex-basis: 300px;
+}
+.reach-controls .searchbar input {
+  min-width: 0;
+}
+/* a sentence of the page's own: which satellite waits for a place, when it comes over, why it
+   does not. One step up from the hints around it, because it is the answer */
+.reach-line {
+  margin: 0 0 10px;
+  font-size: var(--fs-base);
+  line-height: 1.5;
+  color: var(--ink);
+  max-width: 76ch;
+}
+.reach-results {
+  max-height: 300px;
+  margin-top: 6px;
+  border-top: 1px solid var(--rule);
+}
+/* the satellite chosen by name, under the field that chose it */
+.reach-chosen {
+  margin-top: 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--rule);
+}
+.reach-chosen__head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-bottom: 10px;
+}
+.reach-chosen__name {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--fs-lg);
+  font-weight: 560;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
 /* the selected sweep row stays marked while its detail row is open below it */
 .dtable tbody tr.reach-row.is-open,
 .dtable tbody tr.reach-row.is-open:hover {
@@ -3441,13 +3483,26 @@ button {
   background: linear-gradient(180deg, var(--surface-2), var(--surface) 70%);
   padding: 14px;
 }
+@media (max-width: 560px) {
+  /* the sweep is wider than a phone and scrolls sideways; what a row opens stays in view */
+  .reach-detail {
+    position: sticky;
+    left: 0;
+    max-width: calc(100vw - 2 * var(--pad) - 2px);
+  }
+}
+/* the schedule beside the radio layers where its five columns fit, above them where they do not */
 .reach-detail__cols {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--pad);
 }
 .reach-detail__cols > * {
+  flex: 2 1 380px;
   min-width: 0;
+}
+.reach-detail__cols > :first-child {
+  flex: 3 1 620px;
 }
 .reach-detail__head {
   display: flex;
@@ -3466,6 +3521,8 @@ button {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  /* a SatNOGS citation can be a bare address of a hundred characters */
+  overflow-wrap: anywhere;
 }
 .tx:last-child {
   border-bottom: none;
@@ -3495,11 +3552,6 @@ button {
 .reach-attrib {
   border-top: 1px solid var(--rule);
   padding-top: 10px;
-}
-@media (max-width: 900px) {
-  .reach-detail__cols {
-    grid-template-columns: 1fr;
-  }
 }
 
 /* =============================================================================

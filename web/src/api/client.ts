@@ -771,51 +771,66 @@ function mockReachability(lat: number, lon: number, opts: ReachabilityOpts): Rea
   const minElev = opts.minElev ?? 10;
   const rf = opts.rf ?? "only";
   const limit = opts.limit ?? 50;
-  const visible = reachabilityMock.visible
+  const above = reachabilityMock.visible
     .filter((v) => v.elevation_deg >= minElev)
     .filter((v) => rf === "all" || v.satnogs.length > 0 || v.fcc.length > 0)
-    .slice(0, limit);
+    .sort((a, b) => b.elevation_deg - a.elevation_deg);
   return {
     ...reachabilityMock,
     observer: { ...reachabilityMock.observer, lat, lon, min_elev: minElev },
     computed_at: new Date().toISOString(),
-    visible,
+    visible_total: above.length,
+    visible: above.slice(0, limit),
   };
 }
 
-/** Shifts the fixture's pass times so the first rise lands ~20 minutes out; the
-    schedule then reads like a live prediction instead of a stale timestamp. */
+/** The fixture's schedule, moved to now. A satellite in the sweep is up, so its first pass is half
+    over, as in the API's answer; one picked by name comes over in twenty minutes. A satellite
+    without a schedule of its own borrows the station's. */
 function mockReachabilityPasses(
   lat: number,
   lon: number,
   norad: number,
   opts: ReachabilityPassesOpts,
 ): ReachabilityPassesResponse {
+  const known = searchRows.find((r) => r.norad_id === norad);
+  const up = reachabilityMock.visible.find((v) => v.norad_id === norad);
+  // worded as realGet words the API's 404s
+  const none = (why: string) => new ApiError(`404 ${why} for /reachability/passes`, 404);
+  if (known?.decay_date) throw none(`${known.canonical_name} reentered on ${known.decay_date}`);
+  if (!known && !up) throw none("no satellite with that norad id");
+
   const minElev = opts.minElev ?? 10;
-  const fixture = reachabilityPassesMock[String(norad)];
-  if (!fixture) {
-    const row = reachabilityMock.visible.find((v) => v.norad_id === norad);
-    if (!row) throw new ApiError("no elements on record for that object", 404);
-    return {
-      norad_id: norad,
-      name: row.name,
-      observer: { ...reachabilityMock.observer, lat, lon, min_elev: minElev },
-      window_hours: opts.hours ?? 24,
-      element_epoch: row.element_epoch,
-      passes: [],
-      satnogs: row.satnogs,
-      fcc: row.fcc,
-      attribution: reachabilityMock.attribution,
-    };
-  }
-  const base = fixture.passes.length > 0 ? Date.parse(fixture.passes[0].rise) : 0;
-  const shift = fixture.passes.length > 0 ? Date.now() + 20 * 60_000 - base : 0;
+  const fixture = reachabilityPassesMock[String(norad)] ?? reachabilityPassesMock["25544"];
+  const hours = opts.hours ?? fixture.window_hours;
+  const now = Date.now();
+  const first = fixture.passes[0];
+  const shift = now + (up ? -first.duration_s / 2 : 20 * 60) * 1000 - Date.parse(first.rise);
   const move = (iso: string) => new Date(Date.parse(iso) + shift).toISOString();
+  const inHours = (h: number) => new Date(now + h * 3_600_000).toISOString();
   return {
-    ...fixture,
+    norad_id: norad,
+    name: up?.name ?? known?.canonical_name ?? fixture.name,
     observer: { ...fixture.observer, lat, lon, min_elev: minElev },
-    window_hours: opts.hours ?? fixture.window_hours,
-    passes: fixture.passes.map((p) => ({ ...p, rise: move(p.rise), peak: move(p.peak), set: move(p.set) })),
+    window_hours: hours,
+    element_epoch: up?.element_epoch ?? fixture.element_epoch,
+    passes: fixture.passes
+      .filter((p) => p.peak_elevation_deg >= minElev)
+      .map((p) =>
+        p.always_up
+          ? { ...p, rise: inHours(0), peak: inHours(hours / 2), set: inHours(hours), in_progress: true }
+          : {
+              ...p,
+              rise: move(p.rise),
+              peak: move(p.peak),
+              set: move(p.set),
+              in_progress: Date.parse(p.rise) + shift <= now,
+              always_up: false,
+            },
+      ),
+    satnogs: up?.satnogs ?? [],
+    fcc: up?.fcc ?? [],
+    attribution: reachabilityMock.attribution,
   };
 }
 
