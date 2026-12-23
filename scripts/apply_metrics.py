@@ -17,17 +17,26 @@ query (several statements sent in one execute() call, semicolon-separated) in a 
 block regardless of the client's autocommit setting -- and a continuous aggregate cannot be
 created inside that implicit block either. So each file is split into individual statements and
 executed one at a time, each its own simple query, each genuinely autocommitted.
+
+Replacing a view takes it out of use for a moment. A backup (pg_dump) keeps the views in use for as
+long as it runs, and whoever wants to read a view queues behind the statement that waits for it. So
+a file whose view is in use gives up after LOCK_TIMEOUT, which lets the readers through, and starts
+again, for up to WAIT_S seconds.
 """
 
 import pathlib
 import sys
+import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
 from common.db import get_autocommit_conn
+from scripts import migrate
 
 METRICS_DIR = pathlib.Path(__file__).resolve().parent.parent / "metrics"
 METRICS_FILES = ["caggs.sql", "benchmark_views.sql", "bus_benchmarks.sql", "space_weather.sql"]
+LOCK_TIMEOUT = "2s"
+WAIT_S = 900.0
 
 
 def _statements(sql: str) -> list[str]:
@@ -42,12 +51,17 @@ def _statements(sql: str) -> list[str]:
     return [stmt.strip() for stmt in code_only.split(";") if stmt.strip()]
 
 
+def _apply(conn, filename: str) -> None:
+    for statement in _statements((METRICS_DIR / filename).read_text()):
+        conn.execute(statement)
+
+
 def apply(conn, filenames: list[str]) -> None:
+    deadline = time.monotonic() + WAIT_S
+    conn.execute("SELECT set_config('lock_timeout', %s, false)", (LOCK_TIMEOUT,))
     for filename in filenames:
-        path = METRICS_DIR / filename
-        for statement in _statements(path.read_text()):
-            with conn.cursor() as cur:
-                cur.execute(statement)
+        migrate.again(lambda f=filename: _apply(conn, f), deadline, migrate.IN_USE,
+                      f"{filename}: a view it replaces is in use")
         print(f"applied {filename}")
 
 

@@ -41,13 +41,14 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 LOCK_KEY = 0x4F45495F4D4947  # "OEI_MIG" in ASCII: a private advisory lock id
 LOCK_TIMEOUT = "10s"
 RETRY_S = 1.0
+IN_USE = (psycopg.errors.LockNotAvailable, psycopg.errors.DeadlockDetected)
 
 
 class AnotherRunner(Exception):
     """Someone else holds the lock."""
 
 
-def _again(attempt, deadline: float, retry_on, waiting: str):
+def again(attempt, deadline: float, retry_on, waiting: str):
     """``attempt()``, repeated while it raises ``retry_on`` and ``deadline`` has not passed."""
     told = False
     while True:
@@ -72,14 +73,14 @@ def _take_lock(conn) -> None:
 
 def migrate(wait_s: float = 0.0) -> None:
     deadline = time.monotonic() + wait_s
-    conn = _again(get_autocommit_conn, deadline, psycopg.OperationalError,
-                  "the database does not accept connections yet")
+    conn = again(get_autocommit_conn, deadline, psycopg.OperationalError,
+                 "the database does not accept connections yet")
     try:
         # `docker stop` kills a runner that is in the middle of a file. The database would run that
         # file to its end and commit it with nobody left to record it, and the next runner would
         # start it again, so have the database look every second whether its client is still there.
         conn.execute("SET client_connection_check_interval = '1s'")
-        _again(lambda: _take_lock(conn), deadline, AnotherRunner, "another migration is running")
+        again(lambda: _take_lock(conn), deadline, AnotherRunner, "another migration is running")
         conn.execute(CREATE_SCHEMA_MIGRATIONS)
         applied = {row[0] for row in conn.execute("SELECT filename FROM schema_migrations")}
 
@@ -92,9 +93,8 @@ def migrate(wait_s: float = 0.0) -> None:
             if path.name in applied:
                 print(f"skip  {path.name} (already applied)")
                 continue
-            _again(lambda p=path: _apply(conn, p, LOCK_TIMEOUT if wait_s else None), deadline,
-                   (psycopg.errors.LockNotAvailable, psycopg.errors.DeadlockDetected),
-                   f"{path.name}: a table it changes is in use")
+            again(lambda p=path: _apply(conn, p, LOCK_TIMEOUT if wait_s else None), deadline,
+                  IN_USE, f"{path.name}: a table it changes is in use")
             print(f"apply {path.name}")
     finally:
         conn.close()
