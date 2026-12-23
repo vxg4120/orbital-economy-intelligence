@@ -267,6 +267,27 @@ describe("the offline search", () => {
     expect((await find("o", false)).indexOf("Orbcomm FM16")).toBe(2);
     expect((await find("o", true)).pop()).toBe("Orbcomm FM16");
   });
+  it("puts only the first with exactly that name before what is up, and none when one of them is", async () => {
+    const file = "../api/fixtures/search.json";
+    const [any] = (await import("../api/fixtures/search.json")).default.results;
+    const find = async (q: string, down: (string | null)[]) => {
+      const names = ["SL-3 R/B", "SL-3 R/B", "SL-3 R/B(2)", "AN SL-3 R/B"];
+      const results = names.map((canonical_name, i) => ({
+        ...any, satellite_id: i + 1, canonical_name, decay_date: down[i],
+      }));
+      vi.doMock(file, () => ({ default: { results, truncated: false } }));
+      const { searchSatellites } = await offline();
+      return (await searchSatellites(q, true)).results.map((r) => r.satellite_id);
+    };
+    try {
+      const three = ["1970-01-01", "1971-01-01", "1972-01-01", null];
+      expect(await find("sl-3 r/b", three)).toEqual([1, 4, 2, 3]);
+      expect(await find("sl-3 r/b", ["1970-01-01", null, "1972-01-01", null])).toEqual([2, 4, 1, 3]);
+      expect(await find("sl-3", three)).toEqual([4, 1, 2, 3]);
+    } finally {
+      vi.doUnmock(file);
+    }
+  });
   it("offers the object that only the fixtures hold", async () => {
     await offline();
     const { ResultsList: Offline } = await import("../views/Resolver");

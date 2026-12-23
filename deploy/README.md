@@ -204,9 +204,9 @@ The landing page, Caddy's file and the nightly's script are not in an image. The
 straight from `~/apps/space`, so the landing page changes with the pull at the beginning. When there
 is no update after all, because it was refused or went wrong, the folder returns to the commit it
 was at. What was pulled by hand in the ten minutes before counts as a part of the update, and is
-taken back with it. The first time that takes `update.sh` away again: it says so, and the line above
-brings it back. Only when another update is running does it leave the folder alone, because that one
-builds from there.
+taken back with it, unless it has been put in since by the steps below. The first time that takes
+`update.sh` away again: it says so, and the line above brings it back. Only when another update is
+running does it leave the folder alone, because that one builds from there.
 
 What an update that went wrong had changed in the tables of the databases by then stays, and the
 version from before can read that. Its figures can differ until an update works: ExoDossier's version
@@ -218,17 +218,17 @@ one refuses to start another: the folder, both apps with their settings and the 
 back to the version from before. While a nightly runs only the folder does, which it says, and the
 run after that does the rest. It finds such an update in git's own log of the folder, where
 `git reflog` shows `update.sh: from ...` and no `update.sh: over` above it. It leaves everything as
-it is when somebody has put the folder at a commit of their own since, or when both apps run the new
-version by then, or a repair that was put in by the steps below.
+it is when somebody has put the folder at a commit of their own since, when both apps run the new
+version by then, and when they run a repair that was put in by the steps below.
 
 `~/apps/space/deploy/update.sh --back` returns both apps to the images they ran before the last
 update that brought something new, and the bus pages' views to the ones of that version. The tables
-keep what the update has added, and the folder stays at the commit of that update: what was pulled by
-hand in the ten minutes before is taken back here too. If the older version does not answer any more,
-because the update has dropped a column or a setting that it needs, say, the newer one returns.
-`docker system prune -a` deletes the older images, and with them this way back. Meant for the hour in
-which the repair is made: the older code would build the bus figures by its own rules at the next
-nightly.
+keep what the update has added. The folder stays where it is, but a pull of the last ten minutes that
+neither this script nor the steps below have put in is taken back here too. If the older version does
+not answer any more, because the update has dropped a column or a setting that it needs, say, the
+newer one returns. `docker system prune -a` deletes the older images, and with them this way back.
+Meant for the hour in which the repair is made: the older code would build the bus figures by its own
+rules at the next nightly.
 
 The same steps by hand, outside the 07:10 and 19:10 UTC windows. A nightly can take more than an
 hour. The last one is over when `grep ===== refresh.log | tail -1`, run in `deploy/`, says `done`:

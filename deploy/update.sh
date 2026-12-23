@@ -54,7 +54,8 @@ git() { setsid --wait git "$@"; }
 # Caddy's file, the landing page and the nightly's script are used straight from the folder, so a pull
 # changes them. When there is no update after all, the folder returns to the commit it was at. In
 # `git pull && deploy/update.sh` the pull comes before this script, and it has to on a server without
-# the script. So what was pulled by hand in the last ten minutes counts as a part of the update.
+# the script. So what was pulled by hand in the last ten minutes counts as a part of the update,
+# unless an app has got a container since: then somebody has put it in by hand as well.
 #
 # Git's log of the folder says where that was, the newest first:
 #   0f99176... HEAD@{1766455200} pull: Fast-forward
@@ -70,12 +71,13 @@ where_from() {
   now=$(date +%s)
   CAME_FROM=
   while read -r commit at by; do
-    [[ $by != pull* ]] || (( now - ${at//[!0-9]/} >= 600 )) || continue
+    at=${at//[!0-9]/}
+    [[ $by != pull* ]] || (( now - at >= 600 )) || made_since "$at" || continue
     CAME_FROM=${CAME_FROM:-$commit}
     case "$by" in
       "update.sh: "*"from "*)
         [ "${worked:-${by##* }}" = "${by##* }" ] || return   # that may have been the way back to it
-        if [ -z "$worked" ] && { [[ $by != *undo* ]] || made_since "${at//[!0-9]/}"; } && got_to_the_end; then
+        if [ -z "$worked" ] && { [[ $by != *undo* ]] || made_since "$at"; } && got_to_the_end; then
           ! nightly_runs || return   # its views have to wait, so all of it does
           [[ $by == *--back* ]] || name_the_way_back
           this_serves
@@ -166,6 +168,7 @@ stop_here() {
   undo ||
     more=$'\n'"!! Some of what an update has changed is not back yet. Run this again later, to finish that."
   start_what_is_missing
+  [ -z "$more" ] || note "undo, from $CAME_FROM"   # again: what has just been started is not by hand
   [ "$STAGE" -lt "$CONTAINERS" ] || patience=180   # they have just started
   for app in $APPS; do
     wait_for "orbital-$app" "$patience" || silent+=" $app"
@@ -187,7 +190,7 @@ give_up() { stop_here "$* $unchanged"; }
 # while bash reads a $( ), a quote in there can make it lose its place, and the script just ends.
 stopped()         { give_up "Stopped."; }
 stopped_at_last() { stop "Stopped. Both apps run the new version. The next run does the steps that are left."; }
-stopped_back()    { stop "Stopped. Nothing has changed."; }
+stopped_back()    { stop "Stopped. Both apps run what they ran before."; }
 
 quietly() {   # what a command has to say is of interest only when it fails
   local out
@@ -537,10 +540,10 @@ back() {
   local app
   one_at_a_time
   where_from
-  code_back   # what a `git pull` right before this has brought is not what runs, and is not wanted now
+  code_back   # what a `git pull` right before this has brought does not run yet, and is not wanted now
   if nightly_runs; then
     [[ $unfinished == *--back* ]] || stop_here "$nightly"
-    clear_what_was_cut_off   # the next --back finishes this one, but an app may be away until then
+    clear_what_was_cut_off   # the next --back finishes this one; an app that is away comes back now
     # shellcheck disable=SC2086
     quietly $DC up -d --no-build --no-recreate
     stop "$nightly"

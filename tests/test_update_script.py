@@ -44,7 +44,7 @@ fi
 # under the name it has. One that has stopped has "exited" behind its image. The settings that `up`
 # gives them are those of the commit that the folder is at. With $OWN_SETTINGS a version answers only
 # with the settings of its commit, also in a trial if that says "always". Without the database no app
-# answers, and no script works.
+# answers, and no script works. With $SLOW_UP it takes more than a second, as the real one always does.
 DOCKER = CALLED + """
 [ -z "$HANGUP" ] || kill -HUP "$PPID"
 database() { grep -qsv " exited$" "$STATE/runs/db"; }
@@ -85,6 +85,7 @@ case "$*" in
     done ;;
   "compose up "*" caddy" | "compose up "*" db") echo "sha256:0 ${!#}" > "$STATE/runs/${!#}" ;;
   "compose up "*)
+    [ -z "$SLOW_UP" ] || command -p sleep 1.1
     [[ $* == *" --no-deps "* ]] || { echo "sha256:0 db" > "$STATE/runs/db"; echo "sha256:0 caddy" > "$STATE/runs/caddy"; }
     [[ $* == *" --no-recreate" ]] || cp "$STATE/commit" "$STATE/settings"
     for app in oei-api exo-api; do
@@ -188,7 +189,7 @@ class Server:
             timeout=60, env={"PATH": f"{self.bin}:{os.environ['PATH']}", "STATE": str(self.state),
                              **dict.fromkeys(("BREAK", "CTRL_C", "DEAD", "DEAD_LATER", "FORGOTTEN",
                                               "HANGUP", "NIGHTLY", "NEW_SCRIPT", "OWN_SETTINGS",
-                                              "BUSY", "ONCE"), ""),
+                                              "SLOW_UP", "BUSY", "ONCE"), ""),
                              "STATUS": "exited 0", **env}, start_new_session=True,
             # as a terminal does: tests that run in the background have it ignored
             preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
@@ -213,11 +214,10 @@ class Server:
         containers got their settings from, and whose views the database computes the bus figures by."""
         return [(self.state / name).read_text().strip() for name in ("commit", "settings", "views")]
 
-    def up(self, *apps, seconds_later=0):
+    def up(self, *apps):
         """`docker compose up` by hand."""
         for app in apps:
-            runs = shutil.copy(self.state / "images" / f"{app}:latest", self.state / "runs" / app)
-            os.utime(runs, (time.time() + seconds_later,) * 2)
+            shutil.copy(self.state / "images" / f"{app}:latest", self.state / "runs" / app)
         shutil.copy(self.state / "commit", self.state / "settings")
 
     def called(self, part):
@@ -392,7 +392,7 @@ def test_ctrl_c_while_the_folder_returns_waits_too(server):
 def test_ctrl_c_before_it_goes_back_changes_nothing(server):
     server.run()
     done = server.run("--back", CTRL_C="image inspect")
-    assert done.returncode == 1 and done.stdout == "\n!! Stopped. Nothing has changed.\n"
+    assert done.returncode == 1 and done.stdout == "\n!! Stopped. Both apps run what they ran before.\n"
     assert server.serves() == server.would_start() == NEW
 
 
@@ -917,6 +917,7 @@ class Cloned(Server):
     def pull(self, minutes_ago=0):
         """By hand."""
         self.git(self.space, "pull", "-q", GIT_COMMITTER_DATE=f"@{int(time.time()) - 60 * minutes_ago} +0000")
+        (self.state / "commit").write_text(self.git(self.space, "log", "-1", "--format=%s"))
 
     def at(self):
         assert not self.git(self.space, "status", "--short")
@@ -1102,13 +1103,15 @@ def test_that_goes_for_every_next_run(cloned, args, env, code):
 
 
 @pytest.mark.parametrize("env", [
-    {"NIGHTLY": "yes"}, {"BREAK": "reset -q --keep"}, {"BREAK": "tag orbital/exo-api:running"},
-    {"BREAK": "compose up"}, {"BREAK": "apply_metrics.py"}], ids=lambda env: " ".join(env.values()))
+    {"NIGHTLY": "yes"}, {"BREAK": "reset -q --keep"}, {"BREAK": "tag orbital/oei-api:running"},
+    {"BREAK": "tag orbital/exo-api:running"}, {"BREAK": "docker tag"}, {"BREAK": "compose up"},
+    {"BREAK": "apply_metrics.py"}], ids=lambda env: " ".join(env.values()))
 def test_it_is_undone_later_when_that_does_not_work(cloned, env):
+    """The app without a container gets one all the same, and that is not a repair by hand."""
     cloned.pull()
     cloned.run(CTRL_C="compose up", SIGNAL="KILL")
     half_replaced(cloned)
-    done = cloned.run(**{"NOW": "07 00", **env})
+    done = cloned.run(**{"NOW": "07 00", "SLOW_UP": "yes", **env})
     assert LATER in done.stdout
     assert cloned.at() == (cloned.new if "reset" in env.get("BREAK", "") else cloned.november)
     # the nightly runs inside the containers, and with one of the names `up` would make a mix
@@ -1390,16 +1393,25 @@ def test_a_pull_right_before_going_back_is_not_wanted(cloned):
     all_is(cloned, *BACK)
 
 
+def build(cloned, version, *apps):
+    for app in apps:
+        cloned.push(app, f"{version}-{app}")
+        (cloned.state / f"images/{app}:latest").write_text(f"sha256:9-{app} {version}-{app}\n")
+
+
 def repaired_by_hand(cloned, *apps):
-    """An update failed, and a part of its undo as well. Then somebody has put the repair in, by the
-    steps of the README."""
+    """Three days ago an update failed, and a part of its undo as well. Now somebody puts the repair
+    in, by the steps of the README, and has not come to the last one, which is `up`."""
     assert cloned.pull() or cloned.run().returncode == 0
     cloned.push("exo-api", "newer-exo-api")
     cloned.commit("{ newer }\n")
-    assert LATER in cloned.run(BREAK="apply_metrics.py").stdout
-    for app in apps:
-        cloned.push(app, f"repaired-{app}")
-        (cloned.state / f"images/{app}:latest").write_text(f"sha256:9-{app} repaired-{app}\n")
+    then = time.time() - 3 * 86400
+    done = cloned.run(BREAK="apply_metrics.py", GIT_COMMITTER_DATE=f"@{int(then)} +0000")
+    assert LATER in done.stdout and cloned.serves() == NEW
+    for app in APPS:
+        os.utime(cloned.state / "runs" / app, (then,) * 2)
+    cloned.push("exo-api", "new-exo-api")
+    build(cloned, "repaired", *apps)
 
 
 REFUSED = pytest.mark.parametrize("env", [{"NOW": "07 00"}, {"BREAK": "compose build"}, {}],
@@ -1414,30 +1426,56 @@ def test_a_repair_by_hand_is_not_undone(cloned, minutes_ago, stopped, env):
     repaired_by_hand(cloned, *APPS)
     repaired = cloned.commit("{ repaired }\n")
     cloned.pull(minutes_ago)
-    cloned.up(*APPS, seconds_later=60)
-    os.utime(cloned.state / "runs/oei-api")   # one may have been there before
+    cloned.up(*APPS)
     with open(cloned.state / "runs/exo-api", "a") as runs:
         runs.write(stopped)
-    os.utime(cloned.state / "runs/exo-api", (time.time() + 60,) * 2)
     done = cloned.run(**env)
     assert CUT_OFF not in done.stdout and done.returncode == (1 if env else 0)
     assert cloned.serves() == cloned.would_start() == ["repaired-oei-api", "repaired-exo-api"]
     assert (cloned.state / "views").read_text() == "repaired-oei-api\n"
-    # a pull within ten minutes of a run that is refused is taken back, whoever made it
-    assert cloned.at() == (cloned.new if env and minutes_ago == 9 else repaired)
+    assert cloned.at() == repaired
     # and the way back is the version before the repair
     assert cloned.run("--back").returncode == 0 and cloned.serves() == NEW
 
 
 @REFUSED
-def test_nor_is_one_that_only_the_other_repository_has(cloned, env):
-    """No pull in this folder tells of it, and the first app is the one from before the update."""
-    repaired_by_hand(cloned, "exo-api")
-    cloned.up("exo-api", seconds_later=60)
+@pytest.mark.parametrize("repaired", APPS)
+def test_nor_is_one_of_a_single_app(cloned, repaired, env):
+    """The other one is that from before the update. No pull in this folder tells of a repair that only
+    the other repository has."""
+    repaired_by_hand(cloned, repaired)
+    cloned.up(repaired)
     done = cloned.run(**env)
     assert CUT_OFF not in done.stdout and done.returncode == (1 if env else 0)
-    assert cloned.serves() == cloned.would_start() == [NEW[0], "repaired-exo-api"]
+    assert cloned.serves() == cloned.would_start() == [
+        app.replace(f"new-{repaired}", f"repaired-{repaired}") for app in NEW]
     assert cloned.run("--back").returncode == 0 and cloned.serves() == NEW
+
+
+@pytest.mark.parametrize("args, env", [
+    ((), {"NOW": "07 00"}), ((), {"BREAK": "compose build"}), (("--back",), {}),
+    (("--back",), {"NIGHTLY": "yes"})])
+def test_nor_does_an_update_by_hand_lose_its_folder(cloned, args, env):
+    """Its pull was some minutes ago, and would count as a part of this one otherwise."""
+    cloned.pull(minutes_ago=3)
+    build(cloned, "new", *APPS)
+    cloned.up(*APPS)
+    done = cloned.run(*args, **env)
+    assert done.returncode == 1 and "The folder is back" not in done.stdout
+    assert cloned.serves() == NEW and cloned.at() == cloned.new
+
+
+def test_so_it_can_come_back_with_its_settings(cloned):
+    """When the version from before does not run any more. Both apps were down after that."""
+    assert cloned.pull() or cloned.run().returncode == 0
+    cloned.commit("{ newer }\n")
+    cloned.pull(minutes_ago=3)
+    build(cloned, "newer", *APPS)
+    cloned.up(*APPS)
+    done = cloned.run("--back", OWN_SETTINGS="always", STATUS="restarting 3", DEAD_LATER="old-oei-api")
+    assert done.returncode == 1 and "The newer one is back." in done.stdout
+    assert "No answer" not in done.stdout
+    all_is(cloned, ["newer-oei-api", "newer-exo-api"], ["newer", "newer", "newer-oei-api"])
 
 
 def test_nor_does_that_lose_the_newer_version(cloned):
@@ -1489,6 +1527,15 @@ def test_what_was_pulled_by_hand_before_that_stays(cloned, args, env):
     done = cloned.run(*args, BREAK=lacks, **env)
     assert done.returncode == 1 and cloned.at() == cloned.new
     # and so Caddy gets the settings for its new file
+    assert cloned.calls[-1] == "docker compose up -d --no-deps --no-build caddy"
+
+
+def test_and_when_the_version_from_before_runs_already(cloned):
+    cloned.pull()
+    assert cloned.run(DEAD_LATER="new-exo-api").returncode == 1
+    cloned.pull(minutes_ago=11)
+    done = cloned.run("--back", BREAK="compose exec -T caddy caddy validate")
+    assert "already" in done.stdout and cloned.at() == cloned.new
     assert cloned.calls[-1] == "docker compose up -d --no-deps --no-build caddy"
 
 

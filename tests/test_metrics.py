@@ -181,12 +181,20 @@ def test_a_page_and_the_new_views_do_not_wait_for_each_other(one_column_more, mo
 
 
 @pytest.mark.db
+def test_when_they_do_the_page_is_not_the_one_to_go(db_conn):
+    """A page about one manufacturer reads the two rankings in an order of its own."""
+    assert db_conn.execute("SELECT %s::interval < current_setting('deadlock_timeout')::interval / 2",
+                           (apply_metrics.LOCK_TIMEOUT,)).fetchone() == (True,)
+
+
+@pytest.mark.db
 def test_who_reads_one_when_it_is_replaced_gets_the_old_or_the_new(
         one_column_more, monkeypatch, capsys):
     """A page that stays with one is waited for, and nothing is computed twice for that."""
     statements, read = apply_metrics._statements, []
     monkeypatch.setattr(apply_metrics, "_statements", lambda sql: read.append(sql) or statements(sql))
     with get_autocommit_conn() as reader, get_conn() as slow:
+        reader.execute("SET statement_timeout = '20s'")   # it waits for ever if nobody gives way
         slow.execute("SELECT 1 FROM v_bus_sat LIMIT 1")
         run = threading.Thread(target=apply_metrics.apply,
                                args=(one_column_more, build_bus.DEFINITIONS))
@@ -201,6 +209,27 @@ def test_who_reads_one_when_it_is_replaced_gets_the_old_or_the_new(
             run.join(20)
         assert not run.is_alive() and not _has_it(reader)
     assert sum("CREATE MATERIALIZED VIEW" in sql for sql in read) == 1
+
+
+@pytest.mark.db
+def test_one_that_only_the_newer_version_has_goes_with_them(one_column_more):
+    """It reads one of them, which could not be dropped otherwise."""
+    one_column_more.execute("CREATE VIEW zz_newer AS SELECT count(*) FROM v_bus_sat")
+    try:
+        apply_metrics.apply(one_column_more, build_bus.DEFINITIONS)
+        assert not _has_it(one_column_more)
+        assert one_column_more.execute("SELECT to_regclass('zz_newer')").fetchone() == (None,)
+    finally:
+        one_column_more.execute("DROP VIEW IF EXISTS zz_newer")
+
+
+@pytest.mark.db
+def test_one_that_was_not_there_comes_with_them(one_column_more):
+    """A version can add a view and change the columns of another."""
+    one_column_more.execute("DROP VIEW v_bus_benchmarks_bus")
+    apply_metrics.apply(one_column_more, build_bus.DEFINITIONS)
+    assert not _has_it(one_column_more)
+    one_column_more.execute("SELECT 1 FROM v_bus_benchmarks_bus LIMIT 1")
 
 
 @pytest.fixture

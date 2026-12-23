@@ -34,7 +34,8 @@ def apply_definitions(conn) -> None:
     The version number arrives with a deploy, but the views only change when somebody runs
     scripts/apply_metrics.py. Without this the first build after a deploy would publish the old
     figures under the new version, and at the turn of a month it would freeze them that way."""
-    # sat_daily is the one that nothing here drops. By another, what is missing would never return.
+    # It asks for sat_daily, which nothing here drops. A view that can be missing would never return,
+    # because without it the database would seem to have none of them.
     if conn.execute("SELECT to_regclass('sat_daily') IS NOT NULL").fetchone()[0]:
         apply_metrics.apply(conn, DEFINITIONS)
 

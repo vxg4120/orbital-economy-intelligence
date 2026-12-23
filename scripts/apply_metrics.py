@@ -21,14 +21,16 @@ executed one at a time, each its own simple query, each genuinely autocommitted.
 Replacing a view takes it out of use for a moment. A backup (pg_dump) keeps the views in use for as
 long as it runs, and whoever wants to read a view queues behind the statement that waits for it. So
 a file whose view is in use gives up after LOCK_TIMEOUT, which lets the readers through, and starts
-again, for up to WAIT_S seconds.
+again, for up to WAIT_S seconds. It gives up well before PostgreSQL, after a second, throws out one
+of two that wait for each other. That would mostly be a page, which can read two of the views in
+another order than they are replaced in.
 
 CREATE OR REPLACE VIEW can only add columns, and only behind the others. So the version from before
 an added one could not put its own view back (deploy/update.sh --back, and its nightly after that).
 Then all views of that file and of those behind it are made anew: in a schema of their own first,
 because mv_bus_behavior_sat, which reads three of them, takes a while to compute, and from there they
 take the place of the old ones at once. It is one transaction, so a run that is cut off leaves the
-old ones.
+old ones. What somebody has granted a role of their own on the old ones has to be granted again.
 """
 
 import pathlib
@@ -45,7 +47,7 @@ from scripts import migrate
 
 METRICS_DIR = pathlib.Path(__file__).resolve().parent.parent / "metrics"
 METRICS_FILES = ["caggs.sql", "benchmark_views.sql", "bus_benchmarks.sql", "space_weather.sql"]
-LOCK_TIMEOUT = "2s"
+LOCK_TIMEOUT = "300ms"
 WAIT_S = 900.0
 CREATES = re.compile(r"CREATE (?:OR REPLACE )?((?:MATERIALIZED )?VIEW) (?:IF NOT EXISTS )?(\w+)").match
 
@@ -73,7 +75,8 @@ def _apply_anew(conn, filenames: list[str], in_use: tuple) -> None:
 
     def take_their_place():
         with conn.transaction():
-            # The outermost first, as a page opens them. Otherwise each could wait for the other.
+            # The outermost first, as whoever reads that one opens them, or the two could wait for
+            # each other.
             for kind, name in reversed(views):
                 conn.execute(f"DROP {kind} IF EXISTS public.{name} CASCADE")
             for kind, name in views:
