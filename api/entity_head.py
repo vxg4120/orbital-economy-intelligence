@@ -55,6 +55,7 @@ from api.routers.satellites import (
     _conflict_attributes,
     decay_precision,
     ending,
+    gcat_alone,
     how_it_ended,
     other_names,
     owner_note,
@@ -221,6 +222,8 @@ def satellite_description(row: dict, conflicts: list[str], names: list[str]) -> 
     status = (row.get("canonical_status") or "").upper()
     if status == "DECAYED":
         sentences.append(ending(row))
+        if gcat_alone(row)[1]:  # said better than "The catalogs disagree on its status."
+            conflicts = [a for a in conflicts if a != "status"]
     else:
         if status and status != "UNKNOWN":
             sentences.append(f"Status: {status.lower()}.")
@@ -272,9 +275,12 @@ def satellite_head(row: dict, origin: str, site_name: str) -> EntityHead:
     if row.get("operator_class") and row.get("operator_name"):
         ld["mentions"] = {"@type": "Organization", "name": display_name(row["operator_name"]),
                           "url": f"{origin}/operators/{row['operator_id']}"}
+    unsure, listed = gcat_alone(row) if row.get("canonical_status") == "DECAYED" else (False, False)
     card = share_card.satellite_card(
         row, conflicts, owner=_owner(row, owned_by="", short=True), how=how_it_ended(row),
         known=decay_precision(row.get("decay_date"), claims),
+        doubt=("SATCAT still lists it in orbit" if listed else
+               "How it ended is uncertain in GCAT" if unsure else None),
         where=place(row.get("orbit_center"), row.get("orbit_type")))
     return EntityHead(title, description, path, ld, card=card)
 

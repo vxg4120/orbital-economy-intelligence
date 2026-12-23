@@ -257,6 +257,19 @@ describe("the identity card", () => {
     expect(card()).not.toContain("2023-01-01");
   });
 
+  it("gives what is gone no owner after its decay date", async () => {
+    const timeline = () =>
+      [...host.querySelectorAll(".panel")].find((p) => p.textContent!.startsWith("Ownership timeline"))!.textContent;
+    vi.mocked(getSatellite).mockResolvedValue(detail({}));
+    await open("/resolver/10321");
+    expect(timeline()).toContain("the owner on record, and since when");
+    vi.mocked(getSatellite).mockResolvedValue(
+      detail({}, { canonical_status: "DECAYED", decay_date: "2007-01-11", decay_precision: "day" }),
+    );
+    await reload();
+    expect(timeline()).toContain("the owner on record, up to its decay date");
+  });
+
   it("has one line for a status that stayed the same", async () => {
     vi.mocked(getSatellite).mockResolvedValue(
       detail({

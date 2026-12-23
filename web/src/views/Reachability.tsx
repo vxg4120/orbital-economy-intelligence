@@ -33,7 +33,7 @@ import {
   whyNoPasses,
   type Spot,
 } from "../lib/reach";
-import { operatorName, plural } from "../lib/stories";
+import { decayDate, operatorName, plural } from "../lib/stories";
 import { Panel } from "../components/Panel";
 import { StatusBadge } from "../components/StatusBadge";
 import { Async, EmptyState, ErrorState, Loading } from "../components/States";
@@ -639,7 +639,7 @@ function NextPasses({
           {looking ? (
             <Loading label="Looking it up" rows={3} />
           ) : sat && hasLanded(sat.decay_date) ? (
-            <p className="reach-line">{cameDown(name, sat.decay_date)}</p>
+            <p className="reach-line">{cameDown(name, decayDate(sat))}</p>
           ) : spot ? (
             <SatDetail key={norad} norad={norad} spot={spot} minElev={minElev} />
           ) : flies ? (
@@ -672,7 +672,7 @@ function Matches({
   if (found.error) return <ErrorState message={found.error} onRetry={found.reload} />;
   if (found.loading || !found.data) return <Loading label="Searching" rows={3} />;
   const { results, truncated } = found.data;
-  const landed = results.filter((r): r is Hit & { decay_date: string } => hasLanded(r.decay_date));
+  const landed = results.filter((r) => hasLanded(r.decay_date));
   let line: string;
   if (flying.length > 0) {
     line = `${plural(flying.length, "satellite")} to choose from.`;
@@ -681,7 +681,7 @@ function Matches({
   } else if (landed.length > 0) {
     line =
       landed.length === 1
-        ? cameDown(landed[0].canonical_name, landed[0].decay_date)
+        ? cameDown(landed[0].canonical_name, decayDate(landed[0]))
         : `All ${fmtInt(landed.length)} matches count as decayed, so this page has no passes for them.`;
   } else if (results.length > 0) {
     line = "What matches has no NORAD number, and passes are looked up by that number.";

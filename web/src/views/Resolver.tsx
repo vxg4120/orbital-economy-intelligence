@@ -18,7 +18,7 @@ import { useRevealDetail } from "../hooks/useRevealDetail";
 import { useSearchBox } from "../hooks/useSearchBox";
 import { satelliteTitle, useDocumentTitle } from "../seo";
 import { fmtDate, fmtDateTime, fmtNum, fmtYear } from "../lib/format";
-import { longDate, monthYear, operatorName, plural } from "../lib/stories";
+import { decayDate, longDate, operatorName, plural } from "../lib/stories";
 import { Panel } from "../components/Panel";
 import { StatusBadge } from "../components/StatusBadge";
 import { SourceBadge } from "../components/SourceBadge";
@@ -50,12 +50,6 @@ export function hitsLabel(found: SearchResponse | null): string {
     give it that date (released_from_iss in identity/normalize.py). */
 export function releasedFromIss(cospar: string | null): boolean {
   return (cospar ?? "").startsWith("1998-067") && cospar !== "1998-067A";
-}
-
-/** A decay date as exactly as a catalog gives it: "June 1966", "2023". */
-export function decayDate(s: Pick<SatelliteSummary, "decay_date" | "decay_precision">): string {
-  if (s.decay_date && s.decay_precision === "month") return monthYear(s.decay_date);
-  return s.decay_precision === "year" ? fmtYear(s.decay_date) : fmtDate(s.decay_date);
 }
 
 /** When Space-Track expects the object down, and how old that prediction is, in the words of the

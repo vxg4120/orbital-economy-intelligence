@@ -46,9 +46,9 @@ SPACEX = {"operator_id": 3, "canonical_name": "SpaceX", "country": "US",
 STARLINK = json.loads((_ROOT / "web/src/api/fixtures/starlink.json").read_text(encoding="utf-8"))
 
 
-def _sat(conflicts=(), owner="NASA", how="reentered", known="day", **over):
+def _sat(conflicts=(), owner="NASA", how="reentered", known="day", doubt=None, **over):
     return share_card.satellite_card({**ISS, **over}, list(conflicts), owner=owner, how=how,
-                                     known=known, today=TODAY)
+                                     known=known, doubt=doubt, today=TODAY)
 
 
 def _op(**over):
@@ -109,6 +109,15 @@ def test_a_card_says_what_became_of_it_no_more_exactly_than_it_is_known(
     # the days between two dates are the time in orbit only for what came down on a known day
     assert _shown(card)[2:] == [end]
     assert said in alt(card)
+
+
+def test_a_doubt_about_the_end_stands_where_the_catalogs_do_not_contradict_each_other():
+    gone = {"canonical_status": "DECAYED", "decay_date": dt.date(1986, 11, 13),
+            "how": "broke up in orbit", "doubt": "SATCAT still lists it in orbit"}
+    card = _sat(**gone)
+    assert (card.note, card.disagrees) == ("SATCAT still lists it in orbit", True)
+    assert alt(card).endswith("; broke up on Nov 13, 1986. SATCAT still lists it in orbit.")
+    assert _sat(["status"], **gone).note == "The catalogs disagree on its status"
 
 
 def test_a_satellite_gone_without_a_date_is_no_longer_in_orbit():

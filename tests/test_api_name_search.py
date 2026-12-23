@@ -20,6 +20,7 @@ with warnings.catch_warnings():
 
 from api.deps import get_db
 from api.routers import satellites
+from tests.claimfix import seed_claim
 
 MIGRATION = (Path(__file__).resolve().parent.parent
              / "db" / "migrations" / "0033_satellite_name_search.sql")
@@ -62,6 +63,24 @@ def _search(client, q):
 
 def _ids(body):
     return [row["satellite_id"] for row in body["results"]]
+
+
+@pytest.mark.db
+def test_a_row_says_how_exactly_its_decay_date_is_known(client, plant, db_conn):
+    """Reachability prints the date from here: "January 1, 2025" for a satellite of which GCAT
+    knows the year only."""
+    year, day, up = (plant(f"Zzvoyager {n}") for n in (1, 2, 3))
+    with db_conn.cursor() as cur:
+        cur.execute("INSERT INTO ingest_run (source, endpoint, started_at, status) "
+                    "VALUES ('gcat', 'satcat.tsv', now(), 'ok') RETURNING ingest_run_id")
+        run = cur.fetchone()["ingest_run_id"]
+        for sat, value in ((year, "2025?"), (day, "2025 Jan  1")):
+            cur.execute("UPDATE satellite SET decay_date = '2025-01-01' WHERE satellite_id = %s",
+                        (sat,))
+            seed_claim(cur, sat, "gcat", "decay_date", value, run, key=f"Szz{sat}")
+    rows = _search(client, "zzvoyager")["results"]
+    assert {r["satellite_id"]: r["decay_precision"] for r in rows} == {
+        year: "year", day: "day", up: None}
 
 
 @pytest.mark.db

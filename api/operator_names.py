@@ -46,7 +46,8 @@ def display_name(canonical: str) -> str:
     return ENGLISH_NAMES.get(canonical, canonical)
 
 
-# With this, `org` has GCAT's names for the organisation with a code, from its newest list.
+# With this, `org` has GCAT's names for the organisation with a code, from its newest list. A few
+# there have a code and no name.
 ORG_JOIN = """
 LEFT JOIN LATERAL (
     SELECT g.short_name, g.name, g.e_name FROM raw_gcat_orgs g
@@ -61,5 +62,6 @@ def company_names(listed: str | None, org: dict) -> list[str]:
     more than the code ("LMSC"), so the full one goes before it, or a name that
     identity/manufacturer_aliases.yml gives it, which stays."""
     gcats = [(org.get(key) or "").strip() for key in ("short_name", "name", "e_name")]
-    first = [gcat_org_name(org)] if listed in gcats else []
-    return list(dict.fromkeys([*first, *(plain_name(n) for n in (listed, *gcats) if n)]))
+    first = [gcat_org_name(org)] if listed and listed in gcats else []
+    names = [*first, *(plain_name(n) for n in (listed, *gcats) if n)]
+    return list(dict.fromkeys(filter(None, names)))

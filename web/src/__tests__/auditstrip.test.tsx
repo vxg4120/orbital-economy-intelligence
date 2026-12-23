@@ -78,7 +78,7 @@ describe("Kuiper milestone", () => {
   });
   it("lists parts that add up to the number deployed", () => {
     const shown = parts(render(summary));
-    expect(shown.map(([label]) => label)).toEqual(["at shell", "raising", "deorbited", "other"]);
+    expect(shown.map(([label]) => label)).toEqual(["at shell", "raising", "decayed", "other"]);
     expect(shown.reduce((sum, [, n]) => sum + n, 0)).toBe(summary.kuiper_milestone.deployed_total);
   });
   it("says what the other satellites are, and only when there are some", () => {
@@ -88,7 +88,7 @@ describe("Kuiper milestone", () => {
     // none left over, and an older API that does not send the field
     for (const other of [0, undefined]) {
       const none = render(withParts({ other }));
-      expect(parts(none).map(([label]) => label)).toEqual(["at shell", "raising", "deorbited"]);
+      expect(parts(none).map(([label]) => label)).toEqual(["at shell", "raising", "decayed"]);
       expect(text(none)).not.toContain("Other:");
     }
   });

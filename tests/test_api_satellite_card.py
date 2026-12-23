@@ -15,7 +15,7 @@ from psycopg.rows import dict_row
 
 with warnings.catch_warnings():
     warnings.simplefilter("ignore")
-    from api.routers import satellites
+    from api.routers import buses, satellites
 
 from api.operator_names import company_names, display_name
 from tests.claimfix import seed_claim
@@ -138,6 +138,10 @@ def test_the_card_says_how_exactly_the_decay_date_is_known(card, dates, resolved
     # a wreck: decayed to this site, and in orbit to SATCAT
     ("DECAYED", {"gcat": "C", "satcat": "-"}, {"gcat": "2007 Jan 11"},
      "It broke up in orbit on 2007-01-11, and SATCAT still lists it in orbit."),
+    # and the element sets of Iridium 33 are younger than the day it broke up
+    ("INACTIVE", {"gcat": "C", "satcat": "-"}, {"gcat": "2007 Jan 11"}, None),
+    ("DECAYED", {"gcat": "R", "satcat": "+"}, {"gcat": "2007 Jan 11?"},
+     "It reentered on 2007-01-11 (uncertain in GCAT), but SATCAT still lists it in orbit."),
     # the badge and the date are on the card already, and no catalog says more
     ("DECAYED", {"satcat": "D"}, {"satcat": "2007-01-11"}, None),
     ("DECAYED", {"gcat": "E", "satcat": "D"}, {"gcat": "1985 Sep 13", "satcat": "2007-01-11"}, None),
@@ -246,6 +250,34 @@ def test_the_card_names_the_owners_behind_each_catalogs_codes(card, db_conn):
 
 
 @pytest.mark.db
+def test_a_makers_page_and_the_card_give_the_companys_full_name(card, db_conn):
+    """The page of Lockheed Martin listed "LMSC · LMSC", a code and an abbreviation of it."""
+    with db_conn.cursor() as cur:
+        cur.execute("WITH r AS (INSERT INTO ingest_run (source, endpoint, started_at, status) "
+                    "VALUES ('gcat', 'orgs.tsv', now(), 'ok') RETURNING ingest_run_id) "
+                    "INSERT INTO raw_gcat_orgs (code, short_name, name, ingest_run_id) "
+                    "SELECT 'ZZM', 'ZZ Maker, Works 2', 'ZZ Second Works of the Maker', "
+                    "ingest_run_id FROM r")
+    answer = card(maker="ZZM")
+    assert [a["meaning"] for a in answer["assertions"]] == ["ZZ Second Works of the Maker"]
+
+    def listed():
+        return [(o["code"], o["org_name"], o["fleet_total"])
+                for o in buses.detail_payload(db_conn, "zzm", "manufacturer")["orgs"]]
+
+    assert listed() == [("ZZM", "ZZ Second Works of the Maker", 1)]
+    # one that GCAT lists by its code alone
+    with db_conn.cursor() as cur:
+        cur.execute("UPDATE raw_gcat_orgs SET short_name = '', name = NULL WHERE code = 'ZZM'")
+        cur.execute("UPDATE satellite_bus SET manufacturer_org_name = '' "
+                    "WHERE manufacturer_code = 'ZZM'")
+    assert listed() == [("ZZM", None, 1)]
+    nameless = satellites.detail(answer["satellite"]["satellite_id"], db=db_conn)
+    assert (nameless["built"]["maker"], nameless["built"]["maker_unit"]) == ("ZZ Maker", None)
+    assert [a["meaning"] for a in nameless["assertions"]] == [None]
+
+
+@pytest.mark.db
 def test_the_card_says_who_built_it(card):
     answer = card(maker="ZZM")
     assert answer["built"] == {
@@ -284,6 +316,9 @@ def test_the_card_names_the_company_that_built_it_not_only_its_group(org, group,
      ["ISRO Satellite Centre, Bangalore", "ISAC", "ISRO Space Applications Centre"]),
     ("Zz", (None, None, None), ["Zz"]),  # GCAT's list has it no more
     (None, (None, None, None), []),
+    # a code and no name, and one whose full name is a blank
+    ("", ("", None, " "), []),
+    ("Zz", ("Zz", " ", None), ["Zz"]),
 ])
 def test_a_maker_goes_by_its_full_name(listed, own, names):
     org = dict(zip(("short_name", "name", "e_name"), own, strict=True))

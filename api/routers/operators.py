@@ -28,6 +28,7 @@ from api.deps import get_db
 from api.operator_names import ENGLISH_NAMES
 from api.place import AWAY_SQL, PLACE_JOIN
 from api.routers.congestion import operator_exposure
+from api.routers.satellites import with_precision
 
 router = APIRouter(prefix="/operators", tags=["operators"])
 
@@ -347,4 +348,4 @@ def fleet(
             "ORDER BY launch_date DESC NULLS LAST, satellite_id LIMIT %(limit)s OFFSET %(offset)s",
             params,
         )
-        return {"rows": cur.fetchall(), "total": total}
+        return {"rows": with_precision(cur, cur.fetchall()), "total": total}

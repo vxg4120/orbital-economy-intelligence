@@ -43,7 +43,8 @@ vi.mock("../api/client", async (original) => {
     canonical_name: `Satellite ${n}`,
     object_type: n === 91 ? "ROCKET_BODY" : "PAYLOAD",
     launch_date: "2024-06-08",
-    decay_date: n > 90 ? "2025-12-28" : null,
+    decay_date: n === 102 ? "2025-01-01" : n > 90 ? "2025-12-28" : null,
+    decay_precision: n === 102 ? "year" : n > 90 ? "day" : null,
     canonical_status: n > 90 ? "DECAYED" : "ACTIVE",
   }));
   return {
@@ -298,6 +299,8 @@ describe("the fleet of an operator", () => {
     expect(rows()[0].textContent).toBe(
       "Satellite 101NORAD 40101 · launched 2024-06-08 · decay date 2025-12-28Decayed",
     );
+    // of the next one GCAT knows the year only
+    expect(rows()[1].textContent).toContain(" · decay date 2025Decayed");
   });
 
   it("is narrowed to a status by a tab that carries its count", async () => {

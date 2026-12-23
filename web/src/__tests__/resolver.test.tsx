@@ -7,10 +7,10 @@ import {
   BuiltBy,
   ResultsList,
   collapseStatusHistory,
-  decayDate,
   hitsLabel,
   reentryPrediction,
 } from "../views/Resolver";
+import { decayDate } from "../lib/stories";
 
 const noop = () => {};
 const row: SatelliteSummary = {

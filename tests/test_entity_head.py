@@ -197,30 +197,112 @@ def test_the_day_an_object_broke_up_is_not_the_day_it_came_down():
     assert "It is no longer in orbit (1992-07-20 in the catalogs)." in _description(row)
 
 
-@pytest.mark.parametrize("status", ["C", "E?"])
-def test_a_wreck_that_is_still_tracked_has_not_left_orbit(status):
+@pytest.mark.parametrize("status, doubt", [("C", ""), ("E?", " (uncertain in GCAT)")])
+def test_a_wreck_that_is_still_tracked_has_not_left_orbit(status, doubt):
     # Fengyun 1C: hit by a missile in January 2007, and still in orbit in SATCAT
     row = _gone(status, "2007 Jan 11", None, dt.date(2007, 1, 11))
     broke_up = "It broke up in orbit on 2007-01-11"
     assert f"{broke_up}." in _description(row)  # SATCAT counts this one as decayed as well
     of_gcat = [c for c in row["claims"] if c["source"] == "gcat"]
     row["claims"] = [*of_gcat, _claim("satcat", "status", "-")]
-    assert f"{broke_up}, and SATCAT still lists it in orbit." in _description(row)
+    assert f"{broke_up}{doubt}, and SATCAT still lists it in orbit." in _description(row)
     row["claims"] = of_gcat  # SATCAT has never had it
-    assert f"{broke_up}." in _description(row)
+    assert f"{broke_up}{doubt}." in _description(row)
+
+
+_LISTED = "but SATCAT still lists it in orbit."
 
 
 @pytest.mark.parametrize("status, gcat, satcat, resolved, sentence", [
-    # NORAD 40652
-    ("R?", "2023?", None, dt.date(2023, 1, 1), "It reentered in 2023."),
+    # NuLIoN, Enhanced CRYSTAL 2105 and HETE 2 in December 2026
+    ("R", "2024 Oct 13", "+", dt.date(2024, 10, 13),
+     f"It reentered on 2024-10-13 according to GCAT, {_LISTED}"),
+    ("D", "2008 Nov 18?", "-", dt.date(2008, 11, 18),
+     f"It reentered on 2008-11-18 (uncertain in GCAT), {_LISTED}"),
+    ("R", "2025?", "-", dt.date(2025, 1, 1),
+     f"It reentered in 2025 (uncertain in GCAT), {_LISTED}"),
+    # a doubt about a date that the page does not give
+    ("R", "2010 Q3?", "-", None, f"It reentered according to GCAT, {_LISTED}"),
+    ("R?", "2010 Q3?", "-", None, f"It reentered (uncertain in GCAT), {_LISTED}"),
+    ("L", "2024 Oct 13", "?", dt.date(2024, 10, 13),
+     f"It landed on 2024-10-13 according to GCAT, {_LISTED}"),
+    ("F", "2024 Oct 13?", "+", dt.date(2024, 10, 13),
+     f"It is no longer in orbit (2024-10-13, uncertain in GCAT), {_LISTED}"),
+    ("F", "2024 Oct 13", "+", dt.date(2024, 10, 13),
+     f"It is no longer in orbit (2024-10-13 in the catalogs), {_LISTED}"),
+    # SATCAT has never had it
+    ("F?", None, None, None, "It is no longer in orbit (uncertain in GCAT)."),
+    ("R", "2024 Oct 13", None, dt.date(2024, 10, 13), "It reentered on 2024-10-13."),
+    ("R?", "2023?", None, dt.date(2023, 1, 1), "It reentered in 2023 (uncertain in GCAT)."),
+])
+def test_an_end_that_only_gcat_reports_is_told_as_that(status, gcat, satcat, resolved, sentence):
+    """13 of 16 satellites whose status the catalogs dispute read "It reentered on 2008-11-18.",
+    where GCAT itself puts a "?" and SATCAT has them in orbit (review of 2026-12-23)."""
+    claims = [_claim("gcat", "status", status), _claim("gcat", "decay_date", gcat),
+              _claim("satcat", "status", satcat)]
+    row = {**ISS, "canonical_status": "DECAYED", "decay_date": resolved,
+           "claims": [c for c in claims if c["value"]], "gcat_decay_keys": ["S25544"]}
+    head = entity_head.satellite_head(row, ORIGIN, SITE)
+    assert f" {sentence}" in head.description
+    # said better than "The catalogs disagree on its status."
+    assert "disagree" not in head.description
+    assert head.card.note == (
+        "The catalogs disagree on its status" if satcat in ("+", "-")  # "?" contradicts nothing
+        else "SATCAT still lists it in orbit" if satcat
+        else "How it ended is uncertain in GCAT" if "uncertain" in sentence
+        else "No disagreement between the catalogs is recorded")
+
+
+def test_a_message_of_space_track_confirms_the_end_before_satcat_does():
+    row = {**ISS, "canonical_status": "DECAYED", "decay_date": dt.date(2024, 10, 13),
+           "gcat_decay_keys": ["S25544"],
+           "claims": [_claim("gcat", "status", "R?"), _claim("gcat", "decay_date", "2024 Oct?"),
+                      _claim("satcat", "status", "+"),
+                      _claim("spacetrack_decay", "decay_date", "2024-10-13")]}
+    assert ("It reentered on 2024-10-13. The catalogs disagree on its status."
+            in _description(row))
+
+
+def test_satcats_own_word_on_a_lander_is_not_held_against_it():
+    row = {**ISS, "canonical_status": "DECAYED", "orbit_center": "MO", "orbit_type": "LAN",
+           "decay_date": dt.date(2024, 2, 22),
+           "claims": [_claim("gcat", "status", "L?"), _claim("gcat", "decay_date", "2024 Feb 22"),
+                      _claim("satcat", "status", "+")]}
+    assert "It landed on the Moon on 2024-02-22. " in _description(row)
+    # a date that is GCAT's alone keeps its mark
+    row["claims"][1] = _claim("gcat", "decay_date", "2024 Feb 22?")
+    assert "It landed on the Moon on 2024-02-22 (uncertain in GCAT). " in _description(row)
+
+
+def test_a_rocket_body_that_satcat_lists_in_orbit_is_no_agreement():
+    """SATCAT gives a rocket body or a piece of debris no status at all, so nothing contradicts
+    GCAT's "exploded", and the picture said "No disagreement between the catalogs is recorded"
+    under a page that says SATCAT still lists it in orbit (Ariane H8, NORAD 16615)."""
+    row = {**ISS, "canonical_status": "DECAYED", "object_type": "ROCKET_BODY",
+           "decay_date": dt.date(1986, 11, 13), "gcat_decay_keys": ["S25544"],
+           "claims": [_claim("gcat", "status", "E"),
+                      _claim("gcat", "decay_date", "1986 Nov 13 1940"),
+                      _claim("satcat", "object_type", "R/B")]}
+    head = entity_head.satellite_head(row, ORIGIN, SITE)
+    assert "It broke up in orbit on 1986-11-13, and SATCAT still lists it in orbit." in (
+        head.description)
+    assert (head.card.note, head.card.disagrees) == ("SATCAT still lists it in orbit", True)
+
+
+@pytest.mark.parametrize("status, gcat, satcat, resolved, sentence", [
+    # SATCAT has these as decayed too, and no date, so GCAT's doubt about its own stands
+    ("R?", "2023?", None, dt.date(2023, 1, 1), "It reentered in 2023 (uncertain in GCAT)."),
+    ("R?", "2023", None, dt.date(2023, 1, 1), "It reentered in 2023."),
     ("R", "1966 Jun", None, dt.date(1966, 6, 1), "It reentered in June 1966."),
-    ("L", "1966 Jun?", None, dt.date(1966, 6, 1), "It landed in June 1966."),
-    ("TX", "2023?", None, dt.date(2023, 1, 1), "It is no longer in orbit (2023 in the catalogs)."),
+    ("L", "1966 Jun?", None, dt.date(1966, 6, 1), "It landed in June 1966 (uncertain in GCAT)."),
+    ("TX", "2023?", None, dt.date(2023, 1, 1),
+     "It is no longer in orbit (2023, uncertain in GCAT)."),
     ("F", "1966 Jun", None, dt.date(1966, 6, 1),
      "It is no longer in orbit (June 1966 in the catalogs)."),
     # SATCAT gives the day that GCAT does not
     ("R", "1966 Jan", "1966-01-30", dt.date(1966, 1, 30), "It reentered on 1966-01-30."),
     ("R", "1966 Jan", "1966-01-01", dt.date(1966, 1, 1), "It reentered on 1966-01-01."),
+    ("R?", "1966 Jan 30?", "1966-01-30", dt.date(1966, 1, 30), "It reentered on 1966-01-30."),
 ])
 def test_a_date_is_said_no_more_exactly_than_a_catalog_gives_it(status, gcat, satcat, resolved,
                                                                 sentence):

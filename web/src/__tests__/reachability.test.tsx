@@ -67,7 +67,7 @@ const schedule = (passes: object[]) => async (lat: number, lon: number, norad: n
     attribution: "SatNOGS",
   }) as never;
 
-const hit = (norad: number, name: string, decay_date: string | null = null) => ({
+const hit = (norad: number, name: string, decay_date: string | null = null, decay_precision?: "year") => ({
   satellite_id: norad * 10,
   norad_id: norad,
   cospar_id: null,
@@ -75,6 +75,7 @@ const hit = (norad: number, name: string, decay_date: string | null = null) => (
   object_type: "payload",
   launch_date: null,
   decay_date,
+  decay_precision,
   operator_name: "Zhongguo Weixing Wangluo Jituan YG",
   canonical_status: decay_date ? "decayed" : "active",
 });
@@ -83,6 +84,8 @@ const CATALOG = [
   hit(49044, "ISS (NAUKA)"),
   hit(4256, "ISS (OLD)", "1978-02-01"),
   hit(6, "SPUTNIK", "1958-01-04"),
+  hit(26561, "HETE 2", "2025-01-01", "year"),
+  hit(24645, "HETE 1", "2002-04-07"),
 ];
 
 let host: HTMLDivElement;
@@ -260,6 +263,19 @@ describe("one satellite", () => {
     // the search it came from is gone, and the reader goes on at its name
     expect(field("Choose a satellite").value).toBe("");
     expect(document.activeElement!.textContent).toBe("ISS (NAUKA)");
+  });
+
+  it("that came down is said to have, also when nothing else matches", async () => {
+    await open(HOME);
+    await type("Choose a satellite", "HETE");
+    expect(text()).toContain("All 2 matches count as decayed, so this page has no passes for them.");
+    // no more exactly than a catalog says when, here and once it is chosen
+    const year = "HETE 2 counts as decayed (2025 in the catalogs), so this page has no passes for it.";
+    await type("Choose a satellite", "HETE 2");
+    expect(text()).toContain(year);
+    await type("Choose a satellite", "26561");
+    await enter("Choose a satellite");
+    expect([address, host.querySelector(".reach-chosen .reach-line")?.textContent]).toEqual([`${HOME}&norad=26561`, year]);
   });
 
   it("is chosen by its number at once", async () => {

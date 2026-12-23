@@ -146,6 +146,11 @@ describe("a satellite without passes", () => {
     expect(get("ODYSSEUS counts as decayed (2024-02-22 in the catalogs)")).toBe(
       "ODYSSEUS counts as decayed (February 22, 2024 in the catalogs), so this page has no passes for it.",
     );
+    // GCAT knows of HETE 2 only that it was in 2025
+    expect(get("HETE 2 (FREEDOM) counts as decayed (2025 in the catalogs)")).toBe(
+      "HETE 2 (FREEDOM) counts as decayed (2025 in the catalogs), so this page has no passes for it.",
+    );
+    expect(get("ONYX 5 counts as decayed (April 2022 in the catalogs)")).toContain("(April 2022 in the catalogs)");
     expect(get("no satellite with that norad id")).toBe("No satellite in the catalog has this NORAD number.");
     expect(get("no fresh elements for that norad id")).toContain("no element set from the last 14 days");
   });

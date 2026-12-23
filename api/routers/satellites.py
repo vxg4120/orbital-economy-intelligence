@@ -236,6 +236,27 @@ def decay_precision(decay_date, claims) -> str | None:
     return next((p for p in ("day", "month", "year") if p in given), "day")
 
 
+def with_precision(cur, rows: list[dict]) -> list[dict]:
+    """``rows`` of satellites, each with the ``decay_precision`` its card has. Only the first day of
+    a month can stand for all of it, so the claims are read for those dates alone."""
+    claims: dict[int, list] = {r["satellite_id"]: [] for r in rows
+                               if r["decay_date"] and r["decay_date"].day == 1}
+    if claims:
+        cur.execute("SELECT satellite_id, attribute, value FROM v_current_claim "
+                    "WHERE satellite_id = ANY(%s) AND attribute = 'decay_date'", (list(claims),))
+        for claim in cur.fetchall():
+            claims[claim["satellite_id"]].append(claim)
+    for r in rows:
+        r["decay_precision"] = decay_precision(r["decay_date"], claims.get(r["satellite_id"], []))
+    return rows
+
+
+def decay_day(decay_date, precision: str) -> str:
+    """A decay date as exactly as it is known: "2007-01-11", "January 2007" or "2007"."""
+    return {"day": f"{decay_date:%Y-%m-%d}", "month": f"{decay_date:%B %Y}",
+            "year": f"{decay_date:%Y}"}[precision]
+
+
 # What became of an object that counts as decayed, by GCAT's status for it (its "phases" page).
 # SATCAT's D and our DECAYED stand for all of it: a satellite that burned up, a capsule that
 # landed, a rover on Mars, and one that broke up, whose wreck can still be there.
@@ -245,13 +266,17 @@ _ENDINGS = {**dict.fromkeys(("R", "D", "S", "AS", "AR", "AR IN"), "reentered"),
             **dict.fromkeys(("C", "E"), _BROKE_UP)}
 
 
+def _said_by(source: str, row: dict) -> dict:
+    return {c["attribute"]: c["value"] for c in row.get("claims") or [] if c["source"] == source}
+
+
 def how_it_ended(row: dict) -> str | None:
     """What became of a satellite that counts as decayed: on another body SATCAT says which, and
     otherwise GCAT's status tells."""
     elsewhere = landing(row.get("orbit_center"), row.get("orbit_type"))
     if elsewhere:
         return elsewhere
-    gcat = {c["attribute"]: c["value"] for c in row.get("claims") or [] if c["source"] == "gcat"}
+    gcat = _said_by("gcat", row)
     how = _ENDINGS.get(gcat_phase(gcat.get("status") or ""))
     # GCAT dates the breakup itself, and what was left can have come down years later
     if how == _BROKE_UP and dates_disagree([row.get("decay_date"), gcat.get("decay_date")]):
@@ -259,22 +284,41 @@ def how_it_ended(row: dict) -> str | None:
     return how
 
 
+def gcat_alone(row: dict) -> tuple[bool, bool]:
+    """What speaks against the end of an object that counts as decayed by GCAT's word: whether GCAT
+    marks it or the date shown as uncertain ("R?", "2023?") and no other catalog gives it, and
+    whether SATCAT still lists the object in orbit."""
+    gcat, satcat = _said_by("gcat", row), _said_by("satcat", row)
+    dated = any(c["attribute"] == "decay_date" and c["source"] != "gcat"
+                for c in row.get("claims") or [])
+    # SATCAT is also the one that says what stands on another body
+    down = (dated or satcat.get("status") == "D"
+            or landing(row.get("orbit_center"), row.get("orbit_type")) is not None)
+    unsure = (not down and "?" in (gcat.get("status") or "")) or (
+        not dated and row.get("decay_date") is not None and "?" in (gcat.get("decay_date") or ""))
+    return unsure, bool(satcat) and not down
+
+
 def ending(row: dict) -> str:
-    """How a satellite's time in orbit ended, no more exactly than a catalog gives the date, for
-    its page and for the page's head. A wreck that SATCAT still tracks has not left orbit."""
+    """How a satellite's time in orbit ended, for its page and for the page's head: no more exactly
+    than a catalog gives the date, and with what speaks against it. A wreck that SATCAT still
+    tracks has not left orbit, and that is no contradiction."""
     how, day = how_it_ended(row), row.get("decay_date")
-    if day is None:
-        return f"It {how or 'is no longer in orbit'}."
-    claims = row.get("claims") or []
-    known = decay_precision(day, claims)
-    when = {"day": f"{day:%Y-%m-%d}", "month": f"{day:%B %Y}", "year": f"{day:%Y}"}[known]
-    if how is None:
-        return f"It is no longer in orbit ({when} in the catalogs)."
-    satcat = {c["attribute"]: c["value"] for c in claims if c["source"] == "satcat"}
-    tracked = how == _BROKE_UP and satcat and not (
-        satcat.get("decay_date") or satcat.get("status") == "D")
-    return (f"It {how} {'on' if known == 'day' else 'in'} {when}"
-            f"{', and SATCAT still lists it in orbit' if tracked else ''}.")
+    unsure, listed = gcat_alone(row)
+    known = decay_precision(day, row.get("claims") or [])
+    when = decay_day(day, known) if known else None
+    aside = ["uncertain in GCAT"] if unsure else []
+    if how:
+        said = how + (f" {'on' if known == 'day' else 'in'} {when}" if when else "")
+    else:
+        said = "is no longer in orbit"
+        aside = ([when, *aside] if aside else [f"{when} in the catalogs"]) if when else aside
+    said += f" ({', '.join(aside)})" if aside else ""
+    if listed:
+        said += (", and" if how == _BROKE_UP else
+                 ", but" if unsure or not how else " according to GCAT, but")
+        said += " SATCAT still lists it in orbit"
+    return f"It {said}."
 
 
 # When Space-Track expects a satellite `s` to come down (docs/specs/spacetrack-reentry-
@@ -394,7 +438,8 @@ def search(db=Depends(get_db), q: str = Query(..., min_length=1)):
                 (value,),
             )
             rows = cur.fetchall()
-    return {"results": rows[:SEARCH_LIMIT], "truncated": len(rows) > SEARCH_LIMIT}
+        shown = with_precision(cur, rows[:SEARCH_LIMIT])
+    return {"results": shown, "truncated": len(rows) > SEARCH_LIMIT}
 
 
 # Downsample a long daily series into at most this many points (averaging consecutive rows into

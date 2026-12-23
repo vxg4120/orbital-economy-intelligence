@@ -28,7 +28,7 @@ import { useSearchBox } from "../hooks/useSearchBox";
 import { operatorTitle, useDocumentTitle } from "../seo";
 import { fmtDate, fmtInt, fmtRangeEnd } from "../lib/format";
 import { REGIME_ORDER, statusMeta } from "../lib/status";
-import { operatorName } from "../lib/stories";
+import { decayDate, operatorName } from "../lib/stories";
 import { Panel } from "../components/Panel";
 import { StatTile } from "../components/StatTile";
 import { Cell, DataTable, Pager, pastTheEnd, type Column, type SortSpec } from "../components/DataTable";
@@ -597,7 +597,7 @@ function fleetFacts(s: FleetSatellite): string {
       ? null
       : s.object_type.toLowerCase().replace("_", " "),
     s.launch_date ? `launched ${fmtDate(s.launch_date)}` : null,
-    s.canonical_status === "DECAYED" && s.decay_date ? `decay date ${fmtDate(s.decay_date)}` : null,
+    s.canonical_status === "DECAYED" && s.decay_date ? `decay date ${decayDate(s)}` : null,
   ]
     .filter(Boolean)
     .join(" · ");

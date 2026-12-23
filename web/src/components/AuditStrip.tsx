@@ -87,7 +87,7 @@ function KuiperMilestone({ summary }: { summary: AuditSummary }) {
         <div className="kuiper__legend">
           <LegendDot label="at shell" n={k.at_shell} tone="active" />
           <LegendDot label="raising" n={k.raising} tone="signal" />
-          <LegendDot label="deorbited" n={k.deorbited} tone="decayed" />
+          <LegendDot label="decayed" n={k.deorbited} tone="decayed" />
           {k.other ? <LegendDot label="other" n={k.other} tone="other" /> : null}
           <span className="hint kuiper__note">
             At shell: within 15 km of 630 km.

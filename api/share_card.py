@@ -178,12 +178,13 @@ def _end(day: dt.date, how: str | None, known: str | None) -> Fact:
 
 
 def satellite_card(row: dict, conflicts: list[str], *, owner: str | None = None,
-                   how: str | None = None, known: str | None = None, where: str | None = None,
-                   today: dt.date | None = None) -> Card:
+                   how: str | None = None, known: str | None = None, doubt: str | None = None,
+                   where: str | None = None, today: dt.date | None = None) -> Card:
     """The card for one satellite, from the row its page head is made of and what the head reads
-    from it: ``owner`` in the head's words, ``how`` its time in orbit ended and how exactly that
-    day is ``known`` ("day", "month" or "year"), and ``where`` it is if not around Earth
-    (api/place.py)."""
+    from it: ``owner`` in the head's words, ``how`` its time in orbit ended, how exactly that day
+    is ``known`` ("day", "month" or "year") and what there is to ``doubt`` about it, and ``where``
+    it is if not around Earth (api/place.py). A doubt can stand where the catalogs do not
+    contradict each other: SATCAT gives a rocket body no status that could."""
     today = today or dt.datetime.now(dt.UTC).date()
     status = (row.get("canonical_status") or "UNKNOWN").upper()
     label, color = STATUS.get(status, (status.capitalize(), STATUS["UNKNOWN"][1]))
@@ -229,8 +230,8 @@ def satellite_card(row: dict, conflicts: list[str], *, owner: str | None = None,
         line=" · ".join(filter(None, (
             kind, owner, None if decayed or not where else where.removeprefix("is ")))),
         facts=tuple(facts[:4]),
-        note=_note(conflicts),
-        disagrees=bool(conflicts),
+        note=doubt if doubt and not conflicts else _note(conflicts),
+        disagrees=bool(conflicts or doubt),
         catalogs=tuple(name for name, prefix, _ in _CATALOGS
                        if any(s.startswith(prefix) for s in sources)),
         figure=orbit,

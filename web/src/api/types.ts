@@ -73,8 +73,8 @@ export interface SatelliteSummary {
   /** On a search row: the name that matched, when it is not the one shown; absent from an older
       API. */
   matched_name?: string | null;
-  /** On the card: how exactly decay_date is known (GCAT's "2023?" is kept as 2023-01-01); absent
-      from an older API. */
+  /** How exactly decay_date is known (GCAT's "2023?" is kept as 2023-01-01); absent from an older
+      API. */
   decay_precision?: "day" | "month" | "year" | null;
   /** On the card: what GCAT leaves open about the owner it names; absent from an older API. */
   owner_note?: string | null;
