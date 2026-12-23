@@ -1178,7 +1178,8 @@ export interface StoriesResponse {
    What the newest catalog reads changed on this site, against the reads before them. */
 export interface ChangesFeed {
   source: "satcat" | "gcat" | "spacetrack_decay";
-  as_of: string; // the UTC day of its newest read
+  run?: number; // the number of its newest read; an API of before nights were kept has none
+  as_of: string; // the UTC day of that read
   since: string | null; // the day of the read before it; null when no value was replaced
   opened: number; // values it had not given before
   left_out: "bulk" | "other_night" | null; // why the groups hold nothing from it; null: they do
@@ -1194,7 +1195,7 @@ export interface ChangedObject {
 export interface ChangesGroup<T extends ChangedObject> {
   total: number;
   payloads: number;
-  rows: T[]; // at most ten, payloads first
+  rows: T[]; // payloads first; at most ten, except on the page of a night
 }
 
 export type CatalogedObject = ChangedObject & { launched: string | null };
@@ -1212,6 +1213,29 @@ export interface ChangesResponse {
   renamed: ChangesGroup<RenamedObject>;
   status: ChangesGroup<StatusChange>;
   reentered: ChangesGroup<ReenteredObject>;
+}
+
+/** GET /api/nights/{as_of}: a night the graph build kept, with all its rows. */
+export interface NightResponse extends ChangesResponse {
+  as_of: string;
+  told_at: string; // when what it says last changed
+  earlier: string | null; // the days of the nights beside it
+  later: string | null;
+}
+
+/** One line of GET /api/nights: how many of each group. */
+export interface NightInNumbers {
+  as_of: string;
+  since: string | null; // the read before, when that is not the day before
+  cataloged: number;
+  renamed: number;
+  status: number;
+  reentered: number;
+}
+
+export interface NightsResponse {
+  total: number;
+  rows: NightInNumbers[]; // newest first
 }
 
 /* ---- GET /api/starlink (api/routers/starlink.py) ----

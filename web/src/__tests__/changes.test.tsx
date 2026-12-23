@@ -147,18 +147,18 @@ describe("the lists", () => {
     };
     const ten = page(10);
     expect(ten.querySelectorAll("details a")).toHaveLength(5);
-    expect(ten.querySelectorAll("a")).toHaveLength(10);
+    expect(ten.querySelectorAll(".changes a")).toHaveLength(10);
     expect(ten.querySelector("details")?.open).toBe(false);
     expect(ten.querySelector("summary")?.textContent).toBe("5 more: Newly cataloged");
     expect(page(6).querySelector("details")).toBeNull();
-    expect(page(6).querySelectorAll("a")).toHaveLength(6);
+    expect(page(6).querySelectorAll(".changes a")).toHaveLength(6);
   });
   it("tell two objects with one name apart in the link itself", () => {
     const host = document.createElement("div");
     const [first] = base.cataloged.rows;
     const rows = [first, { ...first, satellite_id: 1, cospar_id: "2026-232A" }];
     host.innerHTML = html({ ...quiet, cataloged: { total: 2, payloads: 2, rows } });
-    expect([...host.querySelectorAll("a")].map((a) => a.textContent)).toEqual([
+    expect([...host.querySelectorAll(".changes a")].map((a) => a.textContent)).toEqual([
       "OBJECT A 2026-234A",
       "OBJECT A 2026-232A",
     ]);
@@ -190,6 +190,9 @@ describe("the lists", () => {
     expect(out).toContain("Nov 3, 1978");
     expect(out).toContain("1978-104B, rocket body");
     expect(html(base)).toContain("Oct 14<");
+  });
+  it("lead to every other night", () => {
+    expect(html(base)).toContain('<a class="story__more" href="/changes">');
   });
   it("are left out when they are empty", () => {
     const out = html({ ...quiet, renamed: base.renamed });

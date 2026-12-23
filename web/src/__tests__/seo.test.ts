@@ -5,6 +5,7 @@ import {
   applyRouteMeta,
   canonicalFor,
   metaFor,
+  nightTitle,
   operatorTitle,
   ROUTE_META,
   satelliteTitle,
@@ -28,6 +29,7 @@ describe("route table", () => {
       "/filings",
       "/starlink",
       "/reentries",
+      "/changes/:night?",
       "*",
     ]) {
       expect(patterns).toContain(p);
@@ -114,6 +116,10 @@ describe("entity titles", () => {
     expect(operatorTitle("Zhongguo Weixing Wangluo Jituan YG", "civil")).toBe(
       "China Satellite Network Group · Satellite operator · Orbital Economy Terminal",
     );
+  });
+  it("dates a night in full", () => {
+    // api/nights_head.py night_title writes the same (tests/test_nights.py)
+    expect(nightTitle("2026-12-02")).toBe("What changed on December 2, 2026 · Orbital Economy Terminal");
   });
   it("does not call an owner code a satellite operator", () => {
     expect(operatorTitle("United States", null)).toBe("United States · Orbital Economy Terminal");

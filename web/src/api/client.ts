@@ -27,6 +27,8 @@ import type {
   FleetSatellite,
   PendingFilingsResponse,
   LifeTrack,
+  NightResponse,
+  NightsResponse,
   OperatorDetail,
   OperatorRow,
   OperatorSort,
@@ -84,6 +86,7 @@ import reachabilityFixture from "./fixtures/reachability.json";
 import reachabilityPassesFixture from "./fixtures/reachability_passes.json";
 import storiesFixture from "./fixtures/stories.json";
 import changesFixture from "./fixtures/changes.json";
+import nightsFixture from "./fixtures/nights.json";
 import starlinkFixture from "./fixtures/starlink.json";
 import upcomingReentriesFixture from "./fixtures/reentries_upcoming.json";
 
@@ -720,6 +723,49 @@ export function getStories(): Promise<StoriesResponse> {
 export function getChanges(): Promise<ChangesResponse> {
   if (MOCK) return delay(changesFixture as ChangesResponse);
   return realGet<ChangesResponse>("/changes");
+}
+
+/** The same as a feed for a feed reader (api/routers/nights.py). The example data has none. */
+export const CHANGES_FEED = MOCK ? null : "/changes.xml";
+
+/** The nights that were kept, newest first, in numbers (api/routers/nights.py). */
+export function getNights(limit: number, offset = 0): Promise<NightsResponse> {
+  if (MOCK) {
+    const { total, rows } = nightsFixture as NightsResponse;
+    return delay({ total, rows: rows.slice(offset, offset + limit) });
+  }
+  return realGet<NightsResponse>("/nights", { limit, offset });
+}
+
+/** One of them, with all its rows. */
+export async function getNight(day: string): Promise<NightResponse> {
+  if (MOCK) return delay(mockNight(day));
+  return realGet<NightResponse>(`/nights/${encodeURIComponent(day)}`);
+}
+
+/** The one night of the example data, cut to the numbers its list gives for the others. */
+function mockNight(day: string): NightResponse {
+  const { rows } = nightsFixture as NightsResponse;
+  const at = rows.findIndex((n) => n.as_of === day);
+  if (at < 0) throw new ApiError(`404 no such night for /nights/${day}`, 404);
+  const c = changesFixture as ChangesResponse;
+  const cut = <T extends { rows: unknown[] }>(group: T, total: number): T => ({
+    ...group,
+    total,
+    payloads: total,
+    rows: group.rows.slice(0, total),
+  });
+  return {
+    as_of: day,
+    told_at: `${day}T20:41:00Z`,
+    earlier: rows[at + 1]?.as_of ?? null,
+    later: rows[at - 1]?.as_of ?? null,
+    feeds: c.feeds.map((f) => ({ ...f, as_of: day, since: f.since && rows[at].since })),
+    cataloged: cut(c.cataloged, rows[at].cataloged),
+    renamed: cut(c.renamed, rows[at].renamed),
+    status: cut(c.status, rows[at].status),
+    reentered: cut(c.reentered, rows[at].reentered),
+  };
 }
 
 /** The Starlink hub (api/routers/starlink.py): counts by name rule, as of the latest ingest. */

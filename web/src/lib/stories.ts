@@ -43,6 +43,11 @@ export function longDate(iso: string, ref?: string): string {
   return `${MONTHS[m - 1]} ${d}${sameYear ? "" : `, ${y}`}`;
 }
 
+/** "2026-10-10" -> "October 10, 2026". */
+export function fullDate(iso: string): string {
+  return `${longDate(iso)}, ${parts(iso)[0]}`;
+}
+
 /** "2026-10-10" -> "Oct 10". */
 export function shortDate(iso: string): string {
   const [, m, d] = parts(iso);

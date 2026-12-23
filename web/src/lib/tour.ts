@@ -30,9 +30,9 @@ const STEPS: DriveStep[] = [
   {
     element: '[data-tour="nav"]',
     popover: {
-      title: "Ten sections",
+      title: "Eleven sections",
       description:
-        "Overview is the front page. Resolver looks up one object, Conflicts shows where the catalogs disagree, Operators maps who owns what, and Review is where hard identity cases get a human verdict. Buses scores spacecraft platforms, Reachability shows what is overhead from a spot on Earth, and Filings is the FCC's queue of satellite applications that wait for a decision. Starlink counts the largest fleet, and Reentries lists what is predicted to come down next.",
+        "Overview is the front page. Resolver looks up one object, Conflicts shows where the catalogs disagree, Operators maps who owns what, and Review is where hard identity cases get a human verdict. Buses scores spacecraft platforms, Reachability shows what is overhead from a spot on Earth, and Filings is the FCC's queue of satellite applications that wait for a decision. Starlink counts the largest fleet, Reentries lists what is predicted to come down next, and Changes tells night by night what the catalogs changed.",
       side: "right",
       align: "start",
     },

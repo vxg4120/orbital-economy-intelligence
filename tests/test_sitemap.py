@@ -51,6 +51,7 @@ def test_the_sections_are_the_ones_caddy_served_with_the_same_hints():
         (f"{ORIGIN}/reachability", "daily", None),
         (f"{ORIGIN}/filings", "daily", None),
         (f"{ORIGIN}/reentries", "daily", None),
+        (f"{ORIGIN}/changes", "daily", None),
     ]
 
 
@@ -152,10 +153,10 @@ def test_numbered_parts_404_unless_the_sitemap_is_chunked(client_with, monkeypat
     assert client_with().get("/sitemap-1.xml").status_code == 404
     assert client_with().get("/sitemap-x.xml").status_code == 404
     monkeypatch.setattr(sitemap, "CHUNK", 6)
-    client = client_with(sats=range(1, 3))  # 10 sections + 2 entities: two parts
+    client = client_with(sats=[1])  # 11 sections + 1 entity: two parts
     assert ET.fromstring(client.get("/sitemap.xml").text).tag.endswith("sitemapindex")
-    assert len(_urls(client_with(sats=range(1, 3)).get("/sitemap-2.xml").text)) == 6
-    assert client_with(sats=range(1, 3)).get("/sitemap-3.xml").status_code == 404
+    assert len(_urls(client_with(sats=[1]).get("/sitemap-2.xml").text)) == 6
+    assert client_with(sats=[1]).get("/sitemap-3.xml").status_code == 404
 
 
 def test_head_is_answered_like_get(client_with):

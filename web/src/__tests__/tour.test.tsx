@@ -128,7 +128,7 @@ describe("the tour from the ? of a page", () => {
     await click(help);
     expect(step()).toBe("1 / 4");
     await click(next);
-    expect(document.querySelector(".driver-popover-title")!.textContent).toBe("Ten sections");
+    expect(document.querySelector(".driver-popover-title")!.textContent).toBe("Eleven sections");
     await click(next);
     expect(document.querySelector(".driver-popover-title")!.textContent).toBe("Start with the Resolver");
   });

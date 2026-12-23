@@ -28,6 +28,8 @@ const ReviewCase = lazy(() => import("./views/ReviewCase").then((m) => ({ defaul
 const Starlink = lazy(() => import("./views/Starlink").then((m) => ({ default: m.Starlink })));
 const Filings = lazy(() => import("./views/Filings").then((m) => ({ default: m.Filings })));
 const Reentries = lazy(() => import("./views/Reentries").then((m) => ({ default: m.Reentries })));
+const Changes = lazy(() => import("./views/Changes").then((m) => ({ default: m.Changes })));
+const Night = lazy(() => import("./views/Changes").then((m) => ({ default: m.Night })));
 const NotFound = lazy(() => import("./views/NotFound").then((m) => ({ default: m.NotFound })));
 
 const NAV = [
@@ -41,6 +43,7 @@ const NAV = [
   { to: "/filings", idx: "07", name: "Filings", end: false },
   { to: "/starlink", idx: "08", name: "Starlink", end: false },
   { to: "/reentries", idx: "09", name: "Reentries", end: false },
+  { to: "/changes", idx: "10", name: "Changes", end: false },
 ];
 
 function Clock() {
@@ -108,7 +111,7 @@ export default function App() {
   return (
     <div className="app">
       <RouteMeta />
-      {/* the first stop of the keyboard: past the tour and the ten views, on every page */}
+      {/* the first stop of the keyboard: past the tour and every view, on every page */}
       <a
         className="skip"
         href="#main"
@@ -190,6 +193,8 @@ export default function App() {
             <Route path="/filings" element={<Filings />} />
             <Route path="/starlink" element={<Starlink />} />
             <Route path="/reentries" element={<Reentries />} />
+            <Route path="/changes" element={<Changes />} />
+            <Route path="/changes/:night" element={<Night />} />
             <Route path="*" element={<NotFound />} />
           </Routes>
         </Suspense>

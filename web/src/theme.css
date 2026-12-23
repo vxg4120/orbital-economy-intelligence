@@ -532,6 +532,10 @@ button {
   color: var(--ink-faint);
   text-transform: uppercase;
 }
+/* a link there is as easy to hit as a line of text, without making the head taller */
+.panel__meta a {
+  padding: 7px 0;
+}
 .panel__body {
   padding: 14px;
 }
@@ -4293,7 +4297,7 @@ main:has(.state--loading, .state--skeleton):not(:has(.searchbar :focus)) > .colo
     column-gap: 24px;
   }
 }
-/* what changed last night: a list for each kind of change, folded after its first rows */
+/* what changed in a night: a list for each kind of change, folded after its first rows */
 .changes {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -4303,6 +4307,29 @@ main:has(.state--loading, .state--skeleton):not(:has(.searchbar :focus)) > .colo
   .changes {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+/* the list of nights has all its columns in sight on a phone: their heads take two lines there */
+@media (max-width: 560px) {
+  .nightlist .dtable tr:not(.dtable__group) > * {
+    padding-inline: 0 8px;
+  }
+  .nightlist .dtable tr:not(.dtable__group) > :first-child {
+    padding-left: 12px;
+  }
+  .nightlist .dtable thead th {
+    white-space: normal;
+    vertical-align: bottom;
+  }
+}
+/* a night's neighbours, beside its heading */
+.nights {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  font-size: var(--fs-sm);
+}
+.nights a {
+  padding: 6px 0;
 }
 .downlist__more > summary {
   width: fit-content;

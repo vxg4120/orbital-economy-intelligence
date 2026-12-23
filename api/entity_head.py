@@ -22,10 +22,13 @@ a noindex and a 404, as an unknown path is. A satellite id the nightly merged in
 error is not a miss: the route's generic head is served with a 200, as before this module
 existed.
 
-One page route without an id also gets a head of its own through the same lookup: /starlink,
-whose title, description, JSON-LD and prerendered body carry the live counts from the
-/api/starlink warm cache (api/starlink_head.py; no per-request read, and the route head on any
-database error or before the cache is warm).
+A night's page (/changes/2026-12-22) goes through the same lookup by its day: its body names the
+objects that were news that night (api/nights_head.py).
+
+Two pages without an id also get a head of their own. The title, description, JSON-LD and
+prerendered body of /starlink carry the live counts from the /api/starlink warm cache
+(api/starlink_head.py; no per-request read, and the route head on any database error or before the
+cache is warm). The body of /changes lists the last nights, from the warm cache of api/nights.py.
 
 Bus pages (/buses/:slug) keep their generic head: a cohort's numbers come from whole-catalog
 benchmark views and a retired slug can alias or archive (api/routers/buses.py), which is not one
@@ -45,7 +48,7 @@ from typing import Any
 import psycopg
 from psycopg.rows import dict_row
 
-from api import cache, share_card, starlink_head
+from api import cache, nights, nights_head, share_card, starlink_head
 from api.operator_names import display_name
 from api.place import HOST_JOIN, PLACE_JOIN, place
 from api.routers.satellites import (
@@ -384,28 +387,45 @@ def operator_head(row: dict, origin: str, site_name: str) -> EntityHead:
 
 # ---- lookup ---------------------------------------------------------------------------------
 
-# route pattern -> (param, SQL, head builder, merged-id SQL and path prefix, or None)
+def _number(raw: str) -> int | None:
+    """What the API's int path parameter accepts, less signs and spaces; ids are BIGINT."""
+    return int(raw) if raw.isascii() and raw.isdigit() and len(raw) <= 18 else None
+
+
+def _day(raw: str) -> dt.date | None:
+    """A day as the site writes it, 2026-12-22. The parser would take 20261222 as well."""
+    try:
+        day = dt.date.fromisoformat(raw)
+    except ValueError:
+        return None
+    return day if day.isoformat() == raw else None
+
+
+# route pattern -> (param, its reader, SQL, head builder, merged-id SQL and path prefix, or None)
 _ENTITY_ROUTES: dict[
-    str, tuple[str, str, Callable[[dict, str, str], EntityHead], tuple[str, str] | None]
+    str, tuple[str, Callable[[str], Any], str, Callable[[dict, str, str], EntityHead],
+               tuple[str, str] | None]
 ] = {
-    "/resolver/:satelliteId?": ("satelliteId", _SATELLITE_SQL, satellite_head,
+    "/resolver/:satelliteId?": ("satelliteId", _number, _SATELLITE_SQL, satellite_head,
                                 (_MERGED_SQL, "/resolver/")),
-    "/operators/:operatorId?": ("operatorId", _OPERATOR_SQL, operator_head, None),
+    "/operators/:operatorId?": ("operatorId", _number, _OPERATOR_SQL, operator_head, None),
+    "/changes/:night?": ("night", _day, nights.NIGHT_SQL, nights_head.night_head, None),
 }
 
-# route pattern -> page head provider: a route with no id whose head carries live numbers
-# (origin, site name, connect) -> EntityHead, or None for the route's generic head. The provider
-# owns its caching (the /starlink head reads the /api/starlink warm cache).
+# route pattern -> page head provider: for an address without an id whose head or body carries live
+# facts: (origin, site name, connect) -> EntityHead, or None for the route's generic head. The
+# provider owns its caching (the /starlink head reads the /api/starlink warm cache).
 _PAGE_ROUTES: dict[
     str, Callable[[str, str, Callable[[], psycopg.Connection]], EntityHead | None]
 ] = {
     starlink_head.PATH: starlink_head.page_head,
+    "/changes/:night?": nights_head.page_head,
 }
 
 Result = EntityHead | Moved | _NotFound
 
 _lock = threading.Lock()
-_cached: OrderedDict[tuple[str, int], tuple[float, Result]] = OrderedDict()
+_cached: OrderedDict[tuple[str, Any], tuple[float, Result]] = OrderedDict()
 
 
 def clear_cache() -> None:
@@ -433,22 +453,18 @@ def lookup(pattern: str, params: dict[str, str], origin: str, site_name: str,
            ) -> Result | None:
     """The head for an entity route's id: an EntityHead, Moved (a satellite merged into
     another; the caller redirects), NOT_FOUND, or None for "not an entity route, no id, or the
-    database could not answer" (the generic route head applies). A page route with live
-    numbers (/starlink) gets its provider's head, or None."""
-    page = _PAGE_ROUTES.get(pattern)
-    if page is not None:
-        return page(origin, site_name, connect or _connect)
+    database could not answer" (the generic route head applies). A page with live facts and no
+    id (/starlink, /changes) gets its provider's head, or None."""
     spec = _ENTITY_ROUTES.get(pattern)
-    if spec is None:
-        return None
-    param, sql, build, merged = spec
-    raw = params.get(param)
-    if raw is None:
-        return None
-    # what the API's int path parameter accepts, less signs and spaces; ids are BIGINT
-    if not (raw.isascii() and raw.isdigit()) or len(raw) > 18:
+    raw = params.get(spec[0]) if spec else None
+    if spec is None or raw is None:
+        page = _PAGE_ROUTES.get(pattern)
+        return page(origin, site_name, connect or _connect) if page else None
+    _, read, sql, build, merged = spec
+    entity_id = read(raw)
+    if entity_id is None:
         return NOT_FOUND
-    key = (pattern, int(raw))
+    key = (pattern, entity_id)
     now = time.monotonic()
     use_cache = cache.is_enabled()
     if use_cache:

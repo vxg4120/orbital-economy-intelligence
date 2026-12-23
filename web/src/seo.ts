@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { matchPath } from "react-router-dom";
 import seoRoutes from "../public/seo-routes.json";
-import { operatorName } from "./lib/stories";
+import { fullDate, operatorName } from "./lib/stories";
 
 /** What each route tells browsers, crawlers and share cards. The table itself lives in
  *  public/seo-routes.json so the API can read the same file from dist and write a correct head
@@ -184,6 +184,11 @@ export function operatorTitle(catalogName: string, operatorClass: string | null)
   return operatorClass === null
     ? `${name} · ${SITE_NAME}`
     : `${name} · Satellite operator · ${SITE_NAME}`;
+}
+
+/** The tab title of a night; api/nights_head.py night_title writes the same string. */
+export function nightTitle(day: string): string {
+  return `What changed on ${fullDate(day)} · ${SITE_NAME}`;
 }
 
 /** A view that knows more than the route table (a resolved satellite's name, an operator, a bus

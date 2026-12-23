@@ -54,8 +54,8 @@ NIGHT = dt.timedelta(hours=18)
 BULK_CLAIMS = 3000
 LISTED = 10  # rows per group; the totals count them all
 
-# feed:    each feed's newest read, whether it belongs to that night, and the newest claim an
-#          earlier read of the feed opened.
+# feed:    each feed's newest read, whether it belongs to that night (one that an earlier night has
+#          told does not, see build_changes), and the newest claim an earlier read of the feed opened.
 # opened:  the claims those reads opened. The table has no index on its runs, but a claim gets its
 #          number when it is recorded, so a read's claims all come after the feed's earlier ones:
 #          starting there reads a few thousand rows of the primary key instead of the table.
@@ -75,7 +75,8 @@ WITH night AS (
 ),
 feed AS MATERIALIZED (
     SELECT p.source, p.last_run, p.observed_at,
-           p.observed_at BETWEEN night.at - %(night)s AND night.at + %(night)s AS that_night,
+           p.observed_at BETWEEN night.at - %(night)s AND night.at + %(night)s
+               AND p.last_run <> ALL(%(told)s::bigint[]) AS that_night,
            (SELECT claim_id FROM claim WHERE source = p.source AND first_run < p.last_run
             ORDER BY claim_id DESC LIMIT 1) AS earlier
     FROM claim_progress p CROSS JOIN night
@@ -142,7 +143,7 @@ told AS (
 )
 SELECT (SELECT (at AT TIME ZONE 'UTC')::date FROM night) AS as_of,
        (SELECT jsonb_agg(jsonb_build_object(
-                   'source', r.source,
+                   'source', r.source, 'run', r.last_run,
                    'as_of', (r.observed_at AT TIME ZONE 'UTC')::date,
                    -- a claim is closed with the time of the read before the one that closed it
                    'since', (SELECT (max(d.observed_to) AT TIME ZONE 'UTC')::date FROM said d
@@ -217,7 +218,7 @@ def told(s: dict) -> dict[str, dict]:
     return out
 
 
-def first_rows(rows: Sequence[dict], n: int = LISTED) -> list[dict]:
+def first_rows(rows: Sequence[dict], n: int | None = LISTED) -> list[dict]:
     """The rows to list. Payloads come first, then the newest launch, and every launch gets a row
     before any gets a second, so that one launch of thirty Starlinks does not fill the list."""
     turns, taken = [], Counter()
@@ -231,7 +232,7 @@ def first_rows(rows: Sequence[dict], n: int = LISTED) -> list[dict]:
     return [r for *_, r in turns[:n]]
 
 
-def last_down(rows: Sequence[dict], n: int = LISTED) -> list[dict]:
+def last_down(rows: Sequence[dict], n: int | None = LISTED) -> list[dict]:
     """The reentries to list. They go by their date, newest first, and payloads first here too."""
     rows = sorted(rows, key=lambda r: r["name"])
     rows.sort(key=lambda r: r["date"], reverse=True)
@@ -244,9 +245,14 @@ def _group(rows: Sequence[dict], listed: list[dict]) -> dict:
     return {"total": len(rows), "payloads": payloads, "rows": listed}
 
 
-def build_changes(db: psycopg.Connection) -> dict:
+def build_changes(
+    db: psycopg.Connection, told_runs: Sequence[int] = (), listed: int | None = LISTED
+) -> dict:
+    """The newest night. ``told_runs`` are reads that are no news any more, whatever their hour, and
+    ``listed`` is how many rows of a group come along, None for all of them (api/nights.py)."""
     with db.cursor(row_factory=dict_row) as cur:
-        cur.execute(_CHANGES_SQL, {"feeds": list(FEEDS), "night": NIGHT, "bulk": BULK_CLAIMS})
+        cur.execute(_CHANGES_SQL, {"feeds": list(FEEDS), "night": NIGHT, "bulk": BULK_CLAIMS,
+                                   "told": list(told_runs)})
         found = cur.fetchone()
 
     groups: dict[str, list[dict]] = {k: [] for k in ("cataloged", "renamed", "status", "reentered")}
@@ -257,7 +263,7 @@ def build_changes(db: psycopg.Connection) -> dict:
         "as_of": found["as_of"].isoformat() if found["as_of"] else None,
         "feeds": sorted(found["feeds"] or [], key=lambda f: FEEDS.index(f["source"])),
         **{
-            group: _group(rows, (last_down if group == "reentered" else first_rows)(rows))
+            group: _group(rows, (last_down if group == "reentered" else first_rows)(rows, listed))
             for group, rows in groups.items()
         },
     }

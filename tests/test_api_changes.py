@@ -306,11 +306,12 @@ def test_an_evening_is_told_by_what_changed_on_the_site(two_evenings):
     body = two_evenings.payload()
     assert body["as_of"] == "2026-12-21"
     assert body["feeds"] == [
-        {"source": "satcat", "as_of": "2026-12-21", "since": "2026-12-20", "opened": 3,
+        {"source": "satcat", "run": 4, "as_of": "2026-12-21", "since": "2026-12-20", "opened": 3,
          "left_out": None},
         # nothing of GCAT's was replaced, so there is no earlier read to name
-        {"source": "gcat", "as_of": "2026-12-21", "since": None, "opened": 4, "left_out": None},
-        {"source": "spacetrack_decay", "as_of": "2026-12-21", "since": None, "opened": 1,
+        {"source": "gcat", "run": 5, "as_of": "2026-12-21", "since": None, "opened": 4,
+         "left_out": None},
+        {"source": "spacetrack_decay", "run": 6, "as_of": "2026-12-21", "since": None, "opened": 1,
          "left_out": None},
     ]
     assert body["cataloged"] == {"total": 1, "payloads": 1, "rows": [

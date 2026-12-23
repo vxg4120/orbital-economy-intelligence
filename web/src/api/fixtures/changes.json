@@ -3,6 +3,7 @@
   "feeds": [
     {
       "source": "satcat",
+      "run": 52310,
       "as_of": "2026-10-16",
       "since": "2026-10-15",
       "opened": 171,
@@ -10,6 +11,7 @@
     },
     {
       "source": "gcat",
+      "run": 52312,
       "as_of": "2026-10-16",
       "since": "2026-10-15",
       "opened": 24,
@@ -17,6 +19,7 @@
     },
     {
       "source": "spacetrack_decay",
+      "run": 52325,
       "as_of": "2026-10-16",
       "since": null,
       "opened": 4,
@@ -165,28 +168,32 @@
         "name": "Starlink V1.0-L3-12",
         "cospar_id": "2020-006M",
         "object_type": "PAYLOAD",
-        "date": "2026-10-14"
+        "date": "2026-10-14",
+        "decay_precision": "day"
       },
       {
         "satellite_id": 51798,
         "name": "Wenchang yi hao 01 xing",
         "cospar_id": "2022-019F",
         "object_type": "PAYLOAD",
-        "date": "2026-10-14"
+        "date": "2026-10-14",
+        "decay_precision": "day"
       },
       {
         "satellite_id": 61707,
         "name": "SITRO-AIS-42",
         "cospar_id": "2024-199AB",
         "object_type": "PAYLOAD",
-        "date": "2026-10-13"
+        "date": "2026-10-13",
+        "decay_precision": "day"
       },
       {
         "satellite_id": 26217001,
         "name": "Falcon 9 Stage 2",
         "cospar_id": "2026-224B",
         "object_type": "ROCKET_BODY",
-        "date": "2026-10-15"
+        "date": "2026-10-15",
+        "decay_precision": "day"
       }
     ]
   }
