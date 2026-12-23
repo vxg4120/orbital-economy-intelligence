@@ -62,6 +62,7 @@ case "$*" in
     [ -z "$FORGOTTEN" ] || { echo "content digest sha256:43a8: not found" >&2; exit 1; }
     echo "sha256:$RANDOM $(cut -d" " -f2- "$STATE/runs/${2#orbital-}") written-since" \
       > "$STATE/images/${3#orbital/}" ;;
+  "start orbital-"*) sed -i "s/ exited$//" "$STATE/runs/${2#orbital-}" ;;
   "ps "*"status=created"*) ls "$STATE/made" ;;
   "ps "*) ls "$STATE/made"; ls "$STATE/runs" | sed '/_/!s/^/orbital-/' ;;
   "rm "[!-]*) rm "$STATE/made/$2" ;;
@@ -262,6 +263,17 @@ def test_caddy_could_start_again_after_an_update_that_failed(server):
     assert server.called(lacks)
 
 
+@pytest.mark.parametrize("dead", ["new-exo-api", "new-exo-api old-exo-api"])
+def test_nor_does_it_lack_one_that_the_new_version_has_dropped(cloned, dead):
+    """By then it has the settings of the new version, and the file goes back."""
+    cloned.pull()
+    done = cloned.run(DEAD_LATER=dead, BREAK="compose exec -T caddy caddy validate")
+    assert done.returncode == 1 and cloned.at() == cloned.november
+    returned, settings, reloaded = (cloned.called(part)[-1] for part in (
+        "git -C .. reset", "compose up -d --no-deps --no-build caddy", "caddy reload"))
+    assert returned < settings < reloaded
+
+
 def test_the_tool_that_built_an_image_makes_no_difference(server):
     """The label with its version does, when the server has got a newer one since."""
     label = 'x "com.docker.compose.version":"%s"\n'
@@ -337,25 +349,103 @@ def test_what_was_cut_off_in_the_middle_is_put_right(server):
     assert server.serves() == OLD
 
 
-@pytest.mark.parametrize("cut_off", [Path.unlink, lambda app: app.write_text(
-    "sha256:1-exo-api old-exo-api exited\n")], ids=["without a container", "with one that has stopped"])
+def stopped(app):
+    app.write_text(app.read_text().rstrip() + " exited\n")
+
+
+@pytest.mark.parametrize("cut_off, start", [
+    (Path.unlink, "docker compose up -d --no-deps --no-build exo-api"),
+    (stopped, "docker start orbital-exo-api")], ids=["without a container", "with one that has stopped"])
 @pytest.mark.parametrize("env", [
     {"NOW": "07 00"}, {"BREAK": "git -C .. pull"}, {"BREAK": "compose build"},
     {"DEAD": "new-exo-api"}], ids=lambda env: " ".join(env.values()))
-def test_that_goes_for_a_next_one_that_does_not_get_so_far(server, cut_off, env):
+def test_that_goes_for_a_next_one_that_does_not_get_so_far(server, cut_off, start, env):
     """It says that both apps run, so both have to."""
     server.run(BREAK="compose up")
     cut_off(server.state / "runs/exo-api")
     done = server.run(**env)
     assert done.returncode == 1 and server.serves() == server.would_start() == OLD
     assert "exited" not in (server.state / "runs/exo-api").read_text()
+    assert done.stdout.count("!! exo-api was not running, and is started.\n") == 1
     # what serves goes on
-    ups = [server.calls[i] for i in server.called("compose up")]
-    assert ups == ["docker compose up -d --no-deps --no-build exo-api"]
-    # and when Docker cannot start it, that is there to read
-    cut_off(server.state / "runs/exo-api")
-    done = server.run(NOW="07 00", BREAK="compose up")
-    assert "broken on purpose\n!! exo-api does not run (see above).\n" in done.stdout
+    assert server.calls[server.called(start)[-1]] == start
+    assert len(server.called("compose up")) == ("up" in start)
+    # and it is not left to visitors to find out for the ten minutes of a build
+    assert not server.called("compose build") or server.called(start) < server.called("compose build")
+
+
+def test_one_without_a_container_gets_what_ran_and_not_what_was_to_come(server):
+    """The machine went down in the middle, before anything could go back."""
+    server.run(BREAK="compose up")
+    (server.state / "images/exo-api:latest").write_text("sha256:7 new-exo-api\n")
+    (server.state / "runs/exo-api").unlink()
+    server.run(NOW="07 00")
+    assert server.serves() == server.would_start() == OLD
+
+
+@pytest.mark.parametrize("env, why", [
+    ({"NOW": "07 00", "BREAK": "compose up"}, "broken on purpose"),
+    ({"NOW": "07 00", "DEAD_LATER": "old-exo-api"}, "orbital-exo-api does not answer."),
+    # where it tries at the beginning and at the end
+    ({"BREAK": "compose build", "DEAD_LATER": "old-exo-api"}, "orbital-exo-api does not answer.")])
+def test_when_it_cannot_be_started_that_is_there_to_read(server, env, why):
+    server.run(BREAK="compose up")
+    stopped(server.state / "runs/exo-api")
+    if "NOW" in env:
+        (server.state / "runs/exo-api").unlink()
+    done = server.run(**env)
+    assert why in done.stdout
+    assert done.stdout.endswith("\n!! No answer from: exo-api (see above).\n")
+
+
+def test_it_does_not_say_that_an_app_runs_when_docker_starts_it_again_and_again(server):
+    """Which is what the update was meant to repair, say."""
+    done = server.run(DEAD_LATER="old-exo-api", BREAK="compose build", STATUS="restarting 3")
+    assert done.stdout.endswith("Both apps still run the version from before.\n"
+                                "!! No answer from: exo-api (see above).\n")
+    assert not server.called("compose up")
+
+
+@pytest.mark.parametrize("went", [Path.unlink, stopped])
+def test_an_app_that_went_away_later_comes_back_as_it_was(server, went):
+    """Not in the version from before the last update, beside the other one in the new version."""
+    for args, version in ((), NEW), (("--back",), OLD):
+        assert server.run(*args).returncode == 0
+        went(server.state / "runs/exo-api")
+        assert server.run(NOW="07 00").returncode == 1
+        assert server.serves() == server.would_start() == version
+
+
+def test_one_that_was_installed_by_hand_since_does_too(server):
+    server.run()
+    (server.state / "images/exo-api:latest").write_text("sha256:3 by-hand\n")
+    (server.state / "runs/exo-api").write_text("sha256:3 by-hand exited\n")
+    server.run(NOW="07 00")
+    assert server.serves() == server.would_start() == ["new-oei-api", "by-hand"]
+
+
+@pytest.mark.parametrize("env", [{"NOW": "07 00"}, {"BREAK": "compose build"}])
+def test_but_not_a_version_that_did_not_answer(server, env):
+    """The machine went down while an update was on its way back from it."""
+    assert server.run(DEAD_LATER="new-exo-api").returncode == 1
+    (server.state / "runs/exo-api").write_text("sha256:4 new-exo-api exited\n")
+    done = server.run(DEAD_LATER="new-exo-api", **env)
+    assert server.serves() == server.would_start() == OLD
+    assert "No answer from" not in done.stdout
+
+
+def test_an_app_without_a_container_before_the_first_update(server):
+    """Only what was built last has a name then, and that is what `up` would start."""
+    (server.state / "runs/exo-api").unlink()
+    done = server.run(NOW="07 00")
+    assert "!! exo-api was not running, and is started.\n" in done.stdout
+    assert server.serves() == OLD
+    # or when nothing can start it: that is no reason not to repair it with the update
+    (server.state / "runs/exo-api").unlink()
+    done = server.run(BREAK="compose up -d --no-deps --no-build exo-api")
+    assert done.returncode == 0 and server.serves() == NEW
+    assert server.run("--back").returncode == 0
+    assert server.serves() == OLD
 
 
 def test_a_container_with_a_made_up_name_gets_its_own_back(server):
@@ -526,11 +616,15 @@ def test_it_keeps_clear_of_the_nightly(server):
 
 
 def test_it_starts_only_once(server):
-    with open(server.deploy / ".server-lock", "w") as lock:
+    # who had it stays in there, and the last one was a nightly
+    (server.deploy / ".server-lock").write_text("nightly\n")
+    server.run()
+    with open(server.deploy / ".server-lock") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        done = server.run()
-    assert done.returncode == 1 and not server.calls
-    assert "another update is running" in done.stdout
+        for args in (), ("--back",):
+            done = server.run(*args)
+            assert done.returncode == 1 and not server.calls
+            assert "Another update is running." in done.stdout
     assert server.run().returncode == 0
 
 
@@ -542,6 +636,58 @@ def test_the_nightly_waits_for_the_same_lock():
     assert lock.removeprefix("./") in (ROOT / "deploy/.gitignore").read_text().split()
 
 
+# The docker of a nightly: its first step takes as long as the test wants.
+SLOW = """#!/bin/bash
+[[ $* != *" oei-api python scripts/ingest_all.py" ]] || { touch "$STATE/begun"; until [ -e "$STATE/go" ]; do sleep .05; done; }
+"""
+
+
+@pytest.fixture
+def at_night(cloned, tmp_path):
+    """The real nightly-refresh.sh in the middle of its work, started from the folder."""
+    programs = tmp_path / "nightly"
+    programs.mkdir()
+    (programs / "docker").write_text(SLOW)
+    (programs / "docker").chmod(0o755)
+    shutil.copy(ROOT / "deploy/nightly-refresh.sh", tmp_path)
+    (tmp_path / "nightly-refresh.sh").rename(cloned.deploy / "nightly-refresh.sh")
+    running = subprocess.Popen(["bash", cloned.deploy / "nightly-refresh.sh"], env={
+        "PATH": f"{programs}:{os.environ['PATH']}", "STATE": str(cloned.state)})
+    try:
+        for _ in range(200):
+            if (cloned.state / "begun").exists():
+                break
+            time.sleep(.05)
+        (cloned.deploy / "nightly-refresh.sh").unlink()  # git would find it in the way of a pull
+        yield cloned
+    finally:
+        (cloned.state / "go").touch()
+        assert running.wait(timeout=20) == 0
+
+
+def test_the_nightly_needs_nothing_of_the_folder(at_night):
+    """So a pull by hand is taken back also when the lock says that one runs, as it does from the
+    second update on. Caddy's new file would stay beside a container without its settings."""
+    at_night.pull()
+    done = at_night.run()
+    assert done.returncode == 1 and "\n!! The nightly refresh is running, " in done.stdout
+    assert at_night.at() == at_night.november and at_night.serves() == OLD
+    at_night.pull()
+    assert "The nightly refresh is running, " in at_night.run("--back").stdout
+    assert not at_night.calls and at_night.at() == at_night.new
+
+
+def test_another_update_does(cloned):
+    """It builds from there, and returns it to the right commit itself."""
+    (cloned.deploy / ".server-lock").write_text("update\n")
+    cloned.pull()
+    with open(cloned.deploy / ".server-lock") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        done = cloned.run()
+    assert "\n!! Another update is running." in done.stdout
+    assert cloned.at() == cloned.new and not cloned.calls
+
+
 def test_a_full_disk_stops_it(server):
     done = server.run(FREE="4")
     assert done.returncode == 1 and "Less than 5 GB" in done.stdout
@@ -550,10 +696,11 @@ def test_a_full_disk_stops_it(server):
 
 def test_where_docker_does_not_have_the_apps_it_only_says_why(server):
     """On a laptop, say, or for a user who may not speak to Docker."""
-    done = server.run(BREAK="docker image inspect orbital/oei-api")
-    assert done.returncode == 1 and len(server.called("docker ")) == 1
-    assert done.stdout.endswith(
-        "broken on purpose\n\n!! Docker does not know orbital/oei-api on this machine (see above).\n")
+    for app in APPS:
+        done = server.run(BREAK=f"docker image inspect orbital/{app}")
+        assert done.returncode == 1 and server.called("docker ") == server.called("docker image inspect ")
+        assert done.stdout.endswith(
+            f"broken on purpose\n\n!! Docker does not know orbital/{app} on this machine (see above).\n")
 
 
 class Cloned(Server):
@@ -609,7 +756,8 @@ def cloned(tmp_path):
 @pytest.mark.parametrize("env", [
     {"NOW": "07 00"}, {"NIGHTLY": "yes"}, {"FREE": "4"}, {"BREAK": "docker image inspect orbital/oei-api"},
     {"BREAK": "git -C ../../exodossier pull"}, {"BREAK": "compose build"}, {"DEAD": "new-oei-api"},
-    {"CTRL_C": "compose build"}, {"DEAD_LATER": "new-oei-api"}], ids=lambda env: " ".join(env.values()))
+    {"CTRL_C": "compose build"}, {"DEAD_LATER": "new-oei-api"},
+    {"DEAD_LATER": "new-oei-api old-oei-api"}], ids=lambda env: " ".join(env.values()))
 def test_the_first_update_when_there_is_none_after_all(cloned, env):
     """The pull that brought the script came before it. Without the way back Caddy's new file stays
     beside a container that lacks its settings, and all three sites are gone at the next restart."""
@@ -627,6 +775,49 @@ def test_the_first_update_when_there_is_none_after_all(cloned, env):
     cloned.pull()
     assert cloned.run().returncode == 0
     assert cloned.serves() == NEW and cloned.at() == cloned.new
+
+
+def test_that_goes_for_one_without_a_new_version_too(cloned):
+    """When only the landing page is new, say, and the database is down."""
+    for app in APPS:
+        cloned.push(app, f"old-{app}")
+    cloned.pull()
+    done = cloned.run(DEAD_LATER="old-exo-api")
+    assert done.returncode == 1 and "it is the version that ran before" in done.stdout
+    assert cloned.at() == cloned.november
+    # and Caddy, which may have read the newer file by then, reads this one
+    assert cloned.called("caddy reload")[-1] > cloned.called("git -C .. reset")[-1]
+
+
+def test_several_pulls_by_hand_are_one_step_back(cloned):
+    cloned.pull()
+    cloned.commit("{ newer }\n")
+    cloned.pull()
+    assert cloned.run(NOW="07 00").returncode == 1
+    assert cloned.at() == cloned.november
+
+
+def test_a_pull_that_rebased_is_taken_back_to_the_commit_of_the_server(cloned):
+    """`git config pull.rebase true`, with a commit that is only there."""
+    cloned.git(cloned.space, "commit", "-q", "--allow-empty", "-m", "Only here")
+    own = cloned.at()
+    cloned.git(cloned.space, "pull", "-q", "--rebase")
+    assert cloned.at() not in (own, cloned.new)
+    assert cloned.run(NOW="07 00").returncode == 1
+    assert cloned.at() == own
+
+
+def test_a_file_that_was_only_touched_is_not_in_the_way(cloned):
+    cloned.pull()
+    later = time.time() + 2
+    os.utime(cloned.deploy / "caddy/Caddyfile", (later, later))
+    done = cloned.run(NOW="07 00")
+    assert "could not be returned" not in done.stdout and cloned.at() == cloned.november
+    # one that was changed is
+    cloned.pull()
+    (cloned.deploy / "caddy/Caddyfile").write_text("{ by hand }\n")
+    assert "!! The code could not be returned to" in cloned.run(NOW="07 00").stdout
+    assert (cloned.deploy / "caddy/Caddyfile").read_text() == "{ by hand }\n"
 
 
 def test_a_pull_by_hand_is_taken_back_once(cloned):

@@ -197,14 +197,16 @@ starts with `!!` says what went wrong and which version serves. It goes on when 
 the server is lost; `deploy/update.log` has what it said. Ctrl-C stops it, except in the seconds in
 which it replaces the containers, and it can be run again at any point. It does not start while a
 nightly runs, or within half an hour before one: the nightly runs inside the containers, so
-replacing one stops it halfway.
+replacing one stops it halfway. An app that is not running gets started before it builds, and also
+when it refuses: as it was, or, without a container, in the version that ran before.
 
 The landing page, Caddy's file and the nightly's script are not in an image. The server uses them
 straight from `~/apps/space`, so the landing page changes with the pull at the beginning. When there
 is no update after all, because it was refused or went wrong, the folder returns to the commit it
-was at. A `git pull` by hand in the ten minutes before counts as a part of the update, and is taken
-back with it. The first time that takes `update.sh` away again: it says so, and the line above
-brings it back.
+was at. What was pulled by hand in the ten minutes before counts as a part of the update, and is
+taken back with it. The first time that takes `update.sh` away again: it says so, and the line above
+brings it back. Only when another update is running does it leave the folder alone, because that one
+builds from there.
 
 `~/apps/space/deploy/update.sh --back` returns both apps to the images they ran before the last
 update that brought something new, and the bus pages' views to the ones of that version. The tables

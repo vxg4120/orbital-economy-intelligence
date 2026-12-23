@@ -24,13 +24,14 @@ CADDYFILE="--config /etc/caddy/Caddyfile --adapter caddyfile"
 QUIET_MINUTES=30                      # no update starts when a nightly does within this time
 problems=                             # set when something is left to do by hand
 views=                                # set when the database computes by the rules of the new version
+replacing=                            # set when Caddy may have started with the file of the new version
 
 say()  { printf '\n== %s\n' "$*"; }
 warn() { printf '!! %s\n' "$*" >&2; problems=yes; }
 stop() { printf '\n!! %s\n' "$*" >&2; exit 1; }
 unchanged="Both apps still run the version from before."
-busy="The nightly refresh or another update is running. The nightly can take more than an hour; \
-it is over when \`grep ===== refresh.log | tail -1\` says done."
+nightly="The nightly refresh is running, which can take more than an hour. It is over when \
+\`grep ===== refresh.log | tail -1\` says done."
 
 # Cut off while it replaces containers, Docker leaves an app without one. It listens to Ctrl-C also
 # when it was told not to, but Ctrl-C reaches only what belongs to the terminal.
@@ -42,18 +43,17 @@ out_of_reach() {
 # Caddy's file, the landing page and the nightly's script are used straight from the folder, so a pull
 # changes them. When there is no update after all, the folder returns to the commit it was at. In
 # `git pull && deploy/update.sh` the pull comes before this script, and it has to on a server without
-# the script. So one by hand in the last ten minutes counts as a part of the update.
-came_from() {
-  local at by
-  read -r at by < <(git -C .. log -g -1 --date=unix --format='%gd %gs')   # HEAD@{1766455200} pull: ...
-  if [[ $by == pull* ]] && [ $(( $(date +%s) - ${at//[!0-9]/} )) -lt 600 ]; then
-    git -C .. rev-parse 'HEAD@{1}'
-  else
-    git -C .. rev-parse HEAD
-  fi
+# the script. So what was pulled by hand in the last ten minutes counts as a part of the update.
+came_from() {   # from git's log, the newest first: 0f99176... HEAD@{1766455200} pull: Fast-forward
+  local commit at by now
+  now=$(date +%s)
+  while read -r commit at by && [[ $by == pull* ]] && (( now - ${at//[!0-9]/} < 600 )); do :; done \
+    < <(git -C .. log -g -100 --date=unix --format='%H %gd %gs')
+  git -C .. rev-parse "${commit:-HEAD}"
 }
 code_back() {
   [ "$(git -C .. rev-parse HEAD)" != "$CAME_FROM" ] || return 0
+  git -C .. update-index -q --refresh > /dev/null   # a file that was only touched is not in the way
   if ! git -C .. reset -q --keep "$CAME_FROM"; then
     echo "!! The code could not be returned to $CAME_FROM (see above)." >&2
     return
@@ -74,21 +74,29 @@ views_back() {
          "$DC run --rm --no-deps -T oei-api python scripts/apply_metrics.py"
 }
 
-# As long as the old version serves. An earlier update that was cut off while it replaced containers,
-# as by a power cut, may have left an app without one: that starts now. And when the code was pulled
-# by hand some time ago, Caddy's file is still the new one, and its container may lack a setting that
-# this needs: with the server it would start again and again, and all three sites would be away. So
-# it gets the new settings, unless the file itself is wrong.
+# Every end without an update. The old version serves, which it says, so it looks. And Caddy's file and
+# the settings of its container may be of two versions: the code was pulled by hand some time ago, or
+# the update had come as far as Caddy. If the file needs a setting that the container lacks, Caddy
+# would start again and again with the server, and all three sites would be away. So it gets the
+# settings of its file, unless the file itself is wrong.
 stop_here() {
+  local app silent=
   out_of_reach
   code_back
   start_what_is_missing
+  for app in $APPS; do
+    wait_for "orbital-$app" 30 || silent+=" $app"
+  done
   # shellcheck disable=SC2086
   $DC exec -T caddy caddy validate $CADDYFILE > /dev/null 2>&1 || {
     $DC run --rm --no-deps -T caddy caddy validate $CADDYFILE && $DC up -d --no-deps --no-build caddy
   } > /dev/null 2>&1 ||
     echo "!! Caddy could not start with its new file. Do not restart the server before an update works." >&2
-  stop "$@"
+  [ -z "$replacing" ] || reload_caddy ||
+    echo "!! Caddy goes on with the configuration of the new version." >&2
+  printf '\n!! %s\n' "$*" >&2
+  [ -z "$silent" ] || echo "!! No answer from:$silent (see above)." >&2
+  exit 1
 }
 
 # From the build on, too: what runs gets its name back, so that no later `docker compose up` starts
@@ -109,12 +117,16 @@ quietly() {   # what a command has to say is of interest only when it fails
   out=$("$@" 2>&1) || { printf '%s\n' "$out" >&2; return 1; }
 }
 
-one_at_a_time() {   # nightly-refresh.sh runs inside the containers that this replaces
+one_at_a_time() {   # nightly-refresh.sh runs inside the containers that this replaces, and locks this too
   exec 9>> ./.server-lock
-  flock -n 9 || stop "$busy"
+  if flock -n 9; then
+    echo update > ./.server-lock
+  elif [ "$(< ./.server-lock)" != nightly ]; then   # it builds from the folder, so that stays as it is
+    stop "Another update is running. What it says is in update.log."
+  fi
 }
-nightly_runs() {   # one that a version of the script without the lock has started
-  pgrep -f 'bash [^ ]*nightly-refresh\.sh' > /dev/null
+nightly_runs() {   # the second is one that a version of the script without the lock has started
+  [ "$(< ./.server-lock)" = nightly ] || pgrep -f 'bash [^ ]*nightly-refresh\.sh' > /dev/null
 }
 
 minutes_to_nightly() {   # to 07:10 or 19:10 UTC (README, "Nightly refresh")
@@ -148,16 +160,20 @@ clear_what_was_cut_off() {
   done
 }
 
-start_what_is_missing() {   # what it ran got a name before it was cut off
+# Both apps have to run when this says so, and while it builds. One that has stopped starts as it is.
+# One without a container, or that does not answer, is a trace of an update that was cut off, as by a
+# power cut: it gets the version that ran before that. Before the first update only what was built
+# last has a name.
+start_what_is_missing() {
   local app
   clear_what_was_cut_off
   for app in $APPS; do
-    if [ "$(docker inspect -f '{{.State.Running}}' "orbital-$app" 2> /dev/null)" != true ] &&
-       known "orbital/$app:running"; then
-      docker tag "orbital/$app:running" "orbital/$app:latest"
-      # shellcheck disable=SC2086
-      quietly $DC up -d --no-deps --no-build "$app" || echo "!! $app does not run (see above)." >&2
-    fi
+    [ "$(docker inspect -f '{{.State.Running}}' "orbital-$app" 2> /dev/null)" != true ] || continue
+    echo "!! $app was not running, and is started." >&2
+    docker start "orbital-$app" > /dev/null 2>&1 && wait_for "orbital-$app" 180 && continue
+    ! known "orbital/$app:running" || docker tag "orbital/$app:running" "orbital/$app:latest"
+    # shellcheck disable=SC2086
+    quietly $DC up -d --no-deps --no-build "$app"
   done
 }
 
@@ -181,12 +197,11 @@ begins_like() {   # IMAGE IMAGE
 # Docker forgets an image when a build takes its name away, even one that a container runs. So it
 # gets a second name before the build. A build by hand may have been there first. Then the image is
 # made again from the container, unless that build found nothing new and made the same one.
-# An app without a container was cut off in the middle of an update, which has kept what ran.
 keep_what_runs() {
   local app id
   for app in $APPS; do
-    if ! id=$(image_of "$app"); then
-      known "orbital/$app:running" || return 1
+    if ! id=$(image_of "$app"); then   # it could not be started just now
+      known "orbital/$app:running" || docker tag "orbital/$app:latest" "orbital/$app:running" || return 1
     elif known "$id"; then
       docker tag "$id" "orbital/$app:running" || return 1
     else
@@ -267,6 +282,9 @@ replace_containers() {
   for app in $APPS; do
     wait_for "orbital-$app" 180 || return 1
   done
+  for app in $APPS; do   # and this is what runs from now on
+    docker tag "orbital/$app:latest" "orbital/$app:running"
+  done
 }
 
 go_back() {
@@ -314,11 +332,13 @@ update() {
   CAME_FROM=${CAME_FROM:-$(came_from)}
   export CAME_FROM
   git -C .. update-ref -m "update.sh: started" HEAD HEAD   # so that no later run counts that pull too
-  docker image inspect orbital/oei-api > /dev/null || {
-    code_back
-    stop "Docker does not know orbital/oei-api on this machine (see above)."
-  }
-  ! nightly_runs || stop_here "$busy"
+  for app in $APPS; do
+    docker image inspect "orbital/$app" > /dev/null || {
+      code_back
+      stop "Docker does not know orbital/$app on this machine (see above)."
+    }
+  done
+  ! nightly_runs || stop_here "$nightly"
   left=$(minutes_to_nightly)
   [ "$left" -ge "$QUIET_MINUTES" ] ||
     stop_here "The nightly refresh starts in $left minutes and must not be cut off." \
@@ -332,7 +352,7 @@ update() {
   get_code
 
   say "2 of 7: building the new version, while the old one serves"
-  clear_what_was_cut_off
+  start_what_is_missing
   keep_what_runs ||
     stop_here "Docker does not know an image that runs any more, because another one was built since." \
               "There would be no way back from this update. Start what was built, then run this again:" \
@@ -370,13 +390,13 @@ update() {
   done
   [ -z "$new" ] || name_the_way_back ||
     give_up "The images that run could not be kept for a way back."
+  replacing=yes
   if ! replace_containers; then
-    [ -n "$new" ] || stop "An app does not answer (its log is above), and it is the version that ran before."
+    [ -n "$new" ] ||
+      stop_here "An app does not answer (its log is above), and it is the version that ran before."
     say "Going back to the version from before"
-    go_back || stop "The version from before does not answer either. Its log: $DC logs --tail 50 $APPS"
-    code_back
-    reload_caddy || echo "!! Caddy goes on with the configuration of the new version." >&2
-    stop "The new version did not answer (its log is above). The one from before serves again."
+    go_back || stop_here "The version from before does not answer either. Its log: $DC logs --tail 50 $APPS"
+    stop_here "The new version did not answer (its log is above). The one from before serves again."
   fi
 
   unset -f docker
@@ -398,7 +418,7 @@ update() {
 
 back() {
   one_at_a_time
-  ! nightly_runs || stop "$busy"
+  ! nightly_runs || stop "$nightly"
   trap 'stop "Stopped. Nothing has changed."' INT TERM
   { known orbital/oei-api:before && known orbital/exo-api:before; } ||
     stop "There is no version from before: no update has replaced one yet."

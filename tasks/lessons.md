@@ -35,3 +35,6 @@ code, but the push happened before I knew that.)
 - An element with `container-type` cannot be styled by its own container query; put it on the parent.
 - A script that arrives with a pull runs for the first time in a folder that has changed already. What it wants to
   give back is not what it finds: git's log of HEAD (`git log -g`) knows where the folder was before.
+- A script with several ways to end needs one place that tidies up, and a test for each of the ways. The way back of the
+  folder was repaired for the refusals by the clock, and the refusal by the lock and two failures at the end missed it.
+- "Both apps still run" is a claim like any other. Ask the apps right before saying it.

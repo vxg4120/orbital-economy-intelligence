@@ -8,9 +8,10 @@ set -a; [ -f .env ] && . ./.env; set +a
 DC="docker compose"
 
 # An update replaces the containers that everything below runs in, so one waits for the other:
-# update.sh holds this lock too, for some ten minutes, and refuses to start while it is taken.
+# update.sh holds this lock too, for some ten minutes, and refuses to start while it is taken. What
+# it says and does then depends on who has it, so the holder writes that down.
 exec 9>> ./.server-lock
-flock -w 3600 9 && locked=yes || locked=
+flock -w 3600 9 && echo nightly > ./.server-lock && locked=yes || locked=
 
 # Every step below runs through `step`, which logs one line when it finishes: how long it took,
 # its exit status, and how much the host swapped while it ran. The nightly grew from about 15

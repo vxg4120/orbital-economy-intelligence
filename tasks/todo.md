@@ -1066,3 +1066,36 @@ fact check of what the pages say. Their repairs are in the commits of this day; 
       them, on about 1,600 satellites, were codes or abbreviations. The page reads the full name from GCAT's list, also
       for the companies on a maker's page and for every company in a joint build.
 - [ ] The counts still take a wreck as gone. That is the open decision about breakups in orbit.
+
+### What two independent reviewers found in that, 2026-12-23
+
+The update script:
+- [x] A run that was refused started an app that had stopped in the version from before the last update, renamed the
+      image to it, and said nothing. The name for "what runs" was only set at the start of an update. It is set at its
+      end too, a container that is still there is started as it is, and the script says which app it started. It does
+      that before it builds as well: until now an app that was away stayed away for the ten minutes of a build.
+- [x] When the lock of a running nightly refused the update, a pull by hand stayed in the folder, with Caddy's new file
+      beside a Caddy without its settings. That was repaired only for the refusals by the clock. The holder now writes
+      its name into the lock: for a nightly the folder goes back, for another update it stays, which builds from it.
+- [x] Two ways of going wrong at the very end (the old version does not answer either, or nothing was new) left the
+      folder at the new commit. Every end without an update gives it back now.
+- [x] Before the first update an app without a container was neither started nor named, and the last line said that both
+      run. It starts what was built last then. The last line is checked: an app that does not answer is named under it.
+- [x] Two pulls by hand in a row, or one that rebased a commit of the server, were taken back halfway or not at all. A
+      file that was only touched kept the folder at the new commit.
+- [x] Rehearsed again from November's code on, in fourteen ways and with real containers. That found one more: going
+      back from a version that had dropped a setting of Caddy left Caddy unable to start again, and all three sites
+      would have gone at the next restart. Every end without an update now goes through one place, which gives the
+      folder back, starts what is missing, asks both apps, and gives Caddy the settings of its file.
+
+The pages:
+- [x] "It reentered on 2024-10-13" stood under a satellite that SATCAT still lists in orbit. Only GCAT says so, and the
+      sentence now says that too: "according to GCAT, but SATCAT still lists it in orbit".
+- [x] GCAT marks what it is not sure of with a question mark, on 26 of the 34 satellites whose end the catalogs dispute.
+      The page dropped it. It now says "uncertain in GCAT", also on the share picture.
+- [x] A rocket stage that broke up has no status in SATCAT, so the picture said "No disagreement between the catalogs is
+      recorded" while the page said that SATCAT still lists it. The picture says the same as the page now.
+- [x] Where GCAT gives only a year, Reachability and an operator's fleet gave January 1 as the date. Every date of an end
+      is now as exact as the catalog's.
+- [x] A maker without any name in GCAT's list made its page and a satellite's page fail with an error 500.
+- [ ] GCAT's dates by quarter ("2010 Q3?", satellites 25148 and 40658) are not read, so these two have no decay date.
