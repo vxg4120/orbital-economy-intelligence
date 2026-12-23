@@ -14,13 +14,14 @@
 set -uo pipefail
 cd "$(dirname "$0")" || exit 1        # deploy/
 exec < /dev/null                      # no step below may wait for the keyboard
-trap '' HUP INT                       # or stop when the connection is lost. Ctrl-C: stopping_says
+trap '' HUP INT TERM                  # or stop when the connection is lost. Ctrl-C and kill: below
 
 DC="docker compose"
 APPS="oei-api exo-api"
 CADDYFILE="--config /etc/caddy/Caddyfile --adapter caddyfile"
 QUIET_MINUTES=30                      # no update starts when a nightly does within this time
 problems=                             # set when something is left to do by hand
+views=                                # set when the database computes by the rules of the new version
 
 say()  { printf '\n== %s\n' "$*"; }
 warn() { printf '!! %s\n' "$*" >&2; problems=yes; }
@@ -30,15 +31,35 @@ unchanged="Both apps still run the version from before."
 # Cut off while it replaces containers, Docker leaves an app without one. It listens to Ctrl-C also
 # when it was told not to, but Ctrl-C reaches only what belongs to the terminal.
 out_of_reach() {
-  trap '' INT
+  trap '' INT TERM
   docker() { setsid --wait docker "$@"; }
 }
 
-# From the pull on, while the old version still serves. Caddy's file is the new one by then, and its
-# container may lack a setting that this needs: with the server it would start again and again, and
-# all three sites would be away. So it gets the new settings now, unless the file itself is wrong.
+# Caddy's file, the landing page and the nightly's script are used straight from the folder, so the
+# pull has changed them. After an update that failed they are what they were.
+code_back() {
+  git -C .. reset -q --keep "${CAME_FROM:-HEAD}" ||
+    echo "!! The code could not be returned to $CAME_FROM (see above)." >&2
+}
+
+# The figures of the bus pages are computed by views, and every version brings its own. A version
+# from before does not install them by itself: its next nightly would compute by the newer rules.
+install_views() {   # of the version that is called :latest
+  $DC run --rm --no-deps -T oei-api python scripts/apply_metrics.py
+}
+views_back() {
+  quietly install_views ||
+    warn "The bus figures follow the newer rules until this works:" \
+         "$DC run --rm --no-deps -T oei-api python scripts/apply_metrics.py"
+}
+
+# From the pull on, while the old version still serves. When the code had been pulled by hand,
+# Caddy's file is still the new one, and its container may lack a setting that this needs: with the
+# server it would start again and again, and all three sites would be away. So it gets the new
+# settings now, unless the file itself is wrong.
 stop_here() {
   out_of_reach
+  code_back
   # shellcheck disable=SC2086
   $DC exec -T caddy caddy validate $CADDYFILE > /dev/null 2>&1 || {
     $DC run --rm --no-deps -T caddy caddy validate $CADDYFILE && $DC up -d --no-deps --no-build caddy
@@ -56,6 +77,7 @@ give_up() {
     docker rm -f "orbital-$app-trial" > /dev/null 2>&1
     docker tag "orbital/$app:running" "orbital/$app:latest"
   done
+  [ -z "$views" ] || views_back
   stop_here "$* $unchanged"
 }
 
@@ -82,8 +104,10 @@ minutes_to_nightly() {   # to 07:10 or 19:10 UTC (README, "Nightly refresh")
 get_code() {
   local repo before
   before=$(sha256sum update.sh)
-  for repo in .. ../../exodossier; do
-    git -C "$repo" pull -q --ff-only || stop_here "git could not update $repo (see above). $unchanged"
+  export CAME_FROM="${CAME_FROM:-$(git -C .. rev-parse HEAD)}"
+  for repo in .. ../../exodossier; do   # git may tidy up in the background, which must not hold the lock
+    git -C "$repo" pull -q --ff-only 9>&- ||
+      stop_here "git could not update $repo (see above). $unchanged"
     git -C "$repo" log -1 --format='   now at %h, %s'
   done
   # bash goes on with the script it started
@@ -216,7 +240,8 @@ go_back() {
   for app in $APPS; do
     docker tag "orbital/$app:before" "orbital/$app:latest" || return 1
   done
-  replace_containers
+  replace_containers || return 1
+  views_back
 }
 
 reload_caddy() {   # it reads its file when it starts, and `up` leaves a running Caddy alone
@@ -259,7 +284,7 @@ update() {
   [ "$(df --output=avail -BG . | tail -1 | tr -dc 0-9)" -ge 5 ] ||
     stop "Less than 5 GB of the disk is free, and a full one takes the database down (df -h)."
 
-  trap 'stop_here "Stopped. $unchanged"' INT
+  trap 'stop_here "Stopped. $unchanged"' INT TERM
 
   say "1 of 7: the code"
   get_code
@@ -270,7 +295,7 @@ update() {
     stop_here "Docker does not know an image that runs any more, because another one was built since." \
               "There would be no way back from this update. Start what was built, then run this again:" \
               "$DC up -d --no-build --force-recreate $APPS"
-  trap 'give_up "Stopped."' INT
+  trap 'give_up "Stopped."' INT TERM
   # shellcheck disable=SC2086
   $DC build $APPS || give_up "The images could not be built (see above)."
   # shellcheck disable=SC2086
@@ -283,8 +308,8 @@ update() {
     $DC run --rm --no-deps -T "$app" python scripts/migrate.py --wait 900 | sed -u '/^skip /d' ||
       give_up "The database of $app could not be changed (see above)."
   done
-  $DC run --rm --no-deps -T oei-api python scripts/apply_metrics.py ||
-    give_up "The views of oei-api could not be replaced (see above)."
+  views=new
+  install_views || give_up "The views of oei-api could not be replaced (see above)."
 
   say "4 of 7: a trial of the new version, beside the old one"
   for app in $APPS; do
@@ -307,11 +332,12 @@ update() {
     [ -n "$new" ] || stop "An app does not answer (its log is above), and it is the version that ran before."
     say "Going back to the version from before"
     go_back || stop "The version from before does not answer either. Its log: $DC logs --tail 50 $APPS"
+    code_back
     stop "The new version did not answer (its log is above). The one from before serves again."
   fi
 
   unset -f docker
-  trap 'stop "Stopped. Both apps run the new version, and this again does the steps that are left."' INT
+  trap 'stop "Stopped. Both apps run the new version, and this again does the steps that are left."' INT TERM
   say "6 of 7: Caddy, and a look from outside"
   reload_caddy || warn "Caddy goes on with the configuration it had. README: Caddy configuration updates."
   look_from_outside || warn "An address does not answer as it should from outside (see above)."
@@ -329,16 +355,17 @@ update() {
 
 back() {
   one_at_a_time
-  trap 'stop "Stopped. Nothing has changed."' INT
+  trap 'stop "Stopped. Nothing has changed."' INT TERM
   { known orbital/oei-api:before && known orbital/exo-api:before; } ||
     stop "There is no version from before: no update has replaced one yet."
   ! runs_before || stop "Both apps run the version from before already. No older one is kept."
   say "Going back to the version from before the last update, which Ctrl-C does not stop"
   out_of_reach
   go_back || stop "It does not answer (see above)."
+  [ -z "$problems" ] || stop "Both apps run the version from before, and what is marked !! above is left to do."
   say "Done. Both apps run the version from before."
-  echo "The databases stay as they are, which that version can read. The next ./update.sh installs"
-  echo "what is on GitHub by then, so put the repair there first."
+  echo "The databases keep what the update has added, which that version can read. The next ./update.sh"
+  echo "installs what is on GitHub by then, so put the repair there first."
 }
 
 main() {
@@ -353,7 +380,8 @@ if [ -n "${LOGGED:-}" ]; then   # by the script that a pull has just replaced wi
   main "$@"
   exit
 fi
-# A build fails when it has no terminal to write to any more. tee goes on without one.
+# A build fails when it has no terminal to write to any more. tee goes on without one, and with -p
+# also without the program that was reading along (ssh server update.sh).
 echo "===== update.sh $* $(date -u +%FT%TZ) =====" >> update.log
-main "$@" 2>&1 | tee -a update.log
+main "$@" 2>&1 | tee -p -a update.log
 exit "${PIPESTATUS[0]}"

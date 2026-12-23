@@ -184,6 +184,8 @@ to the new domains. The GitHub repos stay the durable code home.
 ~/apps/space/deploy/update.sh
 ```
 
+On a box that has no such file yet, `cd ~/apps/space && git pull` brings it.
+
 While the old version serves, it pulls both repos, builds the images, checks the Caddyfile, changes
 the databases and starts each new app once in a container of its own, where it has to answer. Then
 it replaces the containers, which takes the two apps offline for some ten seconds, and waits until
@@ -195,9 +197,14 @@ replaces the containers, and it can be run again at any point. It does not start
 runs, or within half an hour before one: the nightly runs inside the containers, so replacing one
 stops it halfway.
 
+The landing page, Caddy's file and the nightly's script are not in an image. The server uses them
+straight from `~/apps/space`, so the landing page changes with the pull at the beginning. When the
+update fails, the folder returns to the commit it was at.
+
 `~/apps/space/deploy/update.sh --back` returns both apps to the images they ran before the last
-update that brought something new. The databases stay as they are. Meant for the hour in which the
-repair is made: the older code would build the bus figures by its own rules at the next nightly.
+update that brought something new, and the bus pages' views to the ones of that version. The tables
+keep what the update has added, and the folder stays at the new commit. Meant for the hour in which
+the repair is made: the older code would build the bus figures by its own rules at the next nightly.
 
 The same steps by hand, outside the 07:10 and 19:10 UTC windows. A nightly can take more than an
 hour. The last one is over when `grep ===== refresh.log | tail -1`, run in `deploy/`, says `done`:

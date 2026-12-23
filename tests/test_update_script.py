@@ -19,12 +19,13 @@ APPS = ("oei-api", "exo-api")
 # Every stand-in writes down its call, and the one that contains $BREAK fails. At the one that
 # contains $CTRL_C somebody presses it, which reaches every program that has the terminal: the
 # script, and a stand-in that belongs to it. Docker stops at that also when it was told not to.
+# SIGNAL=TERM is `kill` instead.
 CALLED = """#!/bin/bash
 echo "${0##*/} $*" >> "$STATE/calls"
 if [ -n "$BREAK" ] && [[ "${0##*/} $*" == *"$BREAK"* ]]; then echo "broken on purpose" >&2; exit 1; fi
 if [ -n "$CTRL_C" ] && [[ "${0##*/} $*" == *"$CTRL_C"* ]]; then
   terminal=$(ps -o pgid= -p "$PPID"); mine=$(ps -o pgid= -p $$)
-  kill -INT -- "-${terminal// /}"
+  kill "-${SIGNAL:-INT}" -- "-${terminal// /}"
   [ "$mine" != "$terminal" ] || exit 130
 fi
 """
@@ -75,6 +76,8 @@ case "$*" in
         cp "$STATE/images/$app:latest" "$STATE/runs/$app"
     done ;;
   "compose run -d --no-deps --name orbital-"*) cp "$STATE/images/$7:latest" "$STATE/runs/${6#orbital-}" ;;
+  "compose run "*" oei-api python scripts/apply_metrics.py")
+    cut -d" " -f2 "$STATE/images/oei-api:latest" > "$STATE/views" ;;
   "rm -f orbital-"*) rm "$STATE/runs/${3#orbital-}" ;;
   "inspect -f {{.State.Status}} {{.RestartCount}} "*) echo "$STATUS" ;;
   "compose exec -T caddy printenv "*) echo "${6,,}.example" ;;
@@ -85,9 +88,16 @@ case "$*" in
 esac
 """
 GIT = CALLED + """
-if [ -n "$NEW_SCRIPT" ] && [[ "$*" == *pull* ]]; then
-  echo 'echo "this is the new script"' > update.new && mv update.new update.sh
-fi
+[ ! -e /proc/$$/fd/9 ] || [[ $* != *pull* ]] || echo "git could hold the lock" >> "$STATE/calls"
+case "$*" in
+  "-C .. rev-parse HEAD") cat "$STATE/commit" ;;
+  "-C .. reset -q --keep "*) echo "$6" > "$STATE/commit" ;;
+  "-C .. pull "*) echo new > "$STATE/commit"
+    [ -z "$NEW_SCRIPT" ] || {
+      echo 'echo "this is the new script, and the code was at $CAME_FROM"' > update.new
+      mv update.new update.sh
+    } ;;
+esac
 """
 STAND_INS = {
     "docker": DOCKER, "git": GIT, "curl": CALLED, "python3": CALLED,
@@ -107,6 +117,8 @@ class Server:
             folder.mkdir(parents=True)
         shutil.copy(ROOT / "deploy/update.sh", self.deploy)
         (self.deploy / "caddy/Caddyfile").write_text("{}\n")
+        (self.state / "commit").write_text("old\n")
+        (self.state / "views").write_text("old-oei-api\n")
         for app in APPS:
             (self.state / "images" / f"{app}:latest").write_text(f"sha256:1-{app} old-{app}\n")
             (self.state / "runs" / app).write_text(f"sha256:1-{app} old-{app}\n")
@@ -119,11 +131,14 @@ class Server:
         """What the code on GitHub is built to from now on."""
         (self.state / "next" / app).write_text(f"{image}\n")
 
-    def run(self, *args, **env):
+    def run(self, *args, reader=None, **env):
         self.calls = []
         (self.state / "calls").write_text("")
+        command = ["bash", str(self.deploy / "update.sh"), *args]
+        if reader:
+            command = ["bash", "-c", f'"$@" | {reader}; exit "${{PIPESTATUS[0]}}"', "", *command]
         done = subprocess.run(
-            ["bash", str(self.deploy / "update.sh"), *args], capture_output=True, text=True,
+            command, capture_output=True, text=True,
             timeout=60, env={"PATH": f"{self.bin}:{os.environ['PATH']}", "STATE": str(self.state),
                              **dict.fromkeys(("BREAK", "CTRL_C", "DEAD", "DEAD_LATER", "FORGOTTEN",
                                               "HANGUP", "NIGHTLY", "NEW_SCRIPT"), ""),
@@ -140,11 +155,17 @@ class Server:
         """What `docker compose up` starts from now on."""
         return [(self.state / "images" / f"{app}:latest").read_text().split()[1] for app in APPS]
 
+    def folder_and_views(self):
+        """What the server uses beside the images: the commit of its folder, and whose views the
+        database computes the bus figures by."""
+        return [(self.state / name).read_text().strip() for name in ("commit", "views")]
+
     def called(self, part):
         return [i for i, call in enumerate(self.calls) if part in call]
 
 
 OLD, NEW = (["old-oei-api", "old-exo-api"], ["new-oei-api", "new-exo-api"])
+WITH_OLD, WITH_NEW = ["old", "old-oei-api"], ["new", "new-oei-api"]
 
 
 @pytest.fixture
@@ -155,7 +176,8 @@ def server(tmp_path):
 def test_everything_that_can_fail_comes_before_the_containers_are_replaced(server):
     done = server.run()
     assert (done.returncode, done.stderr) == (0, "")
-    assert server.serves() == NEW
+    assert server.serves() == NEW and server.folder_and_views() == WITH_NEW
+    assert not server.called("git could hold the lock")
     # nothing went wrong on the way, or was said by a program that should be quiet
     said = [line for line in done.stdout.splitlines() if not re.match(r"$|== \d of 7: |-- |   ", line)]
     assert said[0] == "== Done. Both apps run the new version."
@@ -191,9 +213,11 @@ def test_a_step_that_fails_before_that_leaves_the_old_version_alone(server, brok
     assert "Both apps still run the version from before." in done.stdout
     assert "broken on purpose" in done.stdout  # what went wrong is there to read
     assert server.serves() == server.would_start() == OLD and not server.called("compose up")
+    # Caddy's file, the landing page and the nightly's script are used straight from the folder
+    assert server.folder_and_views() == WITH_OLD
     # the next run installs it, and knows the way back
     assert server.run().returncode == 0
-    assert server.serves() == NEW
+    assert server.serves() == NEW and server.folder_and_views() == WITH_NEW
     assert server.run("--back").returncode == 0
     assert server.serves() == OLD
 
@@ -252,26 +276,30 @@ def test_without_a_way_back_nothing_starts(server):
 
 @pytest.mark.parametrize("at", [
     "git -C ../../exodossier pull", "compose build", "caddy validate",
-    "exo-api python scripts/migrate.py", "compose run -d --no-deps --name orbital-exo-api-trial",
-    "docker exec orbital-oei-api-trial"])
-def test_ctrl_c_before_the_containers_are_replaced_leaves_everything_as_it_was(server, at):
-    done = server.run(CTRL_C=at)
+    "exo-api python scripts/migrate.py", "scripts/apply_metrics.py",
+    "compose run -d --no-deps --name orbital-exo-api-trial", "docker exec orbital-oei-api-trial"])
+@pytest.mark.parametrize("signal", ["INT", "TERM"])
+def test_ctrl_c_before_the_containers_are_replaced_leaves_everything_as_it_was(server, at, signal):
+    done = server.run(CTRL_C=at, SIGNAL=signal)
     assert done.returncode == 1
     assert done.stdout.endswith("\n!! Stopped. Both apps still run the version from before.\n")
     assert server.serves() == server.would_start() == OLD and not server.called("compose up")
+    assert server.folder_and_views() == WITH_OLD
     assert sorted(p.name for p in (server.state / "runs").iterdir()) == sorted(APPS)
     assert server.run().returncode == 0
     assert server.run("--back").returncode == 0
     assert server.serves() == OLD
 
 
+@pytest.mark.parametrize("signal", ["INT", "TERM"])
 @pytest.mark.parametrize("at", [
     "tag orbital/exo-api:running orbital/exo-api:before", "compose up", "docker exec orbital-oei-api "])
-def test_ctrl_c_while_they_are_replaced_waits(server, at):
+def test_ctrl_c_while_they_are_replaced_waits(server, at, signal):
     """Docker would leave an app without a container."""
-    assert server.run(CTRL_C=at).returncode == 0
+    assert server.run(CTRL_C=at, SIGNAL=signal).returncode == 0
     assert server.serves() == NEW
-    assert server.run("--back", CTRL_C=at.replace("exo-api:running", "exo-api:before")).returncode == 0
+    at = at.replace("exo-api:running", "exo-api:before")
+    assert server.run("--back", CTRL_C=at, SIGNAL=signal).returncode == 0
     assert server.serves() == OLD
 
 
@@ -340,7 +368,7 @@ def test_one_that_answers_only_in_the_trial_is_taken_back(server, dead):
     # Docker starts it again and again
     done = server.run(DEAD_LATER=dead, STATUS="restarting 3")
     assert done.returncode == 1
-    assert server.serves() == OLD
+    assert server.serves() == OLD and server.folder_and_views() == WITH_OLD
     assert "The one from before serves again." in done.stdout
     assert server.called(f"docker logs --tail 25 orbital-{dead.removeprefix('new-')}")
     # so there is nothing left to go back from
@@ -364,6 +392,30 @@ def test_a_version_that_does_not_answer_is_none_to_go_back_to(server):
 def test_a_lost_connection_does_not_stop_it_halfway(server):
     assert server.run(HANGUP="yes").returncode == 0
     assert server.serves() == NEW
+
+
+@pytest.mark.parametrize("dead, serves", [("", NEW), ("new-exo-api", OLD)])
+def test_it_does_not_need_anybody_to_read_along(server, dead, serves):
+    """`ssh server update.sh` writes into a pipe, which breaks when the connection does."""
+    server.run(reader="head -1", DEAD_LATER=dead)
+    assert server.serves() == serves
+    end = "it: ./update.sh --back" if serves == NEW else "The one from before serves again."
+    assert (server.deploy / "update.log").read_text().rstrip().endswith(end.removeprefix("it: "))
+
+
+def test_going_back_brings_the_older_views_along(server):
+    """Which compute the bus figures. The older version does not install its own by itself, and its
+    nightly would publish the figures of the newer one under its own number."""
+    server.run()
+    assert server.run("--back").returncode == 0
+    assert (server.state / "views").read_text() == "old-oei-api\n"
+    assert server.called("apply_metrics.py") > server.called("compose up")  # the sites come first
+    # when that fails the older version serves all the same, and it says what is left to do
+    server.run()
+    done = server.run("--back", BREAK="apply_metrics.py")
+    assert done.returncode == 1 and server.serves() == OLD
+    assert "!! The bus figures follow the newer rules until this works:" in done.stdout
+    assert "Done." not in done.stdout
 
 
 def test_when_neither_version_answers_it_says_so(server):
@@ -464,9 +516,11 @@ def test_a_full_disk_stops_it(server):
 
 def test_a_pull_that_brings_a_new_script_goes_on_with_that_one(server):
     done = server.run(NEW_SCRIPT="yes")
-    assert done.returncode == 0 and done.stdout.endswith("this is the new script\n")
+    # which still knows what to return to when it fails
+    said = "\nthis is the new script, and the code was at old\n"
+    assert done.returncode == 0 and done.stdout.endswith(said)
     assert not server.called("compose build")
-    assert (server.deploy / "update.log").read_text().endswith("\nthis is the new script\n")
+    assert (server.deploy / "update.log").read_text().endswith(said)
 
 
 def test_it_explains_itself(server):
