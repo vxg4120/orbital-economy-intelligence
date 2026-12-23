@@ -34,7 +34,7 @@ from fastapi import APIRouter, Depends
 
 from api import cache
 from api.deps import optional_db
-from api.place import DOWN_ELSEWHERE_SQL, PLACE_JOIN
+from api.place import NO_REENTRY_SQL, PLACE_JOIN
 
 router = APIRouter(tags=["stories"])
 
@@ -90,7 +90,8 @@ WHERE status = 'ok'
 
 # Payloads launched (and how many of those carry a company owner) and payloads reentered, per
 # calendar month, for the SCAN_MONTHS months ending with the reference month. A lander on the Moon
-# has a decay date as well and is no reentry, here and below (api/place.py).
+# and a satellite that broke up in orbit have a decay date as well and are no reentries, here and
+# below (api/place.py).
 _MONTHLY_SQL = f"""
 WITH {_OWNER_CTE},
 months AS (
@@ -117,7 +118,7 @@ reentered AS (
     WHERE s.object_type = 'PAYLOAD'
       AND s.decay_date >= (SELECT min(m) FROM months)
       AND s.decay_date <= %(ref)s
-      AND NOT {DOWN_ELSEWHERE_SQL}
+      AND NOT {NO_REENTRY_SQL}
     GROUP BY 1
 )
 SELECT to_char(months.m, 'YYYY-MM') AS month,
@@ -146,7 +147,7 @@ FROM (
     FROM satellite
     WHERE object_type = 'PAYLOAD'
 ) s {PLACE_JOIN}
-CROSS JOIN LATERAL (SELECT in_decay AND NOT {DOWN_ELSEWHERE_SQL} AS reentered) r
+CROSS JOIN LATERAL (SELECT in_decay AND NOT {NO_REENTRY_SQL} AS reentered) r
 WHERE in_launch OR in_decay
 """
 
@@ -224,7 +225,7 @@ notable AS (
     LEFT JOIN owner ow ON ow.satellite_id = s.satellite_id
     WHERE s.object_type = 'PAYLOAD'
       AND s.decay_date > %(ref)s::date - %(days)s AND s.decay_date <= %(ref)s
-      AND NOT {DOWN_ELSEWHERE_SQL}
+      AND NOT {NO_REENTRY_SQL}
       AND s.canonical_name NOT ILIKE 'starlink%%'
     ORDER BY s.decay_date DESC, s.satellite_id DESC
     LIMIT %(n)s

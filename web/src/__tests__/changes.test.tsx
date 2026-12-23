@@ -66,11 +66,11 @@ describe("the title", () => {
 });
 
 describe("the lead", () => {
-  // Not "4 reentries": the group also takes a landing on the Moon and a breakup in orbit, and the
-  // object's own page tells which it was.
+  // Not "4 reentries": the group also takes a landing on the Moon and a breakup in orbit, whose
+  // wreck mostly stays there. The object's own page tells which it was.
   it("counts every group", () => {
     expect(changedLead(base)).toBe(
-      "The catalogs read on October 16 brought 38 new objects, 3 new names, 3 changes of status and 4 objects no longer in orbit.",
+      "The catalogs read on October 16 brought 38 new objects, 3 new names, 3 changes of status and word of 4 objects that came down or broke up.",
     );
   });
   it("says one in the singular and leaves out what did not happen", () => {
@@ -84,26 +84,26 @@ describe("the lead", () => {
         reentered: { ...one, rows: base.reentered.rows.slice(0, 1) },
       }),
     ).toBe(
-      "The catalogs read on October 16 brought 1 new object, 1 new name, 1 change of status and 1 object no longer in orbit.",
+      "The catalogs read on October 16 brought 1 new object, 1 new name, 1 change of status and word of 1 object that came down or broke up.",
     );
     expect(changedLead({ ...quiet, reentered: base.reentered })).toBe(
-      "The catalogs read on October 16 brought 4 objects no longer in orbit.",
+      "The catalogs read on October 16 brought word of 4 objects that came down or broke up.",
     );
   });
   it("says so when nothing changed", () => {
     expect(changedLead(quiet)).toBe(
-      "SATCAT, GCAT and Space-Track's decay messages brought no new object, name or status on October 16, and nothing left orbit.",
+      "SATCAT, GCAT and Space-Track's decay messages brought no new object, name or status on October 16, and nothing came down or broke up.",
     );
   });
   it("says why a catalog is left out, and speaks only for the others", () => {
     const reload = withFeed(quiet, "gcat", { left_out: "bulk", opened: 144052 });
     expect(changedLead(reload)).toBe(
-      "SATCAT and Space-Track's decay messages brought no new object, name or status on October 16, and nothing left orbit. " +
+      "SATCAT and Space-Track's decay messages brought no new object, name or status on October 16, and nothing came down or broke up. " +
         "GCAT changed 144,052 values at once. That is a reload rather than news, so none of it is listed.",
     );
     const away = withFeed(base, "gcat", { left_out: "other_night", as_of: "2026-10-13" });
     expect(changedLead(away)).toMatch(
-      /4 objects no longer in orbit\. The last read of GCAT was on October 13, so nothing from it is listed\.$/,
+      /4 objects that came down or broke up\. The last read of GCAT was on October 13, so nothing from it is listed\.$/,
     );
   });
   it("claims nothing about a night when every catalog is left out", () => {
@@ -126,7 +126,7 @@ describe("the lists", () => {
   it("say how many there are when they hold only the first", () => {
     const out = html(base);
     expect(out).toMatch(/Newly cataloged <span[^>]*>10 of 38<\/span>/);
-    expect(out).toMatch(/No longer in orbit <span[^>]*>4<\/span>/);
+    expect(out).toMatch(/Came down or broke up <span[^>]*>4<\/span>/);
   });
   it("show five and fold the rest away, unless that is a single row", () => {
     const page = (n: number) => {

@@ -155,6 +155,9 @@ export interface ReentryPrediction {
 /** Who built a satellite and on which bus, as GCAT has it. The slugs lead to /buses. */
 export interface Built {
   maker: string | null;
+  /** the company GCAT names, where the bus pages count it under another one (`maker`); absent from
+      an older API */
+  maker_unit?: string | null;
   maker_slug: string | null;
   maker_uncertain: boolean;
   bus: string | null;

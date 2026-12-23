@@ -212,6 +212,16 @@ describe("BuiltBy", () => {
   it("links the maker and the bus to their pages", () => {
     expect(text({})).toEqual(["|SpaceX|on |Starlink V1.5|", ["/buses/spx?kind=manufacturer", "/buses/starlink-v1-5?kind=bus"]]);
   });
+  // "Built by Lockheed Martin" stood under a satellite of 1965, and that company began in 1995
+  it("names the company that built it, and the one the bus pages count it under", () => {
+    const group = { maker: "Lockheed Martin", maker_slug: "lm", maker_unit: "Lockheed" };
+    expect(text(group)).toEqual([
+      "Lockheed|counted under |Lockheed Martin|on |Starlink V1.5|",
+      ["/buses/lm?kind=manufacturer", "/buses/starlink-v1-5?kind=bus"],
+    ]);
+    expect(text({ ...group, maker_uncertain: true })[0]).toMatch(/^Lockheed, uncertain in GCAT\|counted/);
+    expect(text({ maker_unit: null })[0]).toBe("|SpaceX|on |Starlink V1.5|");
+  });
   it("says what GCAT is unsure of, and leaves out what it does not name", () => {
     expect(text({ maker_uncertain: true, bus: null, bus_slug: null })[0]).toBe("|SpaceX|, uncertain in GCAT");
     expect(text({ maker: null, maker_slug: null, bus_uncertain: true })[0]).toBe("|Starlink V1.5|, uncertain in GCAT|");

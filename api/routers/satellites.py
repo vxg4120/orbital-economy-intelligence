@@ -23,9 +23,11 @@ from identity.normalize import (
     canonical_object_type,
     date_precision,
     dates_disagree,
+    gcat_org_name,
     gcat_owner_codes,
     norm_name,
     parse_date_loose,
+    plain_name,
 )
 
 
@@ -83,8 +85,35 @@ def claim_meaning(claim: dict, status_notes: dict, names: dict) -> str | None:
     return f"{said}, uncertain" if source == "gcat" and "?" in value else said
 
 
+def credited(org: dict) -> str:
+    """The operator that a code for an owner or maker leads to, and before it the organisation the
+    code stands for where that is another one. GCAT's PAN is PanAmSat, whose satellites this site
+    counts under Intelsat, and the page explained the code as "Intelsat"."""
+    operator = display_name(org["canonical_name"])
+    theirs, *own = (norm_name(plain_name(org[key] or "")).replace(" ", "")
+                    for key in ("canonical_name", "short_name", "name", "e_name"))
+    own = [name for name in own if name]
+    # one name within the other is one company: "Intelsat Ltd" is Intelsat
+    if not own or any(name in theirs or theirs in name for name in own):
+        return operator
+    return f"{gcat_org_name(org)} (counted under {operator})"
+
+
+def maker_unit(org: str | None, group: str | None) -> str | None:
+    """The company that built a satellite, where the bus pages count it under another name: they
+    credit today's corporate group, so a Lockheed satellite of 1965 read "Built by Lockheed
+    Martin", a company of 1995. None where that says nothing new: a plant with the group's name in
+    front, or the earlier name in "ISS Reshetnev (NPO PM)"."""
+    if not org or not group:
+        return None
+    names = [group, *re.findall(r"\(([^()]+)\)", group)]
+    if any(f"{norm_name(org)} ".startswith(f"{norm_name(name)} ") for name in names):
+        return None
+    return plain_name(org)
+
+
 def _operator_names(cur, claims: list[dict]) -> dict:
-    """The operators behind the owner and maker codes in the claims, by (catalog, code). Each
+    """The organisations behind the owner and maker codes in the claims, by (catalog, code). Each
     catalog's codes are looked up among its own: HCI is Hughes to GCAT and nobody to SATCAT."""
     codes = [code for c in claims if c["attribute"] in ("owner", "manufacturer")
              for code in (gcat_owner_codes(c["value"]) if c["source"] == "gcat" else [c["value"]])]
@@ -92,13 +121,16 @@ def _operator_names(cur, claims: list[dict]) -> dict:
         return {}
     cur.execute(
         "SELECT DISTINCT ON (catalog, alias) split_part(a.source, '_', 1) AS catalog, a.alias, "
-        "       o.canonical_name "
+        "       o.canonical_name, a.alias AS code, org.short_name, org.name, org.e_name "
         "FROM operator_alias a JOIN operator o ON o.operator_id = a.operator_id "
+        "LEFT JOIN LATERAL (SELECT g.short_name, g.name, g.e_name FROM raw_gcat_orgs g "
+        "                   WHERE g.code = a.alias AND a.source IN ('gcat', 'gcat_orgs') "
+        "                   ORDER BY g.ingest_run_id DESC LIMIT 1) org ON true "
         "WHERE a.alias = ANY(%s) AND a.source IN ('gcat', 'gcat_orgs', 'satcat', 'satcat_sources') "
         "ORDER BY catalog, alias, a.source, a.operator_id",
         (codes,),
     )
-    return {(r["catalog"], r["alias"]): display_name(r["canonical_name"]) for r in cur.fetchall()}
+    return {(r["catalog"], r["alias"]): credited(r) for r in cur.fetchall()}
 
 
 def _conflict_key(attr: str, source: str, value, status_map: dict):
@@ -440,8 +472,11 @@ def detail(satellite_id: int, db=Depends(get_db)):
             (satellite_id,),
         )
         built = cur.fetchone()
-        maker = {("gcat", built.pop("manufacturer_code")): built.pop("manufacturer_org_name")
-                 } if built else {}
+        maker = {}
+        if built:
+            org = built.pop("manufacturer_org_name")
+            maker = {("gcat", built.pop("manufacturer_code")): org}
+            built["maker_unit"] = maker_unit(org, built["maker"])
 
         cur.execute(
             "SELECT id_type, id_value, source, confidence, valid_from, valid_to "

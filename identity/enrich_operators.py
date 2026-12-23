@@ -29,7 +29,13 @@ from pathlib import Path
 import yaml
 
 from identity.countries import COUNTRY_NAMES, country_name
-from identity.normalize import gcat_owner_codes, norm_name, parse_date_loose, tex_accents
+from identity.normalize import (
+    gcat_org_name,
+    gcat_owner_codes,
+    norm_name,
+    parse_date_loose,
+    plain_name,
+)
 
 # operator_relationship.valid_from is part of the PRIMARY KEY, so Postgres makes it implicitly
 # NOT NULL — a genuine "unknown start" can't be stored as NULL. GCAT-parent subsidiary edges are
@@ -179,22 +185,6 @@ def _load_satcat_codes(path) -> dict[str, str]:
 # --- helpers ------------------------------------------------------------------
 
 
-def _plain_name(name: str) -> str:
-    """GCAT's spelling of a name as a reader expects it: accents in place of TeX marks, and no
-    comma at the end, where GCAT cut off an address."""
-    return tex_accents(name).rstrip(", ")
-
-
-def _display_name(org: dict) -> str:
-    """orgs.tsv Name, but EName when Name is non-ASCII and an EName exists; fall back to the code."""
-    name = org.get("name")
-    if name and not name.isascii() and org.get("e_name"):
-        name = org["e_name"]
-    if not name:
-        name = org.get("e_name") or org.get("short_name") or org["code"]
-    return _plain_name(name)
-
-
 def _attach_alias(cur, operator_id: int, alias: str, source: str) -> None:
     cur.execute(
         "INSERT INTO operator_alias (operator_id, alias, source) VALUES (%s, %s, %s) "
@@ -240,7 +230,7 @@ def _correct_stored_operators(cur, op_by_name: dict[str, int]) -> None:
         (list(COUNTRY_NAMES), list(COUNTRY_NAMES.values())),
     )
     for stored, operator_id in list(op_by_name.items()):
-        name = _plain_name(stored)
+        name = plain_name(stored)
         if name == stored or name in op_by_name:
             continue
         cur.execute("UPDATE operator SET canonical_name = %s WHERE operator_id = %s",
@@ -322,7 +312,7 @@ def enrich(conn, operator_seed_path=_OPERATOR_SEED, satcat_codes_path=_SATCAT_CO
             else:
                 before = len(op_by_name)
                 target = _insert_operator(
-                    cur, _display_name(org), code, country_name(org.get("state_code")),
+                    cur, gcat_org_name(org), code, country_name(org.get("state_code")),
                     _operator_class(org.get("org_type"), org.get("org_class")), op_by_name,
                 )
                 if len(op_by_name) > before:

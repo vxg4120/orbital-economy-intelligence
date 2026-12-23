@@ -17,6 +17,7 @@ with warnings.catch_warnings():
     warnings.simplefilter("ignore")
     from api.routers import satellites
 
+from api.operator_names import display_name
 from tests.claimfix import seed_claim
 
 # Reserved synthetic NORAD id for this file.
@@ -227,8 +228,65 @@ def test_the_card_says_who_built_it(card):
     answer = card(maker="ZZM")
     assert answer["built"] == {
         "maker": "ZZ Maker", "maker_slug": "zzm", "maker_uncertain": False,
-        "bus": "Zz-1", "bus_slug": "zz-1", "bus_uncertain": True}
+        "bus": "Zz-1", "bus_slug": "zz-1", "bus_uncertain": True, "maker_unit": None}
     assert [a["meaning"] for a in answer["assertions"]] == ["ZZ Maker, Works 2"]
+
+
+@pytest.mark.parametrize("org, group, unit", [
+    # the bus pages credit today's group, and Lockheed Martin began in 1995
+    ("Lockheed", "Lockheed Martin", "Lockheed"),
+    ("SS/L", "Loral Corp", "SS/L"),
+    ("A\\'erospatiale", "Airbus", "Aérospatiale"),
+    ("Spacecom", "Space", "Spacecom"),  # not one of Space's plants
+    # a plant of the group is the group's, and so is the name it had before
+    ("Boeing/El Segundo", "Boeing", None),
+    ("SpaceX Seattle", "SpaceX", None),
+    ("NPO PM", "ISS Reshetnev (NPO PM)", None),
+    ("ISS Reshetnev", "ISS Reshetnev (NPO PM)", None),
+    ("SpaceX", "SpaceX", None),
+    (None, "SpaceX", None),
+    (None, None, None),
+])
+def test_the_card_names_the_company_that_built_it_not_only_its_group(org, group, unit):
+    assert satellites.maker_unit(org, group) == unit
+
+
+@pytest.mark.parametrize("operator, own, said", [
+    ("Intelsat", ("PanAmSat", "PanAmSat Corp", None), "PanAmSat Corp (counted under Intelsat)"),
+    ("Planet Labs", (None, "Skybox Imaging", None), "Skybox Imaging (counted under Planet Labs)"),
+    ("Dassault", ("A\\'ero", "A\\'erospatiale, ", ""), "Aérospatiale (counted under Dassault)"),
+    ("Intelsat", ("Intelsat US", "Intelsat Corp", None), "Intelsat"),
+    ("OneWeb", ("One Web", "One Web Ltd", None), "OneWeb"),
+    # any of its names will do: the short one of the National Reconnaissance Office is NRO
+    ("National Reconnaissance Office", ("NRO", "National Reconnaissance Office", None),
+     "National Reconnaissance Office"),
+    ("NASA Goddard Space Flight Center", ("GSFC", "Goddard Space Flight Center", None),
+     "NASA Goddard Space Flight Center"),
+    ("Orbital (OSC)", ("OSC", "Orbital", None), "Orbital (OSC)"),  # one of two with that name
+    # the page's name for it is the English one
+    ("Zhongguo Weixing Wangluo Jituan YG", ("China SatNet", "Zhongguo Weixing Wangluo Jituan YG", None),
+     display_name("Zhongguo Weixing Wangluo Jituan YG")),
+    ("United States", (None, None, None), "United States"),  # SATCAT's code
+])
+def test_an_owner_code_says_which_organisation_it_stands_for(operator, own, said):
+    org = dict(zip(("short_name", "name", "e_name"), own, strict=True))
+    assert satellites.credited({"canonical_name": operator, "code": "ZZT3", **org}) == said
+
+
+@pytest.mark.db
+def test_the_card_takes_the_organisations_name_from_gcats_newest_list(card, db_conn):
+    with db_conn.cursor() as cur:
+        cur.execute("WITH o AS (INSERT INTO operator (canonical_name) VALUES ('ZZ Test Buyer') "
+                    "RETURNING operator_id) INSERT INTO operator_alias (operator_id, alias, source) "
+                    "SELECT operator_id, 'ZZT3', s FROM o, unnest(ARRAY['gcat_orgs', 'satcat']) s")
+        for name in ("ZZ Old Spelling", "ZZ Test Sold"):
+            cur.execute("WITH r AS (INSERT INTO ingest_run (source, endpoint, started_at, status) "
+                        "VALUES ('gcat', 'orgs.tsv', now(), 'ok') RETURNING ingest_run_id) "
+                        "INSERT INTO raw_gcat_orgs (code, short_name, ingest_run_id) "
+                        "SELECT 'ZZT3', %s, ingest_run_id FROM r", (name,))
+    answer = card(owners={"gcat": "ZZT3", "satcat": "ZZT3"})
+    assert {a["source"]: a["meaning"] for a in answer["assertions"]} == {
+        "gcat": "ZZ Test Sold (counted under ZZ Test Buyer)", "satcat": "ZZ Test Buyer"}
 
 
 @pytest.mark.db

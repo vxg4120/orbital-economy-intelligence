@@ -31,10 +31,15 @@ _CAME_DOWN = {"LAN": "landed on {}", "IMP": "hit {}"}
 # SATCAT's newest word on satellite `s`.
 PLACE_JOIN = """
 LEFT JOIN LATERAL (
-    SELECT r.orbit_center, r.orbit_type FROM raw_satcat r
+    SELECT r.orbit_center, r.orbit_type, r.decay_date FROM raw_satcat r
     WHERE r.norad_cat_id = s.norad_id ORDER BY r.ingest_run_id DESC LIMIT 1
 ) sc ON true
 """
+
+# GCAT's key for the object with NORAD number s.norad_id: five digits up to 99999 and unpadded from
+# 100000 on (lpad would cut S100123 down to S10012).
+GCAT_KEY_SQL = """'S' || CASE WHEN s.norad_id < 100000 THEN lpad(s.norad_id::text, 5, '0')
+                              ELSE s.norad_id::text END"""
 
 # With that join, what satellite `s` is docked to, as satellite `host`.
 HOST_JOIN = """
@@ -68,6 +73,16 @@ def _in(codes) -> str:
 # somewhere else. Neither is ever null.
 AWAY_SQL = _in([*_BODIES, *_POINTS])
 DOWN_ELSEWHERE_SQL = f"({_in(_BODIES)} AND coalesce(sc.orbit_type IN ('LAN', 'IMP'), false))"
+
+# With that join, true for a satellite that has an end date because it broke up (C and E are GCAT's
+# phases for a collision and an explosion), while SATCAT goes on listing its wreck in orbit. GCAT
+# dates the breakup, so without this one counts as a payload that came down.
+BROKE_UP_SQL = f"""(sc.decay_date IS NULL AND coalesce((
+    SELECT rtrim(g.status, '? ') IN ('C', 'E') FROM raw_gcat_satcat g
+    WHERE g.jcat = {GCAT_KEY_SQL} ORDER BY g.ingest_run_id DESC LIMIT 1), false))"""
+
+# With that join, true for a satellite whose end is no reentry.
+NO_REENTRY_SQL = f"({DOWN_ELSEWHERE_SQL} OR {BROKE_UP_SQL})"
 
 
 def landing(center: str | None, kind: str | None) -> str | None:

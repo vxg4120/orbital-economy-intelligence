@@ -582,14 +582,16 @@ export function changedLead(c: ChangesResponse): string {
     c.renamed.total > 0 ? plural(c.renamed.total, "new name") : "",
     c.status.total > 0 ? plural(c.status.total, "change of status", "changes of status") : "",
     c.reentered.total > 0
-      ? plural(c.reentered.total, "object no longer in orbit", "objects no longer in orbit")
+      ? `word of ${plural(c.reentered.total, "object")} that came down or broke up`
       : "",
   ].filter(Boolean);
   const told = c.feeds.filter((f) => !f.left_out).map((f) => FEED_NAMES[f.source]);
   const out: string[] = [];
   if (parts.length > 0) out.push(`The catalogs read on ${day} brought ${andList(parts)}.`);
   else if (told.length > 0)
-    out.push(`${andList(told)} brought no new object, name or status on ${day}, and nothing left orbit.`);
+    out.push(
+      `${andList(told)} brought no new object, name or status on ${day}, and nothing came down or broke up.`,
+    );
   for (const f of c.feeds) {
     const name = FEED_NAMES[f.source];
     if (f.left_out === "bulk")
@@ -718,9 +720,10 @@ export function WhatChanged({
           note={(r) => (r.was ? `was ${statusMeta(r.was).label.toLowerCase()}` : "no status before")}
           side={(r) => <StatusBadge status={r.status} />}
         />
-        {/* not "Reentered": some landed on the Moon or broke up in orbit, as their own page says */}
+        {/* not "Reentered": some landed on the Moon. Nor "No longer in orbit": what is left of one
+            that broke up mostly still is. Its own page says which it was */}
         <ChangeList
-          title="No longer in orbit"
+          title="Came down or broke up"
           group={c.reentered}
           note={pieceOf}
           side={(r) => day(r.date)}

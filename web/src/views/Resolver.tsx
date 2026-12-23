@@ -350,7 +350,15 @@ export function BuiltBy({ built }: { built: Built }) {
   const doubt = (uncertain: boolean) => (uncertain ? ", uncertain in GCAT" : "");
   return (
     <>
-      {built.maker ? (
+      {built.maker_unit ? (
+        <>
+          {built.maker_unit}
+          {doubt(built.maker_uncertain)}
+          <span className="kv__more">
+            counted under {link(built.maker_slug, "manufacturer", built.maker)}
+          </span>
+        </>
+      ) : built.maker ? (
         <>
           {link(built.maker_slug, "manufacturer", built.maker)}
           {doubt(built.maker_uncertain)}
@@ -510,9 +518,15 @@ function IdentityCard({
 
       <Panel
         title="Ownership timeline"
-        meta={gone ? "who owned it while it was in orbit" : "who has owned it, and since when"}
+        meta={gone ? "the owner on record, up to the day it left orbit" : "the owner on record, and since when"}
       >
         <OwnershipTimeline segments={detail.ownership} gone={gone} />
+        {detail.ownership.length > 0 ? (
+          <p className="hint">
+            This shows a change of owner only where the site knows its date, so an earlier or a later owner can be
+            missing.
+          </p>
+        ) : null}
       </Panel>
 
       <Panel title="Life track" meta="its altitude, day by day">

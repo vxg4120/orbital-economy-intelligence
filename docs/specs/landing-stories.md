@@ -32,6 +32,11 @@ note on how the numbers were made. The existing technical panels stay, below a d
   YG" shown as "Qianfan (Shanghai Spacecom)") are a presentation map in the SPA. Exception:
   the reentry panel's "first-generation Starlink" count uses the name prefix `Starlink V1.0`,
   which is how GCAT names that cohort; it is labelled as a name match.
+- 2026-12-22 (Claude): **A reentry is a craft that came down on Earth.** The graph gives an end
+  date to a lander on the Moon and to a satellite that broke up in orbit as well. The reentry
+  counts and the list of the latest reentries leave both out (`NO_REENTRY_SQL` in
+  `api/place.py`): the first by SATCAT's orbit codes, the second when GCAT says that it broke up
+  and SATCAT still lists its wreck in orbit.
 - 2026-10-16 (Claude): **Exo change stories diff the retained raw snapshots.** The exo graph is
   rebuilt nightly with TRUNCATE, so it has no history; the raw_* tables keep the first OK run of
   each month plus the newest three (scripts/prune_snapshots.py). Runs are looked up dynamically

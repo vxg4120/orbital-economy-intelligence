@@ -897,8 +897,9 @@ catalogs contradict, lists that forgot where the reader was, and failures at nig
 - [x] restore-remote.sh stops on a bad dump. Landing: contrast, share pictures, cache rule, 404 links.
 
 ## After the deploy (deploy/README.md, "Update after a git push")
-- [ ] **Deploy before the bus build of January, about 07:13 UTC on 2027-01-01.** That build freezes January's row
-      and a frozen row is never rewritten: under the old code it would keep the wrong time-to-operational figures.
+- [ ] **Deploy by December 31, 2026.** The bus build of January, about 07:13 UTC on 2027-01-01, freezes January's
+      row, and a frozen row is never rewritten: under the old code it would keep the wrong time-to-operational figures.
+      `deploy/update.sh` refuses from 06:40 UTC that morning, because the nightly is due.
 - [ ] Repeat the log check until `Uvicorn running`, reload Caddy, run scripts/check_landing.py, then
       `docker compose exec -T oei-api python scripts/build_bus.py` so that the figures match v1.11 at once.
 - [ ] After the first nightly: read "GCAT owners credited to a country" and "status withdrawn" in refresh.log, look at
@@ -1023,3 +1024,23 @@ fact check of what the pages say. Their repairs are in the commits of this day; 
       for two seconds at a time.
 - [x] An app with nothing new is not touched any more. Both apps stop within three seconds of being told to, also when
       a visitor is still loading a file; Docker used to kill them after ten.
+
+### A second review of the same day, by another session
+
+- [x] The script wrote its log through `tee`, and a reader that went away (`update.sh | head`, a closed terminal) killed
+      it in the middle. `tee -p` goes on without the reader, and `kill` is held off like Ctrl-C while the containers are
+      being replaced.
+- [x] An update that failed left the new files in the folder, and the nightly's script, Caddy's file and the landing
+      page are used straight from there. The folder goes back to the commit it came from.
+- [x] The bus views of the new version stayed in the database when the apps went back, under the label of the old
+      method. The version that serves installs its own, after a failed update and with `--back`.
+- [x] "Built by Lockheed Martin" stood under a satellite of 1965, and that company began in 1995. The page names the
+      company that built it, and below it the group that the bus pages count it under. The same for the owner codes in
+      the claims: PAN is "PanAmSat (counted under Intelsat)", and no longer just "Intelsat".
+- [x] The list of last night's changes said "No longer in orbit" of a satellite that had broken up, whose wreck is still
+      there, and the overview counted it among the payloads that came back down. The list is called "Came down or broke
+      up", and the overview's counts and its list of reentries leave out what SATCAT still has in orbit.
+- [x] The ownership timeline promised "who owned it while it was in orbit". The graph knows the dates of three
+      takeovers, so it now says "the owner on record", and that an earlier or a later owner can be missing.
+- [ ] /starlink still counts a Starlink that broke up as reentered on that day. This hangs on the open decision about
+      breakups in orbit (GCAT's codes C and E), which would settle it for every page.
