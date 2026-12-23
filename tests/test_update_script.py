@@ -64,9 +64,11 @@ case "$*" in
     ! grep -q " exited$" "$STATE/runs/${4#orbital-}" && echo true || echo false ;;
   "image inspect "*)
     file=$(image "${!#}") || exit 1
-    if [[ $4 == *Config.Env* ]]; then
-      echo "MADE_FOR=$(cut -d" " -f2 "$file")"; ! grep -q written-since "$file" || echo "DATABASE_URL=x"
-    else cut -d" " -f2- "$file"; fi ;;
+    case "$4" in   # its environment, what is in it without that, or all of it
+      *Config.Env*) echo PATH=/bin; grep -o "ENV=.*" "$file"; ! grep -q written-since "$file" || echo DATABASE_URL=x ;;
+      *Config.Cmd*) cut -d" " -f2- "$file" | sed "s/ ENV=.*//" ;;
+      *) cut -d" " -f2- "$file" ;;
+    esac ;;
   "tag "*)
     file=$(image "$2") || exit 1
     [ "$file" -ef "$STATE/images/${3#orbital/}" ] || cp "$file" "$STATE/images/${3#orbital/}" ;;
@@ -76,8 +78,8 @@ case "$*" in
     else shift; fi
     [ -z "$FORGOTTEN" ] || { echo "content digest sha256:43a8: not found" >&2; exit 1; }
     echo "sha256:$RANDOM $(cut -d" " -f2- "$STATE/runs/${2#orbital-}") written-since" \
-      > "$STATE/images/${3#orbital/}" ;;
-  "rmi orbital/"*) rm "$STATE/images/${2#orbital/}" ;;
+      > "$STATE/images/${3#orbital/}"; echo "Docker says: sha256:43a8" ;;
+  "rmi orbital/"*) rm "$STATE/images/${2#orbital/}"; echo "Docker says: Untagged: $2" ;;
   "start orbital-"*) started "$STATE/runs/${2#orbital-}" ;;
   "ps "*"status=created"*) ls "$STATE/made" ;;
   "ps "*) ls "$STATE/made"; ls "$STATE/runs" | sed '/_/!s/^/orbital-/' ;;
@@ -204,6 +206,7 @@ class Server:
             said = done.stdout.replace(f"cd {self.deploy} && docker compose ", "")
             assert not re.findall(
                 r"docker compose .*|(?<!\S)[^/\s]\S*(?:refresh\.sh|\.log|update\.sh --back)\b", said)
+            assert "Docker says" not in done.stdout + done.stderr
         return done
 
     def serves(self):
@@ -295,7 +298,8 @@ def test_a_step_that_fails_before_that_leaves_the_old_version_alone(server, brok
 
 @pytest.mark.parametrize("built, back", [
     ("old-exo-api", "old-exo-api"),  # with nothing new, as after a second `up -d --build`
-    ("built-by-hand", "old-exo-api written-since")])
+    ("built-by-hand", "old-exo-api written-since"),
+    ("old-exo-api ENV=new", "old-exo-api written-since")])  # another line in its environment alone
 def test_an_image_that_docker_has_forgotten_is_made_again_first(server, built, back):
     """A build by hand has taken the name of the one that runs."""
     (server.state / "images/exo-api:latest").write_text(f"sha256:2 {built}\n")
@@ -1098,6 +1102,22 @@ def test_an_update_that_was_cut_off_is_undone_by_the_next_run(cloned, at):
     cloned.pull()
     assert cloned.run().returncode == 0
     all_is(cloned, NEW, WITH_NEW)
+
+
+@pytest.mark.parametrize("signal", ["INT", "TERM"])
+@pytest.mark.parametrize("at", [
+    "git -C .. log", "docker image inspect orbital/oei-api:running", "tag orbital/oei-api:running", "compose up",
+    "apply_metrics.py", "git -C .. reset"])
+def test_ctrl_c_does_not_cut_that_off(cloned, at, signal):
+    """Nor the questions that tell what there is to undo. It would stop with one app of each version, and
+    say that all is as before."""
+    cloned.pull()
+    cloned.run(CTRL_C="compose up", SIGNAL="KILL")
+    half_replaced(cloned)
+    done = cloned.run(CTRL_C=at, SIGNAL=signal, NOW="07 00")
+    assert cloned.called(at) and done.stdout.count(CUT_OFF) == 1
+    assert not cloned.called("that was cut off")
+    all_is(cloned, OLD, WITH_OLD)
 
 
 @pytest.mark.parametrize("args, env, code", [
