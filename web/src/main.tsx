@@ -2,11 +2,12 @@ import { Component, StrictMode, type ErrorInfo, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import App from "./App";
+import { fetchAhead } from "./lib/fetchAhead";
 import { leaveSearchOnEnter } from "./lib/keyboard";
-import { loadNewVersion, reloading } from "./lib/newVersion";
+import { reloading } from "./lib/newVersion";
 import { takeOver } from "./lib/takeOver";
 import { pageAt } from "./pages";
-import "@fontsource-variable/fraunces/full.css";
+import "./fonts/fonts.css";
 import "./theme.css";
 
 /** Screen-level error boundary: a single React fault anywhere in the tree used to unmount the
@@ -46,8 +47,8 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | 
   }
 }
 
-// Vite's word for "a page's script could not be loaded"
-window.addEventListener("vite:preloadError", () => loadNewVersion());
+window.addEventListener("pointerover", fetchAhead); // a finger that comes down counts too
+window.addEventListener("focusin", fetchAhead);
 window.addEventListener("keyup", leaveSearchOnEnter);
 
 const container = document.getElementById("root");

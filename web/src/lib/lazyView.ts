@@ -1,4 +1,5 @@
 import { lazy, type ComponentType, type LazyExoticComponent } from "react";
+import { loadNewVersion } from "./newVersion";
 
 /** A view whose script is fetched when it is opened, or before that by `load`. From then on it is
     there in the same moment, without the note that it is loading. */
@@ -12,5 +13,11 @@ export function lazyView(fetchView: () => Promise<ComponentType>): View {
   // React takes anything with a `then`, and calls it while it renders. This one answers at once, where
   // a promise would answer a moment later, and React would put the fallback in between.
   const atOnce = { then: (use: (m: Module) => void) => use(ready!) } as Promise<Module>;
-  return Object.assign(lazy(() => (ready ? atOnce : load())), { load });
+  // a script that is not there when its view has to be shown went away with a deploy
+  const open = () =>
+    load().catch((error: unknown) => {
+      loadNewVersion();
+      throw error;
+    });
+  return Object.assign(lazy(() => (ready ? atOnce : open())), { load });
 }
