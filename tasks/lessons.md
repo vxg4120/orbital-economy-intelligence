@@ -46,3 +46,22 @@ code, but the push happened before I knew that.)
 - bash: in a function that a `trap` calls, `return` without a number gives the status from before the signal.
 - To find what an interruption leaves behind, interrupt at every call and compare the whole state, not at the places
   that come to mind.
+
+## 2026-12-23: what the way back and the kept nights taught
+- An answer that was cut off is not a "no". Ctrl-C cut Docker's answer short, the script read that as "nothing", and went
+  on with it. Ask out of the reach of the signal, or look at the exit status of every question.
+- bash forgets what it should do after the first of two `$( )` in one command when Ctrl-C hits it. One per command.
+- A command that only looks can stop what it looks at: `docker commit` pauses the container.
+- A mark that says "complete now" is better than comparing times. A repair by hand was told apart by the age of its
+  containers at first, and each trial found another way for an age to mislead.
+- A record that may be written twice has to be computed from where the one before it ended, not from what is newest at
+  the time. Else the second writing drops what only the first had seen.
+- One odd row must not cost everybody the whole file: a character that XML cannot hold, a month 00, a name with a slash.
+- A wait for a lock has to be shorter than the database's own check for deadlocks (1 s), or the database picks who goes.
+  And a page takes its locks from the outermost view inward, `DROP ... CASCADE` from the innermost outward.
+- A test that dates something into the future hides what it is compared with. A test of what stays open or closed has to
+  open it by hand first, or it passes with the memory taken out.
+- Parallel runs of the tests need a database each, without rows that an earlier run has left. And a fault that is put
+  into a test against a database is cleaned up after, or the next test fails for it.
+- A rehearsal has to say which version it runs and at what hour. One was refused because the nightly was near, and
+  that was right.

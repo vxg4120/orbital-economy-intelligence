@@ -1164,3 +1164,59 @@ The pages:
 - [x] What is in orbit coming first hid a satellite whose full name was typed, when it had come down and twenty others
       have a longer name that begins with it: Starlink-53, Kosmos 1. It is the first one again, and the page says that
       it has a decay date.
+
+
+### The way back from an update by hand, 2026-12-23 (after pull request 13)
+
+Another session found six small points in pull request 13 that did not keep it from being merged. They are repaired in a
+pull request of their own, and so is what seven reviewers and the trials found in those repairs.
+
+The update script:
+- [x] `git pull && deploy/update.sh --back` with nothing to go back to left Caddy's new file beside a container
+      without its settings, and a restart of the server would have taken all three sites away. Every end of `--back`
+      looks after the folder and Caddy now, like every end of an update.
+- [x] An update failed, a part of its undo as well, and somebody put the repair in by hand. The next run took that
+      repair back, also days later. An undo and `--back` write down now when both images have their names back
+      ("named"). What runs under those names later is that version or a repair, and stays.
+- [x] The same after `docker system prune -a` had taken the version from before: no undo could finish without it, and
+      the run after the repair took the folder back from under the repaired version ("What ran before it comes back").
+      What both apps run stays now, and its folder too, when it was made after that update began and there is nothing
+      left to bring back.
+- [x] An update by the steps of the guide: `--back` went two versions back, to what ran before the last update by the
+      script. The next run sees now that an app runs something that the script has not left there, and what it had
+      left is the way back.
+- [x] The same update lost its folder when the script was refused within ten minutes of the pull. A pull after which
+      an app got a container has been put in by hand, so it stays. (The older line above that says otherwise is out of
+      date.)
+- [x] `--back` that should finish one that was cut off could bring the newer version back and say the opposite. It
+      said "Done" when the folder could not return. An undo went on when one of the two image names could not be set,
+      and made a mix of two versions. The commands it prints worked only from `deploy/`.
+- [x] Ctrl-C in the first second of `--back`, while the script asks Docker what runs: the answer was cut off, counted
+      as "nobody has put anything in by hand", and it went on, one version too far back. Docker is out of the reach of
+      Ctrl-C from the first line on now, and `--back` listens from its start. The same trial showed that bash forgets
+      what it should do after the first of two `$( )` in one command: the script ended in the middle or went on. No
+      command has two of them now, which a test looks after.
+- [x] Left as they are, all rare: a power cut in the build right after the first image has its name, and then a plain
+      `docker compose up -d` by hand; a power cut together with one failing answer of git or Docker in the next run;
+      one failing `docker tag` while the way back gets its name leaves the two apps with ways back of two days.
+
+The figures of the bus pages:
+- [x] A view whose columns have changed has to be dropped with everything that reads it, and the pages behind those
+      views failed until all were back. The new set is made beside the old one and takes its place at once. While a
+      page reads two of them the run waits 300 ms and tries again: with a longer wait PostgreSQL threw the page out.
+
+Reachability:
+- [x] Rocket stages share their name by the dozen. Twenty that have come down and have exactly the name that was typed
+      filled the list, and the page said of all other matches that they have come down as well.
+
+How it was checked:
+- [x] With stand-ins for Docker and the real git, more than 13,000 runs: a power cut, Ctrl-C, `kill` or one failing
+      answer at every single call the script makes, in seven situations, with five kinds of a next run; `--back` cut
+      off at each of its calls; an update by hand in between; and the power gone twice. What ends otherwise than it
+      should takes a failing git or Docker at the very moment in which a broken version is taken back. The script says
+      then what is left.
+- [x] With real containers, from November's code on, in 42 ways. Those that the last changes touch ran again after
+      them. One of the runs showed that a look at an image stopped ExoDossier for five seconds (`docker commit` pauses
+      the container). It looks without a pause now.
+- [x] 66 faults put into the script one at a time: the tests noticed 62, three more have a test now, one changes
+      nothing.
