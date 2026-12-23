@@ -1220,3 +1220,27 @@ How it was checked:
       the container). It looks without a pause now.
 - [x] 66 faults put into the script one at a time: the tests noticed 62, three more have a test now, one changes
       nothing.
+
+# Every night, kept, 2026-12-23 (docs/specs/nightly-changes.md)
+
+The Overview told the newest night, and once the next one had followed it was gone for good.
+- [x] Each graph build keeps its night with every row (migration 0035, `api/nights.py`). `/changes` lists them by month,
+      `/changes/<day>` shows one, and `/changes.xml` is an Atom feed of the last 30. The Overview's panel leads there.
+- [x] A crawler that runs no script gets the night's objects as links in the page itself.
+- [x] Four looked for faults in the code, the pages, the data and the feed, and four more tried to refute what those
+      had found. Real, and repaired:
+      - A build or a download that failed cost the news of that day for good. A night has everything now that came after
+        the reads the night before had told, by the numbers of the runs, and may be written any number of times.
+      - An object that was merged into another record later was "not found" from an older night. The API and the page
+        lead on to the record it went into.
+      - One read was told one night, and the next one said that nothing of it is listed.
+      - A reentry that GCAT takes back, and one that came before any catalog had listed the object, were left out in some
+        orders of the reads.
+      - A reload of a catalog looked like a quiet night in the list. A night after a day without a read did not say so.
+      - One character that XML has no way to write would have cost every reader the feed for 30 days.
+- [x] 86 faults put into the code one at a time are all noticed by the tests. In 240 made-up runs of eight days, 140 of
+      them with one read in seven and one build in ten failing, each change was told once.
+- [ ] Nothing is there before the first graph build after the deploy, because the nights before were never kept. Then:
+      `/changes` lists that night, `/changes.xml` has its entry, and three of its rows are right on their pages.
+- [ ] Two reads of one catalog before the very first night is kept would leave only the news of the later one.
+- [ ] A decay date that the graph sets aside, or takes on, without a new word of a catalog is no news of a night.

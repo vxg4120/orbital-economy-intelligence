@@ -1180,7 +1180,7 @@ export interface ChangesFeed {
   source: "satcat" | "gcat" | "spacetrack_decay";
   run?: number; // the number of its newest read; an API of before nights were kept has none
   as_of: string; // the UTC day of that read
-  since: string | null; // the day of the read before it; null when no value was replaced
+  since: string | null; // the day of the read it is compared with; null when that is not known
   opened: number; // values it had not given before
   left_out: "bulk" | "other_night" | null; // why the groups hold nothing from it; null: they do
 }
@@ -1226,7 +1226,7 @@ export interface NightResponse extends ChangesResponse {
 /** One line of GET /api/nights: how many of each group. */
 export interface NightInNumbers {
   as_of: string;
-  since: string | null; // the read before, when that is not the day before
+  reloaded: ChangesFeed["source"][]; // catalogs that changed all at once: not news, so not counted
   cataloged: number;
   renamed: number;
   status: number;

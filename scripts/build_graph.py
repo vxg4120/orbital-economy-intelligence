@@ -414,8 +414,8 @@ def _print_summary(s: dict) -> None:
 
 def _keep_night(conn) -> str:
     """Keep what the catalogs changed on the site (api/nights.py), and say it in a line, starting
-    with "!!" when that failed. The graph is committed by then, so whatever goes wrong here costs
-    this line and one night of the feed, and the build has succeeded all the same."""
+    with "!!" when that failed. The graph is committed by then, so the build has succeeded all the
+    same, and the next one that keeps a night tells what this one could not."""
     label = f"{'night kept:':<25}"
     try:
         with conn.transaction():
@@ -424,7 +424,7 @@ def _keep_night(conn) -> str:
         return f"!! {label}none ({exc!r})"
     if night["as_of"] is None:
         return f"{label}none, no catalog has been read yet"
-    return f"{label}{night['as_of']}, {nights.news(nights.in_numbers(night)) or 'nothing changed'}"
+    return f"{label}{night['as_of']}, {nights.in_words(nights.in_numbers(night))}"
 
 
 def main() -> None:

@@ -59,9 +59,12 @@ LEFT JOIN LATERAL (
 def company_names(listed: str | None, org: dict) -> list[str]:
     """All names of the company behind a maker's code, the one to show first. ``listed`` is what
     the bus tables have for it: GCAT's short name, which can be an abbreviation that says nothing
-    more than the code ("LMSC"), so the full one goes before it, or a name that
-    identity/manufacturer_aliases.yml gives it, which stays."""
+    more than the code ("LMSC"), so the full one goes before it, in English where the table above
+    has that, or a name that identity/manufacturer_aliases.yml gives it, which stays."""
     gcats = [(org.get(key) or "").strip() for key in ("short_name", "name", "e_name")]
-    first = [gcat_org_name(org)] if listed and listed in gcats else []
+    first = []
+    if listed and listed in gcats:
+        full = gcat_org_name(org)
+        first = [display_name(full), full]
     names = [*first, *(plain_name(n) for n in (listed, *gcats) if n)]
     return list(dict.fromkeys(filter(None, names)))

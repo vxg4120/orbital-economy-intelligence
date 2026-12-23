@@ -144,6 +144,34 @@ describe("the resolver's search", () => {
 });
 
 /** On a phone the card opens under the results, out of sight. */
+describe("a record that was merged into another", () => {
+  it("shows that one, and the address follows with the search beside it", async () => {
+    vi.mocked(getSatellite).mockImplementation(async (id) => detail({}, { satellite_id: id === 700 ? 512 : id }));
+    await open("/resolver/700?q=voyager");
+    expect(address).toBe("/resolver/512?q=voyager");
+    expect(vi.mocked(getSatellite).mock.calls).toEqual([[700], [512]]);
+    expect(card()).toContain("Voyager 77-2");
+  });
+  it("is no step of its own on the way back", async () => {
+    vi.mocked(getSatellite).mockImplementation(async (id) => detail({}, { satellite_id: id === 700 ? 512 : id }));
+    await open("/conflicts");
+    await act(async () => go("/resolver/700"));
+    expect(address).toBe("/resolver/512");
+    await act(async () => go(-1));
+    expect(address).toBe("/conflicts");
+  });
+  it("is not taken for the one before while it is on its way", async () => {
+    vi.mocked(getSatellite).mockImplementation(async (id) => detail({}, { satellite_id: id }));
+    await open("/resolver/512");
+    let answer = (_: SatelliteDetail) => {};
+    vi.mocked(getSatellite).mockReturnValue(new Promise((done) => (answer = done)));
+    await act(async () => go("/resolver/600"));
+    expect(address).toBe("/resolver/600");
+    await act(async () => answer(detail({}, { satellite_id: 600 })));
+    expect(address).toBe("/resolver/600");
+  });
+});
+
 describe("a picked satellite", () => {
   it("takes the focus once its card is there", async () => {
     await open("/resolver?q=voyager");

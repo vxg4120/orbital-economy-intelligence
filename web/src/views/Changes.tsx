@@ -3,13 +3,13 @@ import { CHANGES_FEED, getNight, getNights } from "../api/client";
 import type { NightInNumbers, NightResponse } from "../api/types";
 import { useApi } from "../hooks/useApi";
 import { useListParams } from "../hooks/useListParams";
-import { fmtInt } from "../lib/format";
+import { DASH, fmtInt } from "../lib/format";
 import { fullDate, longDate, monthYear, shortDate } from "../lib/stories";
 import { nightTitle, useDocumentTitle } from "../seo";
 import { DataTable, Pager, pastTheEnd, type Column } from "../components/DataTable";
 import { Panel } from "../components/Panel";
 import { Async, EmptyState } from "../components/States";
-import { ChangeLists, changedLead, readBefore } from "../components/Stories";
+import { andList, ChangeLists, changedLead, FEED_NAMES } from "../components/Stories";
 import { NotFound } from "./NotFound";
 
 const LIST = { limit: 30 } as const;
@@ -38,7 +38,7 @@ export function Changes() {
             total === 0 ? (
               <EmptyState
                 title="No night yet"
-                message="The first one is kept when the catalogs have been read the next time."
+                message="The first one comes with the next read of the catalogs."
               />
             ) : (
               <>
@@ -73,12 +73,17 @@ export function Changes() {
   );
 }
 
+/** What a catalog changed in a reload is not counted, so next to one a zero would say too much. */
 const count = (key: "cataloged" | "renamed" | "status" | "reentered", header: string) => ({
   key,
   header,
   num: true,
   render: (n: NightInNumbers) =>
-    n[key] === 0 ? <span className="muted">0</span> : <span className="mono-hi">{fmtInt(n[key])}</span>,
+    n[key] === 0 ? (
+      <span className="muted">{n.reloaded.length > 0 ? DASH : "0"}</span>
+    ) : (
+      <span className="mono-hi">{fmtInt(n[key])}</span>
+    ),
 });
 
 const COLUMNS: Column<NightInNumbers>[] = [
@@ -88,10 +93,10 @@ const COLUMNS: Column<NightInNumbers>[] = [
     render: (n) => (
       <>
         {shortDate(n.as_of)}
-        {n.since ? (
+        {n.reloaded.length > 0 ? (
           <span className="name-note muted">
             <span className="name-note__dot"> · </span>
-            since {shortDate(n.since)}
+            {andList(n.reloaded.map((source) => FEED_NAMES[source]))} reloaded
           </span>
         ) : null}
       </>
@@ -120,18 +125,15 @@ function NightOf({ day }: { day: string }) {
   const night = useApi(() => getNight(day), [day]);
   useDocumentTitle(nightTitle(day));
   const c = night.data;
-  const before = c && readBefore(c);
+  const listed = !c || [c.cataloged, c.renamed, c.status, c.reentered].some((g) => g.total > 0);
+  // when every catalog was reloaded there is nothing to list and nothing was compared
+  const nothing = c?.feeds.every((f) => f.left_out);
   return (
     <div className="view fadein">
       <header className="vhead">
         <div>
           <h1 className="vhead__title">What changed on {fullDate(day)}</h1>
-          {c ? (
-            <p className="vhead__desc">
-              {changedLead(c)}
-              {before ? ` The read before was on ${longDate(before, day)}.` : ""}
-            </p>
-          ) : null}
+          {c ? <p className="vhead__desc">{changedLead(c, true)}</p> : null}
         </div>
         <Beside c={c} />
       </header>
@@ -140,8 +142,8 @@ function NightOf({ day }: { day: string }) {
           title="No night on that day"
           message="The catalogs were not read then, or this site did not keep its nights yet."
         />
-      ) : (
-        <Panel title="Every object">
+      ) : nothing ? null : (
+        <Panel title={listed ? "Every object" : "What was read"}>
           <Async state={night} loadingLabel="Loading the night" loadingRows={10}>
             {(data) => <ChangeLists c={data} open={20} />}
           </Async>

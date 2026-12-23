@@ -14,6 +14,7 @@ codebase (latest status by observed_at; current owner = role='owner', valid_to I
 import re
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import RedirectResponse
 
 from api.deps import get_db
 from api.operator_names import ORG_JOIN, company_names, display_name
@@ -98,7 +99,7 @@ def credited(org: dict) -> str:
     # one name within the other is one company: "Intelsat Ltd" is Intelsat
     if not own or any(name in theirs or theirs in name for name in own):
         return operator
-    return f"{gcat_org_name(org)} (counted under {operator})"
+    return f"{display_name(gcat_org_name(org))} (counted under {operator})"
 
 
 def maker_unit(names: list[str], group: str | None) -> str | None:
@@ -130,7 +131,7 @@ def _organisations(cur, claims: list[dict], maker: dict) -> dict:
         "WHERE coalesce(org.short_name, org.name, org.e_name, '') <> ''",
         (codes,),
     )
-    listed = {("gcat", r["code"]): gcat_org_name(r) for r in cur.fetchall()}
+    listed = {("gcat", r["code"]): display_name(gcat_org_name(r)) for r in cur.fetchall()}
     cur.execute(
         "SELECT DISTINCT ON (catalog, alias) split_part(a.source, '_', 1) AS catalog, a.alias, "
         "       o.canonical_name, a.alias AS code, org.* "
@@ -511,14 +512,48 @@ def _bucket_track(rows: list[dict]) -> list[dict]:
     return points
 
 
+# A satellite id that names nothing may have been merged into another by the nightly
+# (identity/merge.py logs the merge, then deletes the shell). Its page was a 200, maybe indexed, in
+# the sitemap and listed on a night's page, so it leads to the survivor rather than going 404, here
+# and in api/entity_head.py. Follows a chain of merges (a survivor merged again later) to the last
+# survivor that still exists. merge_log also records links, with surviving_id = merged_id; those are
+# not merges. Runs only on a miss.
+MERGED_SQL = """
+WITH RECURSIVE chain(id, depth) AS (
+    SELECT * FROM (
+        SELECT surviving_id, 1 FROM merge_log
+        WHERE merged_id = %s AND surviving_id <> merged_id
+        ORDER BY merged_at DESC, merge_id DESC LIMIT 1) first
+    UNION ALL
+    SELECT nxt.surviving_id, c.depth + 1
+    FROM chain c CROSS JOIN LATERAL (
+        SELECT surviving_id FROM merge_log
+        WHERE merged_id = c.id AND surviving_id <> merged_id
+        ORDER BY merged_at DESC, merge_id DESC LIMIT 1) nxt
+    WHERE c.depth < 8
+)
+SELECT c.id AS satellite_id FROM chain c JOIN satellite s ON s.satellite_id = c.id
+ORDER BY c.depth DESC LIMIT 1
+"""
+
+
+def _merged_into(cur, satellite_id: int) -> int:
+    """The satellite that the one of this id was merged into. An id that never was is a 404."""
+    survivor = cur.execute(MERGED_SQL, (satellite_id,)).fetchone()
+    if survivor is None:
+        raise HTTPException(status_code=404, detail="satellite not found")
+    return survivor["satellite_id"]
+
+
 @router.get("/{satellite_id}/track")
 def track(satellite_id: int, db=Depends(get_db)):
     """Daily orbit history (semi-major axis + perigee/apogee band) for one object, from ``sat_daily``.
 
     The series is keyed on the satellite's ``norad_id`` (always filter by NORAD first — sat_daily is
-    multi-million-row) and ordered by day. A missing satellite is a 404; a NULL-norad or history-less
-    object returns an empty series (``norad_id`` echoed, ``span_days`` 0) rather than an error, so the
-    Resolver card and Review case screen render an honest "no element-set history" empty state.
+    multi-million-row) and ordered by day. A merged satellite leads to the track of its survivor, a
+    missing one is a 404; a NULL-norad or history-less object returns an empty series (``norad_id``
+    echoed, ``span_days`` 0) rather than an error, so the Resolver card and Review case screen
+    render an honest "no element-set history" empty state.
     ``sma_km`` is the semi-major axis (radius from Earth centre); ``perigee_km``/``apogee_km`` are
     altitudes — the chart reconciles them by plotting sma as an altitude.
     """
@@ -526,7 +561,7 @@ def track(satellite_id: int, db=Depends(get_db)):
         cur.execute("SELECT norad_id FROM satellite WHERE satellite_id = %s", (satellite_id,))
         sat = cur.fetchone()
         if sat is None:
-            raise HTTPException(status_code=404, detail="satellite not found")
+            return RedirectResponse(f"/api/satellites/{_merged_into(cur, satellite_id)}/track", 301)
         norad_id = sat["norad_id"]
 
         rows: list[dict] = []
@@ -555,7 +590,7 @@ def detail(satellite_id: int, db=Depends(get_db)):
         )
         satellite = cur.fetchone()
         if satellite is None:
-            raise HTTPException(status_code=404, detail="satellite not found")
+            return RedirectResponse(f"/api/satellites/{_merged_into(cur, satellite_id)}", 301)
         norad_id = satellite["norad_id"]
         # of one that is no longer in orbit, only where else it came down
         said = landing if satellite["canonical_status"] == "DECAYED" else place

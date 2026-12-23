@@ -3,7 +3,7 @@
   "rows": [
     {
       "as_of": "2026-10-16",
-      "since": null,
+      "reloaded": [],
       "cataloged": 38,
       "renamed": 3,
       "status": 3,
@@ -11,7 +11,7 @@
     },
     {
       "as_of": "2026-10-15",
-      "since": null,
+      "reloaded": [],
       "cataloged": 6,
       "renamed": 0,
       "status": 1,
@@ -19,7 +19,7 @@
     },
     {
       "as_of": "2026-10-14",
-      "since": null,
+      "reloaded": [],
       "cataloged": 0,
       "renamed": 0,
       "status": 0,
@@ -27,7 +27,7 @@
     },
     {
       "as_of": "2026-10-13",
-      "since": "2026-10-11",
+      "reloaded": [],
       "cataloged": 10,
       "renamed": 2,
       "status": 3,

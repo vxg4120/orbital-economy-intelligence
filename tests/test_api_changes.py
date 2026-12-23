@@ -116,6 +116,19 @@ def test_the_first_word_of_a_reentry_is_news_and_the_second_is_not():
                    ["new", "decay_date", "satcat", "2026-12-20"], decay_date="2026-12-20") == set()
 
 
+def test_an_object_whose_end_came_before_a_catalog_listed_it_is_new_and_down():
+    """There was no page to tell the end on when Space-Track's message came."""
+    message = ["held", "decay_date", "spacetrack_decay", "2026-12-20"]
+    listed = ["new", "name", "satcat", "OBJECT A"]
+    assert _groups(message, listed, decay_date="2026-12-20") == {"cataloged", "reentered"}
+    assert _groups(message, listed, ["new", "decay_date", "satcat", "2026-12-20"],
+                   decay_date="2026-12-20") == {"cataloged", "reentered"}
+    # the message was not believed, and the second catalog to list it has no more news
+    assert _groups(message, listed) == {"cataloged"}
+    assert _groups(message, ["held", "name", "satcat", "OBJECT A"],
+                   ["new", "name", "gcat", "Object A"], decay_date="2026-12-20") == set()
+
+
 def test_a_reentry_is_dated_no_more_exactly_than_a_catalog_does():
     """GCAT's "2026?" stood in the Overview's list as January 1, and on the satellite's page as
     2026 (review of 2026-12-23)."""
@@ -194,6 +207,7 @@ class Nights:
         self.conn = conn
         self.run = 0
         self.resolved = False
+        self.set_aside: dict[int, tuple] = {}
         self.says: dict[str, dict] = {source: {} for source in changes.FEEDS}
 
     def satellite(self, satellite_id, name, gcat=None, **columns):
@@ -229,7 +243,7 @@ class Nights:
         rows = [(k, a, v) for (k, a), v in self.says[source].items() if v is not None]
         claims.record(self.conn, source, self.run, at, rows)
         if self.resolved:
-            resolve._resolve_status(self.conn, ["gcat", "satcat"], {})
+            resolve._resolve_status(self.conn, ["gcat", "satcat"], {}, self.set_aside)
             return
         for key, attribute, value in rows:
             # GCAT's phases leave the status to SATCAT, and what else it says a test plants itself
@@ -367,6 +381,28 @@ def test_a_bulk_reload_is_left_out_and_the_other_catalog_still_told(two_evenings
 
 
 @pytest.mark.db
+def test_a_night_at_the_limit_is_no_reload_yet(two_evenings, monkeypatch):
+    most = max(f["opened"] for f in two_evenings.payload()["feeds"])
+    for limit, left_out in ((most, None), (most - 1, "bulk")):
+        monkeypatch.setattr(changes, "BULK_CLAIMS", limit)
+        feeds = two_evenings.payload()["feeds"]
+        assert {f["left_out"] for f in feeds if f["opened"] == most} == {left_out}
+
+
+@pytest.mark.db
+def test_an_object_that_only_a_reload_lists_is_not_told(two_evenings, monkeypatch):
+    """Not even when Space-Track had told of its end before."""
+    monkeypatch.setattr(changes, "BULK_CLAIMS", 4)
+    two_evenings.satellite(9, "Old 9", decay_date="2026-11-30")
+    two_evenings.read("satcat", EVENING + DAY, {
+        **{(n, "name"): f"SL {n}" for n in (1, 3, 4)}, (9, "name"): "OLD 9", (9, "status"): "D"})
+    two_evenings.read("gcat", EVENING + DAY, {("S1", "status"): "OX"})
+    body = two_evenings.payload()
+    assert [f["left_out"] for f in body["feeds"]][:2] == ["bulk", None]
+    assert body["cataloged"]["total"] == body["reentered"]["total"] == 0
+
+
+@pytest.mark.db
 def test_a_status_from_a_bulk_reload_is_not_told_for_the_other_catalogs_code(two_evenings, monkeypatch):
     monkeypatch.setattr(changes, "BULK_CLAIMS", 4)
     two_evenings.read("satcat", EVENING + DAY, {
@@ -394,6 +430,17 @@ def test_a_catalog_read_on_another_night_is_left_out(two_evenings, days):
     assert _names(body["status"]) == ["Starlink 1", "Hulianwang 2"]
     # the read it is compared with, which after an outage is not the evening before
     assert body["feeds"][0]["since"] == "2026-12-21"
+
+
+@pytest.mark.db
+def test_decays_that_came_a_day_after_the_last_catalog_are_left_out(two_evenings):
+    two_evenings.shows(4, decay_date="2026-12-21")
+    two_evenings.read("spacetrack_decay", EVENING + DAY, {(4, "decay_date"): "2026-12-21"})
+    body = two_evenings.payload()
+    assert body["as_of"] == "2026-12-21"
+    assert [(f["as_of"], f["left_out"]) for f in body["feeds"]] == [
+        ("2026-12-21", None), ("2026-12-21", None), ("2026-12-22", "other_night")]
+    assert "Starlink 4" not in _names(body["reentered"])
 
 
 @pytest.mark.db

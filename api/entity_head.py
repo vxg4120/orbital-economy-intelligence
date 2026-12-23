@@ -28,7 +28,8 @@ objects that were news that night (api/nights_head.py).
 Two pages without an id also get a head of their own. The title, description, JSON-LD and
 prerendered body of /starlink carry the live counts from the /api/starlink warm cache
 (api/starlink_head.py; no per-request read, and the route head on any database error or before the
-cache is warm). The body of /changes lists the last nights, from the warm cache of api/nights.py.
+cache is warm). The body of /changes lists the last nights, from the warm cache of
+api/routers/nights.py.
 
 Bus pages (/buses/:slug) keep their generic head: a cohort's numbers come from whole-catalog
 benchmark views and a retired slug can alias or archive (api/routers/buses.py), which is not one
@@ -53,6 +54,7 @@ from api.operator_names import display_name
 from api.place import HOST_JOIN, PLACE_JOIN, place
 from api.routers.satellites import (
     JOINT_NOTE,
+    MERGED_SQL,
     PREDICTION_JOIN,
     _comparable_claims,
     _conflict_attributes,
@@ -116,29 +118,6 @@ LEFT JOIN LATERAL (
 ) op ON true
 LEFT JOIN mv_latest_gp_element el ON el.norad_id = s.norad_id
 WHERE s.satellite_id = %s
-"""
-
-# A satellite id that names nothing may have been merged into another by the nightly
-# (identity/merge.py logs the merge, then deletes the shell). Its page was a 200, maybe indexed
-# and in the sitemap, so it redirects to the survivor rather than going 404. Follows a chain of
-# merges (a survivor merged again later) to the last survivor that still exists. merge_log also
-# records links, with surviving_id = merged_id; those are not merges. Runs only on a miss.
-_MERGED_SQL = """
-WITH RECURSIVE chain(id, depth) AS (
-    SELECT * FROM (
-        SELECT surviving_id, 1 FROM merge_log
-        WHERE merged_id = %s AND surviving_id <> merged_id
-        ORDER BY merged_at DESC, merge_id DESC LIMIT 1) first
-    UNION ALL
-    SELECT nxt.surviving_id, c.depth + 1
-    FROM chain c CROSS JOIN LATERAL (
-        SELECT surviving_id FROM merge_log
-        WHERE merged_id = c.id AND surviving_id <> merged_id
-        ORDER BY merged_at DESC, merge_id DESC LIMIT 1) nxt
-    WHERE c.depth < 8
-)
-SELECT c.id AS satellite_id FROM chain c JOIN satellite s ON s.satellite_id = c.id
-ORDER BY c.depth DESC LIMIT 1
 """
 
 _TYPE_WORDS = {"PAYLOAD": "payload", "ROCKET_BODY": "rocket body", "DEBRIS": "debris object"}
@@ -407,7 +386,7 @@ _ENTITY_ROUTES: dict[
                tuple[str, str] | None]
 ] = {
     "/resolver/:satelliteId?": ("satelliteId", _number, _SATELLITE_SQL, satellite_head,
-                                (_MERGED_SQL, "/resolver/")),
+                                (MERGED_SQL, "/resolver/")),
     "/operators/:operatorId?": ("operatorId", _number, _OPERATOR_SQL, operator_head, None),
     "/changes/:night?": ("night", _day, nights.NIGHT_SQL, nights_head.night_head, None),
 }

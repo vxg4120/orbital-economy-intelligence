@@ -1,5 +1,5 @@
 import { useId, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import type {
   ChangedObject,
   ChangesFeed,
@@ -13,6 +13,7 @@ import type {
 } from "../api/types";
 import { useWidth } from "../hooks/useWidth";
 import { fmtInt, fmtPct } from "../lib/format";
+import { readSession, writeSession } from "../lib/session";
 import {
   CONSTELLATION_NAMES,
   daysBetween,
@@ -448,7 +449,7 @@ function isStarlink(x: UpcomingReentry): boolean {
 }
 
 /** "a", "a and b", "a, b and c". */
-function andList(items: string[]): string {
+export function andList(items: string[]): string {
   if (items.length < 2) return items.join("");
   return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 }
@@ -551,7 +552,7 @@ export function ReenteringSoon({ r }: { r: UpcomingReentries }) {
 
 /* ---- c3. What changed last night ------------------------------------------ */
 
-const FEED_NAMES: Record<ChangesFeed["source"], string> = {
+export const FEED_NAMES: Record<ChangesFeed["source"], string> = {
   satcat: "SATCAT",
   gcat: "GCAT",
   spacetrack_decay: "Space-Track's decay messages",
@@ -581,8 +582,26 @@ export function changedTitle(c: ChangesResponse, today: string): string {
   return `What changed on ${longDate(asOf, today)}`;
 }
 
-/** The lead sentence, and one more for each catalog whose changes are left out. */
-export function changedLead(c: ChangesResponse): string {
+/** Since when these are the changes, if that is further back than the day before: a catalog did not
+    answer for a day, or no build told what it said (`changes_since` in api/nights.py). */
+function changesSince(c: ChangesResponse): string {
+  const read = c.feeds.filter((f) => !f.left_out);
+  const late = new Map<string, string[]>();
+  for (const { source, since, as_of } of read) {
+    if (since && daysBetween(since, as_of) > 1)
+      late.set(since, [...(late.get(since) ?? []), FEED_NAMES[source]]);
+  }
+  const all = late.size === 1 && [...late.values()][0].length === read.length;
+  const said = [...late].map(
+    ([since, names]) =>
+      `${all ? "" : `from ${andList(names)} `}these are the changes since ${longDate(since, c.as_of ?? undefined)}`,
+  );
+  return said.length > 0 ? `${said.join(", ").replace(/^./, (first) => first.toUpperCase())}.` : "";
+}
+
+/** What the reads brought, and why a catalog is left out. The page of a night has no title that
+    gives the day before it (`kept`). */
+export function changedLead(c: ChangesResponse, kept = false): string {
   const day = c.as_of ? longDate(c.as_of) : "";
   const parts = [
     c.cataloged.total > 0 ? plural(c.cataloged.total, "new object") : "",
@@ -594,23 +613,27 @@ export function changedLead(c: ChangesResponse): string {
   ].filter(Boolean);
   const told = c.feeds.filter((f) => !f.left_out).map((f) => FEED_NAMES[f.source]);
   const out: string[] = [];
-  if (parts.length > 0) out.push(`The catalogs read on ${day} brought ${andList(parts)}.`);
-  else if (told.length > 0)
+  if (parts.length > 0) {
+    const noCatalog = andList(told) === FEED_NAMES.spacetrack_decay;
+    out.push(`${noCatalog ? andList(told) : "The catalogs"} read on ${day} brought ${andList(parts)}.`);
+    if (kept) out.push(changesSince(c));
+  } else if (told.length > 0)
     out.push(
       `${andList(told)} brought no new object, name or status on ${day}, and nothing came down or broke up.`,
     );
-  for (const f of c.feeds) {
-    const name = FEED_NAMES[f.source];
-    if (f.left_out === "bulk")
-      out.push(
-        `${name} changed ${fmtInt(f.opened)} values at once. That is a reload rather than news, so none of it is listed.`,
-      );
-    if (f.left_out === "other_night")
-      out.push(
-        `The last read of ${name} was on ${longDate(f.as_of, c.as_of ?? undefined)}, so nothing from it is listed.`,
-      );
+  for (const f of c.feeds.filter((f) => f.left_out === "bulk"))
+    out.push(
+      `${FEED_NAMES[f.source]} changed ${fmtInt(f.opened)} values at once. That is a reload rather than news, so none of it is listed.`,
+    );
+  const others = c.feeds.filter((f) => f.left_out === "other_night");
+  for (const last of new Set(others.map((f) => f.as_of))) {
+    const names = others.filter((f) => f.as_of === last).map((f) => FEED_NAMES[f.source]);
+    const one = names.length === 1 && names[0] !== FEED_NAMES.spacetrack_decay;
+    out.push(
+      `${andList(names)} ${one ? "was" : "were"} last read on ${longDate(last, c.as_of ?? undefined)}, so nothing from ${one ? "it" : "them"} is listed.`,
+    );
   }
-  return out.join(" ");
+  return out.filter(Boolean).join(" ");
 }
 
 /** The reads that are compared: "GCAT (October 16)", with the one before it when that is further
@@ -664,6 +687,10 @@ function ChangeList<T extends ChangedObject>({
   side: (r: T) => ReactNode;
 }) {
   const { rows, total } = group;
+  // Whether the rest stands open belongs to the history entry, as the place on the page does
+  // (useRouteScroll): the way back from an object leads to where the reader was.
+  const { key, pathname } = useLocation();
+  const fold = `oei_fold ${key} ${pathname} ${title}`;
   // the note is part of the link: half a launch can be called OBJECT B, and its number tells which
   const list = (some: T[]) => (
     <ul className="downlist">
@@ -689,7 +716,12 @@ function ChangeList<T extends ChangedObject>({
       </h3>
       {list(rows.slice(0, shown))}
       {folded.length > 0 ? (
-        <details className="downlist__more">
+        <details
+          key={fold}
+          className="downlist__more"
+          open={readSession(fold) === true}
+          onToggle={(e) => writeSession(fold, e.currentTarget.open)}
+        >
           <summary>
             {fmtInt(folded.length)} more<span className="sr-only">: {title}</span>
           </summary>
@@ -782,9 +814,10 @@ export function ChangeLists({ c, open }: { c: ChangesResponse; open: number }) {
         </div>
       ) : null}
       <p className="hint story__hint">
-        {compared ? `Each catalog's read is compared with the one before it: ${compared}. ` : ""}
+        {compared ? `Each catalog's read is compared with an earlier one: ${compared}. ` : ""}
+        {c.cataloged.total > 0 ? "Newly cataloged means that no catalog listed the object before. " : ""}
         {lists.length > 0
-          ? "Newly cataloged means that no catalog listed the object before. A name that changed only in case or punctuation is not listed. Payloads come first in each list."
+          ? "A name that changed only in case or punctuation is not listed. Payloads come first in each list."
           : ""}
       </p>
     </>

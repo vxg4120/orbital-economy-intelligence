@@ -21,14 +21,14 @@ vi.mock("../api/client", async (original) => ({
 const list = vi.mocked(getNights);
 const one = vi.mocked(getNight);
 
-/** 34 nights in a row, the newest on January 3, 2027, and one read less at the turn of the year. */
+/** 34 nights, the newest on January 3, 2027, and none at the turn of the year. */
 const NIGHTS: NightInNumbers[] = Array.from({ length: 35 }, (_, i) =>
   new Date(Date.UTC(2027, 0, 3 - i)).toISOString().slice(0, 10),
 )
   .filter((day) => day !== "2027-01-01")
   .map((as_of, i) => ({
     as_of,
-    since: as_of === "2027-01-02" ? "2026-12-31" : null,
+    reloaded: [],
     cataloged: i === 0 ? 1204 : i,
     renamed: 0,
     status: 2,
@@ -95,12 +95,30 @@ describe("the list of nights", () => {
     expect(rows().slice(0, 6)).toEqual([
       ["January 2027"],
       ["Jan 3", "1,204", "0", "2", "1"],
-      ["Jan 2 · since Dec 31", "1", "0", "2", "1"],
+      ["Jan 2", "1", "0", "2", "1"],
       ["December 2026"],
       ["Dec 31", "2", "0", "2", "1"],
       ["Dec 30", "3", "0", "2", "1"],
     ]);
     expect(document.title).toBe("What changed, night by night · Orbital Economy Terminal");
+  });
+
+  it("does not call a night quiet on which a catalog was reloaded", async () => {
+    const quiet = { cataloged: 0, renamed: 0, status: 0, reentered: 0 };
+    list.mockResolvedValue({
+      total: 3,
+      rows: [
+        { ...NIGHTS[0], ...quiet, reloaded: ["satcat", "gcat"] },
+        { ...NIGHTS[1], ...quiet, status: 4, reloaded: ["gcat"] },
+        { ...NIGHTS[2], ...quiet },
+      ],
+    });
+    await open("/changes");
+    expect(rows().filter((cells) => cells.length > 1)).toEqual([
+      ["Jan 3 · SATCAT and GCAT reloaded", "—", "—", "—", "—"],
+      ["Jan 2 · GCAT reloaded", "—", "—", "4", "—"],
+      ["Dec 31", "0", "0", "0", "0"],
+    ]);
   });
 
   it("leads to the page of a night, by the row and by its link", async () => {
@@ -168,11 +186,49 @@ describe("the page of a night", () => {
     expect([...main().querySelectorAll("nav a")].map((a) => a.textContent)).toEqual(["‹ December 31, 2026", "Every night"]);
   });
 
-  it("dates the read before it when a day lies between them", async () => {
-    const feeds = night("2026-10-16").feeds.map((f) => ({ ...f, since: f.since && "2026-10-13" }));
+  it("says since when these are the changes, when a day lies between two reads", async () => {
+    const feeds = night("2026-10-16").feeds.map((f) => ({ ...f, since: "2026-10-13" }));
     one.mockResolvedValue(night("2026-10-16", { feeds }));
     await open("/changes/2026-10-16");
-    expect(main().querySelector(".vhead__desc")!.textContent).toMatch(/broke up\. The read before was on October 13\.$/);
+    expect(main().querySelector(".vhead__desc")!.textContent).toMatch(/broke up\. These are the changes since October 13\.$/);
+  });
+
+  it("keeps a list open for the way back from one of its objects", async () => {
+    const [first] = changesFixture.cataloged.rows;
+    const many = Array.from({ length: 30 }, (_, i) => ({ ...first, satellite_id: 9000 + i, name: `NEW ${i}` }));
+    one.mockImplementation(async (day) => night(day, { cataloged: { total: 30, payloads: 30, rows: many } }));
+    await open("/changes/2026-10-16");
+    const fold = () => main().querySelector<HTMLDetailsElement>("details")!;
+    const turn = (open: boolean) =>
+      act(async () => {
+        fold().open = open;
+        fold().dispatchEvent(new Event("toggle"));
+      });
+    expect(fold().open).toBe(false);
+    await turn(true);
+    // a link to the same night opens it as it is for everyone, and the next night has its own
+    await act(async () => go("/changes/2026-10-16"));
+    expect(fold().open).toBe(false);
+    await act(async () => link("October 17 ›").click());
+    expect(fold().open).toBe(false);
+    await act(async () => go(-2));
+    expect(fold().open).toBe(true);
+    await act(async () => main().querySelector<HTMLElement>('a[href="/resolver/9025"]')!.click());
+    expect(address).toBe("/resolver/9025");
+    await act(async () => go(-1));
+    expect(fold().open).toBe(true);
+    // and one that was closed again stays closed
+    await turn(false);
+    await act(async () => go("/changes"));
+    await act(async () => go(-1));
+    expect(fold().open).toBe(false);
+    // after a reload the list is as it was, and another night opened in this tab has its own
+    await turn(true);
+    for (const [day, was] of [["2026-10-17", false], ["2026-10-16", true]] as const) {
+      await act(async () => root.unmount());
+      await open(`/changes/${day}`);
+      expect(fold().open).toBe(was);
+    }
   });
 
   it("says so when nothing changed", async () => {
@@ -182,6 +238,16 @@ describe("the page of a night", () => {
       "SATCAT, GCAT and Space-Track's decay messages brought no new object, name or status on October 16, and nothing came down or broke up.",
     );
     expect(main().querySelector(".changes")).toBeNull();
+    expect(main().querySelector(".panel__title")!.textContent).toBe("What was read");
+    expect(main().querySelector(".panel")!.textContent).toContain("is compared with an earlier one: SATCAT (October 16");
+  });
+
+  it("has no empty frame when every catalog was reloaded", async () => {
+    const feeds = night("2026-10-16").feeds.map((f) => ({ ...f, opened: 5214, left_out: "bulk" as const }));
+    one.mockResolvedValue(night("2026-10-16", { feeds, cataloged: none, renamed: none, status: none, reentered: none }));
+    await open("/changes/2026-10-16");
+    expect(main().querySelector(".vhead__desc")!.textContent).toMatch(/^SATCAT changed 5,214 values at once\. That is a reload/);
+    expect(main().querySelector(".panel")).toBeNull();
   });
 
   it("says that there is none on a day without a read", async () => {

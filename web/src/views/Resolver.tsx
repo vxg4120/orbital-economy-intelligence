@@ -1,5 +1,5 @@
-import { Fragment, useMemo, type RefObject } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Fragment, useEffect, useMemo, type RefObject } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { MOCK, getSatellite, getSatelliteTrack, searchSatellites } from "../api/client";
 import type {
   Assertion,
@@ -115,11 +115,20 @@ export function Resolver() {
   // "not found" (idNum null) while a missing param stays "no selection" (see gate below).
   const parsed = satelliteId ? Number(satelliteId) : null;
   const idNum = parsed !== null && Number.isFinite(parsed) ? parsed : null;
-  const detail = useApi<SatelliteDetail | null>(
-    () => (idNum !== null ? getSatellite(idNum) : Promise.resolve(null)),
+  const detail = useApi<(SatelliteDetail & { asked: number }) | null>(
+    async () => (idNum !== null ? { ...(await getSatellite(idNum)), asked: idNum } : null),
     [idNum],
   );
   const sat = detail.data?.satellite;
+  // A link from an older night can name a record that has been merged into another since. The API
+  // answers with that one, and the address follows. (Right after a pick, `sat` is still the one
+  // that was asked for before.)
+  const navigate = useNavigate();
+  const merged = sat && detail.data?.asked === idNum && sat.satellite_id !== idNum;
+  const survivor = merged ? list.href(`/resolver/${sat.satellite_id}`) : null;
+  useEffect(() => {
+    if (survivor) navigate(survivor, { replace: true });
+  }, [survivor, navigate]);
   useDocumentTitle(sat ? satelliteTitle(sat.canonical_name, sat.norad_id, sat.cospar_id) : undefined);
   // on a phone the card, or the word that there is none, opens under the results
   const opened = useRevealDetail({ id: satelliteId, ready: !search.loading && !detail.loading });

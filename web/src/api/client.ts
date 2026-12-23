@@ -760,7 +760,8 @@ function mockNight(day: string): NightResponse {
     told_at: `${day}T20:41:00Z`,
     earlier: rows[at + 1]?.as_of ?? null,
     later: rows[at - 1]?.as_of ?? null,
-    feeds: c.feeds.map((f) => ({ ...f, as_of: day, since: f.since && rows[at].since })),
+    // no catalog answered on the day before the oldest of them
+    feeds: c.feeds.map((f) => ({ ...f, as_of: day, since: rows[at + 1]?.as_of ?? "2026-10-11" })),
     cataloged: cut(c.cataloged, rows[at].cataloged),
     renamed: cut(c.renamed, rows[at].renamed),
     status: cut(c.status, rows[at].status),

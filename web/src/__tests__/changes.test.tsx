@@ -103,8 +103,34 @@ describe("the lead", () => {
     );
     const away = withFeed(base, "gcat", { left_out: "other_night", as_of: "2026-10-13" });
     expect(changedLead(away)).toMatch(
-      /4 objects that came down or broke up\. The last read of GCAT was on October 13, so nothing from it is listed\.$/,
+      /4 objects that came down or broke up\. GCAT was last read on October 13, so nothing from it is listed\.$/,
     );
+    const both = withFeed(away, "satcat", { left_out: "other_night", as_of: "2026-10-13" });
+    expect(changedLead(both)).toMatch(
+      /^Space-Track's decay messages read on October 16 brought .* SATCAT and GCAT were last read on October 13, so nothing from them is listed\.$/,
+    );
+    const messages = withFeed(both, "spacetrack_decay", { left_out: "other_night", as_of: "2026-10-12" });
+    expect(changedLead(messages)).toMatch(
+      /listed\. Space-Track's decay messages were last read on October 12, so nothing from them is listed\.$/,
+    );
+  });
+  it("says on the page of a night since when these are the changes, if not since the day before", () => {
+    const said = (...since: (string | null)[]) =>
+      changedLead({ ...base, feeds: base.feeds.map((f, i) => ({ ...f, since: since[i] })) }, true).split("broke up.")[1];
+    expect(said("2026-10-15", "2026-10-15", "2026-10-15")).toBe("");
+    expect(said(null, null, null)).toBe("");
+    expect(said("2026-10-14", "2026-10-14", "2026-10-14")).toBe(" These are the changes since October 14.");
+    expect(said("2026-10-15", "2026-10-12", "2026-10-15")).toBe(" From GCAT these are the changes since October 12.");
+    expect(said("2026-10-12", "2026-10-15", "2026-10-12")).toBe(
+      " From SATCAT and Space-Track's decay messages these are the changes since October 12.",
+    );
+    expect(said("2026-10-12", "2026-10-10", "2026-10-12")).toBe(
+      " From SATCAT and Space-Track's decay messages these are the changes since October 12, from GCAT these are the changes since October 10.",
+    );
+    // the panel of the Overview has it in its title, and a quiet night brought none
+    const late = { ...base, feeds: base.feeds.map((f) => ({ ...f, since: "2026-10-12" })) };
+    expect(changedLead(late)).not.toContain("since");
+    expect(changedLead({ ...late, cataloged: none, renamed: none, status: none, reentered: none }, true)).not.toContain("since");
   });
   it("claims nothing about a night when every catalog is left out", () => {
     const all = quiet.feeds.reduce(
@@ -202,10 +228,19 @@ describe("the lists", () => {
 
   it("are explained only when there is one", () => {
     const note = "Payloads come first in each list.";
-    expect(html({ ...quiet, renamed: base.renamed })).toContain(note);
+    const renamed = html({ ...quiet, renamed: base.renamed });
+    expect(renamed).toContain(note);
+    expect(renamed).not.toContain("Newly cataloged means");
+    expect(html({ ...quiet, cataloged: base.cataloged })).toContain("Newly cataloged means");
     const out = html(quiet);
     expect(out).not.toContain(note);
-    expect(out).toContain("compared with the one before it: SATCAT (October 16)");
+    expect(out).toContain("compared with an earlier one: SATCAT (October 16)");
+  });
+
+  it("say when the read before was, if not the day before", () => {
+    const note = (since: string) => html(withFeed(quiet, "gcat", { since })).split("earlier one: ")[1];
+    expect(note("2026-10-15")).toMatch(/, GCAT \(October 16\)/);
+    expect(note("2026-10-14")).toMatch(/, GCAT \(October 16, before that October 14\)/);
   });
 });
 
