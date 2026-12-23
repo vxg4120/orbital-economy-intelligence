@@ -5,6 +5,7 @@ for it cannot name an operator differently.
 """
 
 import json
+import re
 from pathlib import Path
 
 import yaml
@@ -19,15 +20,29 @@ def test_the_table_is_the_one_the_pages_read():
     assert operator_names._FILES[-1] == _PUBLIC
     table = json.loads(_PUBLIC.read_text(encoding="utf-8"))
     assert table["Zhongguo Weixing Wangluo Jituan YG"] == "China Satellite Network Group"
-    for catalog, english in table.items():
-        assert catalog.strip() == catalog and english.strip() == english and catalog != english
-    # one English name for two operators would make them look like one
-    assert len(set(table.values())) == len(table)
+
+
+def test_the_table_is_in_order():
+    """Several hundred names, kept by hand: by the catalog's name, each once."""
+    pairs = json.loads(_PUBLIC.read_text(encoding="utf-8"), object_pairs_hook=list)
+    catalog = [name for name, _ in pairs]
+    assert catalog == sorted(set(catalog), key=str.casefold)
+    for name, english in pairs:
+        assert name != english and english == " ".join(english.split()), name
+        # a dash or an apostrophe of another kind would not be found by a reader who types it
+        assert not re.search("[\u2010-\u201f]", english), english
+        assert english.count("(") == english.count(")"), english
+    # one English name for two operators would make them look like one, and so would the English name
+    # of one that is the catalog's for another
+    shown = [english.casefold() for _, english in pairs]
+    assert len(set(shown)) == len(pairs)
+    assert not set(shown) & {name.casefold() for name in catalog}
 
 
 def test_an_operator_the_table_does_not_know_keeps_its_name():
     assert operator_names.display_name("SpaceX") == "SpaceX"
-    assert operator_names.display_name("Shanghai Yuanxin Weixing Keji YG") == "Shanghai Spacecom"
+    assert operator_names.display_name("Shanghai Yuanxin Weixing Keji YG") == (
+        "Shanghai Spacesail Technologies")
 
 
 def test_a_slip_of_celestraks_list_is_not_shown():

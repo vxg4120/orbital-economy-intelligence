@@ -333,7 +333,7 @@ def test_no_text_leaves_the_card_or_covers_another(layout, card):
 
 
 def test_a_name_cut_after_an_abbreviation_does_not_end_in_four_dots(layout):
-    name = "Nizhegorodskiy natsional'niy issledovatel'skiy gos. univ. im. N.I. Lobacheskovo"
+    name = "Nizhegorodskiy natsional'niy issledovatel'skiy gos. univ. im. Lobacheskovo"
     drawn = [text for *_, text in layout(_op(canonical_name=name))]
     assert "issledovatel'skiy gos. univ. im…" in drawn
 

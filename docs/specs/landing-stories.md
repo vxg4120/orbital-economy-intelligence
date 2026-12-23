@@ -29,7 +29,7 @@ note on how the numbers were made. The existing technical panels stay, below a d
 - 2026-10-16 (Claude): **Orbital constellations are keyed by resolved operator, not by name
   pattern.** Satellite names mix cases and formats across SATCAT and GCAT, so `ILIKE 'STARLINK%'`
   undercounts badly (499 vs 10,656). Operator display names (e.g. "Shanghai Yuanxin Weixing Keji
-  YG" shown as "Qianfan (Shanghai Spacecom)") are a presentation map in the SPA. Exception:
+  YG" shown as "Qianfan (Shanghai Spacesail)") are a presentation map in the SPA. Exception:
   the reentry panel's "first-generation Starlink" count uses the name prefix `Starlink V1.0`,
   which is how GCAT names that cohort; it is labelled as a name match.
 - 2026-12-22 (Claude): **A reentry is a craft that came down on Earth.** The graph gives an end

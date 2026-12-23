@@ -27,7 +27,7 @@ export const CONSTELLATION_NAMES: Record<string, { name: string; owner: string }
   starlink: { name: "Starlink", owner: "SpaceX" },
   oneweb: { name: "OneWeb", owner: "Eutelsat" },
   kuiper: { name: "Amazon Leo", owner: "Amazon" }, // Project Kuiper until 2025-11-13
-  qianfan: { name: "Qianfan", owner: "Shanghai Spacecom" },
+  qianfan: { name: "Qianfan", owner: "Shanghai Spacesail" },
   guowang: { name: "Guowang", owner: "China SatNet" },
 };
 

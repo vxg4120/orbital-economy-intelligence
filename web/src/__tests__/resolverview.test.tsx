@@ -228,7 +228,7 @@ describe("the identity card", () => {
       await reload("/resolver/50463");
     };
     await open("/resolver/10321");
-    expect(operator().textContent).toBe("OperatorJet Propulsion Lab");
+    expect(operator().textContent).toBe("OperatorJet Propulsion Laboratory (JPL)");
 
     await with_(seg(8, "European Space Agency", "partner"));
     expect(operator().textContent).toBe("OperatorNASA Goddard Space Flight Centerwith European Space Agency");

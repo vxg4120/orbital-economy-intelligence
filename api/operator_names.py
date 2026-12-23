@@ -8,6 +8,11 @@ the page (api/routers/operators.py) and to write that name into the served head
 "theExploitation"); the graph keeps them as its keys (identity/satcat_owner_codes.yml), and the
 table spells them right.
 
+An operator has the name it uses in English itself, else a translation, and in brackets the short
+form it is known by. Years in brackets tell two records of one organisation apart. A record that is
+the parent of others has none, because its name stands beside theirs ("part of Embratel"), and they
+can be of another time. A name whose English form could not be found stays as the catalog has it.
+
 The table is ``web/public/operator-names.json``, catalog name to English name, because that is the
 one place both sides can read, as with ``seo-routes.json``: the web build sees nothing outside
 ``web/``, and the image keeps nothing of ``web/`` but ``web/dist``, into which Vite copies

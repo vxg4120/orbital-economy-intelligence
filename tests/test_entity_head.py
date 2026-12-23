@@ -583,11 +583,11 @@ def test_an_english_name_leads_and_the_catalogs_own_name_stays_findable():
         "China Satellite Network Group · Satellite operator · Orbital Economy Terminal")
     assert head.description.startswith(
         "China Satellite Network Group (China, civil) owns 369 cataloged objects: 290 active and "
-        "367 still in orbit. Part of Shanghai Spacecom.")
+        "367 still in orbit. Part of Shanghai Spacesail Technologies.")
     about = head.jsonld["about"]
     assert about["name"] == "China Satellite Network Group"
     assert about["alternateName"] == "Zhongguo Weixing Wangluo Jituan YG"
-    assert about["parentOrganization"]["name"] == "Shanghai Spacecom"
+    assert about["parentOrganization"]["name"] == "Shanghai Spacesail Technologies"
     assert "alternateName" not in entity_head.operator_head(SPACEX, ORIGIN, SITE).jsonld["about"]
 
 

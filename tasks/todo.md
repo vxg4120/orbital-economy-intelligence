@@ -922,7 +922,7 @@ catalogs contradict, lists that forgot where the reader was, and failures at nig
       rid of them at once: `docker compose exec caddy sh -c 'rm /data/access/orbital-*.log*'`.
 - [ ] satellite_status_history stores one row per satellite per night; only the display is folded.
 - [ ] scripts/build_gold_queue.py has its own owner map and joins on the raw GCAT status ("R?").
-- [ ] Only three operators have a curated English name (web/public/operator-names.json).
+- [x] Only three operators have a curated English name (web/public/operator-names.json). Since 2026-12-23 it is 529.
 - [ ] A decay date known only to the month reads as an exact day on /reachability.
 - [x] Checked in Chromium only until 2026-12-22. Since then also in Firefox 162 and WebKitGTK 2.52, which is Safari's
       engine: every page shows the same text at 1,280 and 390 px, without a script error or a sideways scroll, and
@@ -955,8 +955,8 @@ fact check of what the pages say. Their repairs are in the commits of this day; 
 - [x] The ownership bar of a satellite that is out of orbit ends on the day it left. The graph still
       leaves the last owner's range open.
 - [x] Rows and search results are real links; the keyboard can skip the rail.
-- [ ] Only three operators have a curated English name, so the meaning of an owner code can be in
-      the owner's language ("Voenno-vozdushnye kosmicheskie voyska").
+- [x] Only three operators have a curated English name, so the meaning of an owner code can be in
+      the owner's language ("Voenno-vozdushnye kosmicheskie voyska"). It is in English for 529 of them.
 - [x] A tab left open over a deploy loads the new version of the page it is going to. It met
       "Terminal fault", because every build gives the pages' scripts new names. Tried in a browser
       with two builds under one open tab.
@@ -1244,3 +1244,17 @@ The Overview told the newest night, and once the next one had followed it was go
       `/changes` lists that night, `/changes.xml` has its entry, and three of its rows are right on their pages.
 - [ ] Two reads of one catalog before the very first night is kept would leave only the news of the later one.
 - [ ] A decay date that the graph sets aside, or takes on, without a new word of a catalog is no news of a night.
+
+# English names for the operators, 2026-12-23
+
+GCAT files an organisation under its own language, in ASCII and often misspelt, and the site led with that.
+- [x] 529 of the live site's 1,483 operators have an English name now (web/public/operator-names.json). They own 38,017
+      of its 71,775 objects. One agent looked each of them up, a second one tried to refute it, and three more read the
+      whole list for a name that belongs to another organisation: there was none. The lists, a satellite's page, its head
+      and share picture and the search use them, and a page says under what name the catalog has it.
+- [x] Years tell two records of one organisation apart where the catalog's code did: "National Reconnaissance Office
+      (since 1994)" instead of "(NROC)".
+- [ ] 40 more, with 215 objects, keep the catalog's name, because no page with the English one could be opened or the
+      sources disagree. The largest are "Priroda Center GUGK" with 105 and the Soviet ministry of communications' radio
+      center No. 9 with 44.
+- [ ] The years of an organisation are in the catalog (`raw_gcat_orgs.t_start` and `t_stop`), and its page could say them.
