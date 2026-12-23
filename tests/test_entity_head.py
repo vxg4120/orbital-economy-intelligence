@@ -247,9 +247,8 @@ def test_an_end_that_only_gcat_reports_is_told_as_that(status, gcat, satcat, res
     # said better than "The catalogs disagree on its status."
     assert "disagree" not in head.description
     assert head.card.note == (
-        "The catalogs disagree on its status" if satcat in ("+", "-")  # "?" contradicts nothing
-        else "SATCAT still lists it in orbit" if satcat
-        else "How it ended is uncertain in GCAT" if "uncertain" in sentence
+        "SATCAT still lists it in orbit" if satcat
+        else "Its end is uncertain in GCAT" if "uncertain" in sentence  # the how or the when
         else "No disagreement between the catalogs is recorded")
 
 
@@ -284,9 +283,16 @@ def test_a_rocket_body_that_satcat_lists_in_orbit_is_no_agreement():
                       _claim("gcat", "decay_date", "1986 Nov 13 1940"),
                       _claim("satcat", "object_type", "R/B")]}
     head = entity_head.satellite_head(row, ORIGIN, SITE)
-    assert "It broke up in orbit on 1986-11-13, and SATCAT still lists it in orbit." in (
-        head.description)
+    said = "It broke up in orbit on 1986-11-13, and SATCAT still lists it in orbit."
+    assert said in head.description
     assert (head.card.note, head.card.disagrees) == ("SATCAT still lists it in orbit", True)
+    # and with the two names it has in the catalogs, which took the place of that on the picture
+    row["claims"] += [_claim("gcat", "name", "Ariane H8 S/N T11"),
+                      _claim("satcat", "name", "ARIANE 1 R/B")]
+    head = entity_head.satellite_head(row, ORIGIN, SITE)
+    assert said in head.description
+    assert head.card.note == (
+        "SATCAT still lists it in orbit, and the catalogs disagree on its name")
 
 
 @pytest.mark.parametrize("status, gcat, satcat, resolved, sentence", [

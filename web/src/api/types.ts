@@ -59,6 +59,9 @@ export interface Stats {
   ingest_runs: IngestRun[];
 }
 
+/** How exactly a decay date is known: GCAT's "2023?" is kept as 2023-01-01. */
+export type DecayPrecision = "day" | "month" | "year" | null;
+
 /* ---- GET /api/satellites/search ---- */
 export interface SatelliteSummary {
   satellite_id: number;
@@ -73,9 +76,8 @@ export interface SatelliteSummary {
   /** On a search row: the name that matched, when it is not the one shown; absent from an older
       API. */
   matched_name?: string | null;
-  /** How exactly decay_date is known (GCAT's "2023?" is kept as 2023-01-01); absent from an older
-      API. */
-  decay_precision?: "day" | "month" | "year" | null;
+  /** How exactly decay_date is known; absent from an older API. */
+  decay_precision?: DecayPrecision;
   /** On the card: what GCAT leaves open about the owner it names; absent from an older API. */
   owner_note?: string | null;
   /** On the card: what SATCAT has a craft doing that is not around Earth, to complete "it ..." ("is
@@ -1101,6 +1103,7 @@ export interface StoriesReentry {
   satellite_id: number;
   name: string;
   date: string;
+  decay_precision?: DecayPrecision; // of the date; absent from an older API
   launched: string | null; // as cataloged: Zarya's 1998-11-20 for every ISS-deployed satellite
   owner: string | null;
   // COSPAR 1998-067 other than A; optional while an older API is deployed
@@ -1197,7 +1200,10 @@ export interface ChangesGroup<T extends ChangedObject> {
 export type CatalogedObject = ChangedObject & { launched: string | null };
 export type RenamedObject = ChangedObject & { was: string };
 export type StatusChange = ChangedObject & { status: string; was: string | null };
-export type ReenteredObject = ChangedObject & { date: string };
+export type ReenteredObject = ChangedObject & {
+  date: string;
+  decay_precision?: DecayPrecision; // of the date; absent from an older API
+};
 
 export interface ChangesResponse {
   as_of: string | null; // null before the first catalog read
@@ -1232,6 +1238,7 @@ export interface StarlinkReentry {
   name: string;
   norad_id: number | null;
   date: string;
+  decay_precision?: DecayPrecision; // of the date; absent from an older API
   launched: string | null;
 }
 

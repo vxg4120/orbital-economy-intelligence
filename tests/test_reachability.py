@@ -404,9 +404,10 @@ def test_a_satellite_that_came_down_is_neither_listed_nor_given_passes(sky):
 
     gone = sky.passes(700001)
     assert gone.status_code == 404
-    # nor that it reentered or left orbit: a lander on the Moon has a decay date, and so has a wreck
+    # nor that it reentered or left orbit: a lander on the Moon has a decay date, and so has a wreck;
+    # nor that it "counts as decayed": after a message of Space-Track its card still says "active"
     day = today - dt.timedelta(days=5)
-    assert gone.json()["detail"] == f"CAPSULE counts as decayed ({day} in the catalogs)"
+    assert gone.json()["detail"] == f"CAPSULE has a decay date in the catalogs ({day})"
     assert sky.passes(700003).status_code == 200
 
 
@@ -422,7 +423,7 @@ def test_the_date_it_came_down_is_no_more_exact_than_the_catalogs(sky, gcat, dec
     sky.conn.execute("INSERT INTO v_current_claim (satellite_id, source, attribute, value) "
                      "VALUES (700001, 'gcat', 'decay_date', %s)", (gcat,))
     assert sky.passes(700001).json()["detail"] == (
-        f"CAPSULE counts as decayed ({said} in the catalogs)")
+        f"CAPSULE has a decay date in the catalogs ({said})")
 
 
 @pytest.mark.db

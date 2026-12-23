@@ -56,8 +56,13 @@ describe("ComingDown time up", () => {
       released: null,
     };
     const out = html(<ComingDown s={withNotable([swift])} />);
+    expect(out).toContain("Nov 4<");
     expect(out).toContain("22.0 years up");
     expect(out).not.toContain("release from the station");
+    // where no catalog gives the day, neither the first of the month nor a span up to it
+    const month = html(<ComingDown s={withNotable([{ ...swift, date: "2026-11-01", decay_precision: "month" }])} />);
+    expect(month).toContain("November 2026<");
+    expect(month).not.toMatch(/Nov 1<|years up/);
   });
 });
 

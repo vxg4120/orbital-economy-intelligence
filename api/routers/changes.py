@@ -43,6 +43,7 @@ from psycopg.rows import dict_row
 
 from api import cache
 from api.deps import optional_db
+from api.routers.satellites import decay_precision
 
 router = APIRouter(tags=["changes"])
 
@@ -207,7 +208,12 @@ def told(s: dict) -> dict[str, dict]:
         if status not in (None, "DECAYED", before or "UNKNOWN") and s["decay_date"] is None:
             out["status"] = head | {"status": status, "was": before}
     if s["decay_date"] is not None and _down(said, "new") and not _down(said, "held"):
-        out["reentered"] = head | {"date": s["decay_date"]}
+        dates = [{"attribute": attribute, "value": value}
+                 for stood, attribute, _, value in s["said"] if stood != "past"]
+        out["reentered"] = head | {
+            "date": s["decay_date"],
+            "decay_precision": decay_precision(dt.date.fromisoformat(s["decay_date"]), dates),
+        }
     return out
 
 

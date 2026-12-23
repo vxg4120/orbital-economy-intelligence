@@ -140,18 +140,19 @@ def _join(words: list[str]) -> str:
     return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1]
 
 
-def _note(conflicts: list[str]) -> str:
+def _note(conflicts: list[str], doubt: str | None = None) -> str:
     words = list(dict.fromkeys(_NOTE_WORD.get(a, a.replace("_", " ")) for a in sorted(
         conflicts, key=lambda a: (list(_NOTE_WORD).index(a) if a in _NOTE_WORD else 99, a))))
     if not words:
-        return "No disagreement between the catalogs is recorded"
-    # as many of them as fit on the line
+        return doubt or "No disagreement between the catalogs is recorded"
+    # as many of them as fit on the line, on which a doubt comes first
+    start = f"{doubt}, and the" if doubt else "The"
     for n in range(len(words), 0, -1):
         rest = [f"{len(words) - n} more"] if n < len(words) else []
-        note = f"The catalogs disagree on its {_join([*words[:n], *rest])}"
+        note = f"{start} catalogs disagree on its {_join([*words[:n], *rest])}"
         if len(note) <= _NOTE_CHARS:
-            break
-    return note
+            return note
+    return doubt or note
 
 
 def _orbit(row: dict, decayed: bool, today: dt.date) -> Orbit | None:
@@ -230,7 +231,7 @@ def satellite_card(row: dict, conflicts: list[str], *, owner: str | None = None,
         line=" · ".join(filter(None, (
             kind, owner, None if decayed or not where else where.removeprefix("is ")))),
         facts=tuple(facts[:4]),
-        note=doubt if doubt and not conflicts else _note(conflicts),
+        note=_note(conflicts, doubt),
         disagrees=bool(conflicts or doubt),
         catalogs=tuple(name for name, prefix, _ in _CATALOGS
                        if any(s.startswith(prefix) for s in sources)),

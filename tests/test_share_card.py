@@ -117,7 +117,10 @@ def test_a_doubt_about_the_end_stands_where_the_catalogs_do_not_contradict_each_
     card = _sat(**gone)
     assert (card.note, card.disagrees) == ("SATCAT still lists it in orbit", True)
     assert alt(card).endswith("; broke up on Nov 13, 1986. SATCAT still lists it in orbit.")
-    assert _sat(["status"], **gone).note == "The catalogs disagree on its status"
+    # it comes first, and what else is in dispute stands behind it where the line has room for all
+    assert _sat(["name"], **gone).note == (
+        "SATCAT still lists it in orbit, and the catalogs disagree on its name")
+    assert _sat(["name", "owner"], **gone).note == "SATCAT still lists it in orbit"
 
 
 def test_a_satellite_gone_without_a_date_is_no_longer_in_orbit():
@@ -184,7 +187,8 @@ def test_a_note_names_as_much_as_fits_on_its_line():
     assert _sat(["some_new_thing"]).note == "The catalogs disagree on its some new thing"
     for n in range(1, 8):
         for some in itertools.combinations(share_card._NOTE_WORD, n):
-            assert len(_sat(some).note) <= share_card._NOTE_CHARS
+            for doubt in (None, "SATCAT still lists it in orbit", "Its end is uncertain in GCAT"):
+                assert len(_sat(some, doubt=doubt).note) <= share_card._NOTE_CHARS
 
 
 def test_an_operators_card_counts_its_fleet():

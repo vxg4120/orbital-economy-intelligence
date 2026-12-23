@@ -116,6 +116,25 @@ def test_the_first_word_of_a_reentry_is_news_and_the_second_is_not():
                    ["new", "decay_date", "satcat", "2026-12-20"], decay_date="2026-12-20") == set()
 
 
+def test_a_reentry_is_dated_no_more_exactly_than_a_catalog_does():
+    """GCAT's "2026?" stood in the Overview's list as January 1, and on the satellite's page as
+    2026 (review of 2026-12-23)."""
+    def known(*dates, resolved):
+        said = [["held", "name", "gcat", "USA 581"], ["new", "status", "gcat", "DECAYED"], *dates]
+        return told(_satellite(said, decay_date=resolved))["reentered"]["decay_precision"]
+
+    gcat = ["new", "decay_date", "gcat"]
+    assert known([*gcat, "2026?"], resolved="2026-01-01") == "year"
+    assert known([*gcat, "2026 Dec?"], resolved="2026-12-01") == "month"
+    assert known([*gcat, "2026 Dec  1?"], resolved="2026-12-01") == "day"
+    # what a catalog said before and has withdrawn since
+    assert known([*gcat, "2026?"], ["past", "decay_date", "satcat", "2026-01-01"],
+                 resolved="2026-01-01") == "year"
+    # and one that it gave the night before still holds
+    assert known([*gcat, "2026 Jan?"], ["held", "decay_date", "gcat", "2026-01-01"],
+                 resolved="2026-01-01") == "day"
+
+
 def test_a_date_the_site_does_not_show_is_no_reentry():
     known = ["held", "name", "satcat", "STARLINK-38435"]
     # still tracked more than a month later, so the resolver set the date aside
@@ -305,9 +324,9 @@ def test_an_evening_is_told_by_what_changed_on_the_site(two_evenings):
          "object_type": "PAYLOAD", "status": "INACTIVE", "was": "ACTIVE"}]
     assert body["reentered"]["rows"] == [
         {"satellite_id": 4, "name": "Starlink 4", "cospar_id": "2026-280E",
-         "object_type": "PAYLOAD", "date": "2026-12-20"},
+         "object_type": "PAYLOAD", "date": "2026-12-20", "decay_precision": "day"},
         {"satellite_id": 8, "name": "Kosmos 8", "cospar_id": "2026-280J",
-         "object_type": "PAYLOAD", "date": "2026-12-19"}]
+         "object_type": "PAYLOAD", "date": "2026-12-19", "decay_precision": "day"}]
 
 
 @pytest.mark.db

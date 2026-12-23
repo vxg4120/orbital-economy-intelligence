@@ -103,6 +103,17 @@ describe("StarlinkBody", () => {
     expect(t).toContain("October 2026 is partial: it runs through October 16");
   });
 
+  it("dates a reentry no more exactly than a catalog does, and counts no days to such a date", () => {
+    const [r] = base.recent_reentries;
+    const row = (decay_precision: "day" | "month") => {
+      const s = { ...base, recent_reentries: [{ ...r, date: "2026-10-01", decay_precision }] };
+      return text(html(<StarlinkBody s={s} />).split("</tr>").find((tr) => tr.includes(r.name))!);
+    };
+    expect(row("day")).toMatch(/2026-10-01.*(years|days?)/);
+    expect(row("month")).toContain("October 2026");
+    expect(row("month")).not.toMatch(/2026-10-01|years|days?/);
+  });
+
   it("links every launch lead and every reentry to the resolver", () => {
     const out = html(<StarlinkBody s={base} />);
     for (const l of base.recent_launches) expect(out).toContain(`href="/resolver/${l.lead_satellite_id}"`);

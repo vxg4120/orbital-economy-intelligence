@@ -276,11 +276,13 @@ def satellite_head(row: dict, origin: str, site_name: str) -> EntityHead:
         ld["mentions"] = {"@type": "Organization", "name": display_name(row["operator_name"]),
                           "url": f"{origin}/operators/{row['operator_id']}"}
     unsure, listed = gcat_alone(row) if row.get("canonical_status") == "DECAYED" else (False, False)
+    if listed:  # which says it better, as in the description
+        conflicts = [a for a in conflicts if a != "status"]
     card = share_card.satellite_card(
         row, conflicts, owner=_owner(row, owned_by="", short=True), how=how_it_ended(row),
         known=decay_precision(row.get("decay_date"), claims),
         doubt=("SATCAT still lists it in orbit" if listed else
-               "How it ended is uncertain in GCAT" if unsure else None),
+               "Its end is uncertain in GCAT" if unsure else None),
         where=place(row.get("orbit_center"), row.get("orbit_type")))
     return EntityHead(title, description, path, ld, card=card)
 

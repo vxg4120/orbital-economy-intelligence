@@ -148,7 +148,7 @@ export const UNKNOWN_NUMBER = "No satellite in the catalog has this NORAD number
 /** Why the API gives no passes for a satellite, in a visitor's words. Null when the request failed
     for some other reason. The words it looks for are the 404s of api/routers/reachability.py. */
 export function whyNoPasses(error: string): string | null {
-  const down = /^404 (.+) counts as decayed \(([^()]+) in the catalogs\) for \//.exec(error);
+  const down = /^404 (.+) has a decay date in the catalogs \(([^()]+)\) for \//.exec(error);
   if (down) return cameDown(down[1], down[2]);
   if (error.startsWith("404 no fresh elements"))
     return "This site has no element set from the last 14 days for this satellite, so its passes cannot be worked out.";
@@ -163,9 +163,10 @@ export function hasLanded(decayed: string | null): boolean {
 }
 
 /** Neither "reentered" nor "no longer in orbit": the catalogs give a decay date to a lander on the
-    Moon as well, and to a satellite that broke up and whose wreck still passes over. The date is
-    as decayDate and the API write it: a day, or only the month or the year. */
+    Moon as well, and to a satellite that broke up and whose wreck still passes over. Nor "decayed",
+    because Space-Track gives the date days before a satellite's status changes. The date is as
+    decayDate and the API write it: a day, or only the month or the year. */
 export function cameDown(name: string, date: string): string {
   const said = /^\d{4}-\d\d-\d\d$/.test(date) ? `${longDate(date)}, ${date.slice(0, 4)}` : date;
-  return `${name} counts as decayed (${said} in the catalogs), so this page has no passes for it.`;
+  return `${name} has a decay date in the catalogs (${said}), so this page has no passes for it.`;
 }

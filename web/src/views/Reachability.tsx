@@ -545,10 +545,13 @@ function NextPasses({
   const box = useSearchBox(q, setQ);
   const asked = q.trim();
   const found = useApi<Found>(
-    () => (asked ? searchSatellites(asked) : Promise.resolve({ results: [] })),
+    () => (asked ? searchSatellites(asked, true) : Promise.resolve({ results: [] })),
     [asked],
   );
-  const flying = (found.data?.results ?? []).filter((r) => r.norad_id !== null && !hasLanded(r.decay_date));
+  const matches = found.data?.results ?? [];
+  const flying = matches.filter((r) => r.norad_id !== null && !hasLanded(r.decay_date));
+  // One that came down is behind those, unless it is the only one with exactly the name that was typed.
+  const wanted = flying.length > 0 && hasLanded(matches[0].decay_date) ? matches[0] : null;
   const name = sat?.canonical_name ?? `NORAD ${norad}`;
   // While a place is missing there is nothing to read here, and what asks for it is above.
   const heading = useRevealDetail<HTMLHeadingElement>({
@@ -572,7 +575,7 @@ function NextPasses({
           e.preventDefault();
           const typed = parseNorad(box.draft);
           if (typed !== null) pick(typed);
-          else if (flying.length === 1 && box.draft.trim() === asked) pick(flying[0].norad_id!);
+          else if (flying.length === 1 && !wanted && box.draft.trim() === asked) pick(flying[0].norad_id!);
           else box.commit();
         }}
       >
@@ -603,7 +606,7 @@ function NextPasses({
           </button>
         )}
       </form>
-      {asked ? <Matches asked={asked} found={found} flying={flying} onPick={pick} /> : null}
+      {asked ? <Matches asked={asked} found={found} flying={flying} wanted={wanted} onPick={pick} /> : null}
 
       {norad === null ? (
         asked ? null : (
@@ -657,32 +660,45 @@ function NextPasses({
 }
 
 /** The satellites a search found. One that has come down is not offered, because it has no passes,
-    but it is counted: the first two answers to "ISS" landed in the 1970s. */
+    but it is counted: the first two answers to "ISS" landed in the 1970s. `wanted` came down and is
+    the one whose name was typed, so the line begins with it. */
 function Matches({
   asked,
   found,
   flying,
+  wanted,
   onPick,
 }: {
   asked: string;
   found: AsyncState<Found>;
   flying: Hit[];
+  wanted: Hit | null;
   onPick: (norad: number) => void;
 }) {
   if (found.error) return <ErrorState message={found.error} onRetry={found.reload} />;
   if (found.loading || !found.data) return <Loading label="Searching" rows={3} />;
   const { results, truncated } = found.data;
-  const landed = results.filter((r) => hasLanded(r.decay_date));
+  const landed = results.filter((r) => r !== wanted && hasLanded(r.decay_date));
+  const unnumbered = results.length - landed.length - flying.length - (wanted ? 1 : 0);
+  const gone = (r: Hit) => cameDown(r.matched_name ?? r.canonical_name, decayDate(r));
   let line: string;
   if (flying.length > 0) {
-    line = `${plural(flying.length, "satellite")} to choose from.`;
-    if (landed.length > 0) line += ` ${plural(landed.length, "more match counts", "more matches count")} as decayed.`;
-    if (truncated) line += " There are others: add to the name, or type the NORAD number.";
+    line = wanted
+      ? `${gone(wanted)} ${plural(flying.length, "other satellite")} to choose from.`
+      : `${plural(flying.length, "satellite")} to choose from.`;
+    // They come last, so when the list ends with one, those that are not in it have come down as well.
+    if (truncated && landed.includes(results[results.length - 1]))
+      line += ` The other matches have a decay date${unnumbered ? " or no NORAD number" : ""} and are not offered.`;
+    else if (truncated) line += " There are more: add to the name, or type the NORAD number.";
+    else if (landed.length > 0)
+      line += ` ${plural(landed.length, "more match has a decay date and is", "more matches have a decay date and are")} not offered.`;
+  } else if (landed.length === 1 && results.length === 1) {
+    line = gone(landed[0]);
   } else if (landed.length > 0) {
-    line =
-      landed.length === 1
-        ? cameDown(landed[0].canonical_name, decayDate(landed[0]))
-        : `All ${fmtInt(landed.length)} matches count as decayed, so this page has no passes for them.`;
+    line = unnumbered
+      ? `${plural(landed.length, "match has", "matches have")} a decay date and ${fmtInt(unnumbered)} no NORAD number`
+      : `${truncated ? "All" : `All ${fmtInt(landed.length)}`} matches have a decay date in the catalogs`;
+    line += ", so this page has no passes for them.";
   } else if (results.length > 0) {
     line = "What matches has no NORAD number, and passes are looked up by that number.";
   } else {

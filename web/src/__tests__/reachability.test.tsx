@@ -252,7 +252,7 @@ describe("one satellite", () => {
   it("is found by name, up or not, and the link then holds it and the place", async () => {
     await open(HOME);
     await type("Choose a satellite", "ISS");
-    expect(text()).toContain("2 satellites to choose from. 1 more match counts as decayed.");
+    expect(text()).toContain("2 satellites to choose from. 1 more match has a decay date and is not offered.");
     // by the name that the owner has on every other page
     expect(text()).toContain("ISS (ZARYA)25544 · China Satellite Network Group");
     expect(button("ISS (OLD)")).toBeUndefined();
@@ -268,14 +268,80 @@ describe("one satellite", () => {
   it("that came down is said to have, also when nothing else matches", async () => {
     await open(HOME);
     await type("Choose a satellite", "HETE");
-    expect(text()).toContain("All 2 matches count as decayed, so this page has no passes for them.");
+    expect(text()).toContain("All 2 matches have a decay date in the catalogs, so this page has no passes for them.");
     // no more exactly than a catalog says when, here and once it is chosen
-    const year = "HETE 2 counts as decayed (2025 in the catalogs), so this page has no passes for it.";
+    const year = "HETE 2 has a decay date in the catalogs (2025), so this page has no passes for it.";
     await type("Choose a satellite", "HETE 2");
     expect(text()).toContain(year);
     await type("Choose a satellite", "26561");
     await enter("Choose a satellite");
     expect([address, host.querySelector(".reach-chosen .reach-line")?.textContent]).toEqual([`${HOME}&norad=26561`, year]);
+  });
+
+  /** The first twenty matches of "Progress" and of "Soyuz" came down long ago, and the page said "All
+      20 matches count as decayed" while others were docked to the ISS (review of 2026-12-23). */
+  it("in orbit comes before those that came down, and the page knows which are missing", async () => {
+    const many = (n: number, down: boolean) =>
+      Array.from({ length: n }, (_, i) => hit(1000 + i, `PROGRESS ${i}`, down ? "1985-06-01" : null));
+    const says = async (q: string, results: ReturnType<typeof hit>[], truncated = true) => {
+      searches.mockResolvedValue({ results, truncated });
+      await type("Choose a satellite", q);
+      expect(searches).toHaveBeenLastCalledWith(q, true);
+      return host.querySelector(".hint[role=status]")!.textContent;
+    };
+    await open(HOME);
+    expect(await says("Progress", [hit(68837, "PROGRESS 464"), hit(100712, "PROGRESS 465"), ...many(18, true)])).toBe(
+      "2 satellites to choose from. The other matches have a decay date and are not offered.",
+    );
+    expect(await says("Prog", many(20, true))).toBe(
+      "All matches have a decay date in the catalogs, so this page has no passes for them.",
+    );
+    expect(await says("Pro", many(20, false))).toBe(
+      "20 satellites to choose from. There are more: add to the name, or type the NORAD number.",
+    );
+    const nameless = { ...hit(1, "PROGRESS X"), norad_id: null as unknown as number };
+    expect(await says("Progress", [hit(68837, "PROGRESS 464"), nameless, ...many(18, true)])).toBe(
+      "1 satellite to choose from. The other matches have a decay date or no NORAD number and are not offered.",
+    );
+    expect(await says("Progress X", [nameless, ...many(2, true)], false)).toBe(
+      "2 matches have a decay date and 1 no NORAD number, so this page has no passes for them.",
+    );
+    expect(await says("Progress X1", [nameless, ...many(1, true)], false)).toBe(
+      "1 match has a decay date and 1 no NORAD number, so this page has no passes for them.",
+    );
+  });
+
+  /** Twenty others whose names begin with "Starlink-53" took its place, and the page did not say that
+      it had come down (review of 2026-12-23). */
+  it("that came down is named when its full name was typed, and others go by a longer one", async () => {
+    const longer = (n: number) => Array.from({ length: n }, (_, i) => hit(500 + i, `STARLINK-53${10 + i}`));
+    const says = async (q: string, results: ReturnType<typeof hit>[], truncated = false) => {
+      searches.mockResolvedValue({ results, truncated });
+      await type("Choose a satellite", q);
+      return host.querySelector(".hint[role=status]")!.textContent;
+    };
+    await open(HOME);
+    const gone = hit(44765, "STARLINK-53", "2026-11-03");
+    const first = "STARLINK-53 has a decay date in the catalogs (November 3, 2026), so this page has no passes for it.";
+    expect(await says("Starlink-53", [gone, ...longer(19)], true)).toBe(
+      `${first} 19 other satellites to choose from. There are more: add to the name, or type the NORAD number.`,
+    );
+    const old = hit(1, "OLD STARLINK-53", "2020-01-01");
+    expect(await says("Starlink 53", [gone, ...longer(2), old])).toBe(
+      `${first} 2 other satellites to choose from. 1 more match has a decay date and is not offered.`,
+    );
+    // Enter takes the only match, but not when the one that was typed is another
+    expect(await says("starlink-53", [gone, ...longer(1)])).toBe(`${first} 1 other satellite to choose from.`);
+    await enter("Choose a satellite");
+    expect(address).toBe(HOME);
+    // by the name that was typed: FY-1 03 xing is FENGYUN 1C in SATCAT
+    const known = { ...hit(25730, "FY-1 03 xing", "2007-01-11"), matched_name: "FENGYUN 1C" };
+    expect(await says("Fengyun 1C", [known, hit(2, "FY-1 04 xing")])).toContain("FENGYUN 1C has a decay date");
+    expect(await says("Fengyun-1C", [known])).toContain("FENGYUN 1C has a decay date");
+    // one in orbit has that very name as well, and is what they look for as likely as not
+    expect(await says("ISS", [hit(8709, "ISS"), hit(7752, "ISS", "1992-02-11"), hit(25544, "ISS (ZARYA)")])).toBe(
+      "2 satellites to choose from. 1 more match has a decay date and is not offered.",
+    );
   });
 
   it("is chosen by its number at once", async () => {
@@ -328,7 +394,7 @@ describe("one satellite", () => {
 
   it("that came down says when, and is not asked for", async () => {
     await open("/reachability?norad=6");
-    expect(text()).toContain("SPUTNIK counts as decayed (January 4, 1958 in the catalogs), so this page has no passes for it.");
+    expect(text()).toContain("SPUTNIK has a decay date in the catalogs (January 4, 1958), so this page has no passes for it.");
     expect(text()).not.toContain("Set a place");
     await type("Latitude", "34.05");
     await type("Longitude", "-118.24");
@@ -337,17 +403,17 @@ describe("one satellite", () => {
     schedules.mockClear();
     await type("Choose a satellite", "6");
     await enter("Choose a satellite");
-    expect(text()).toContain("SPUTNIK counts as decayed (January 4, 1958 in the catalogs)");
+    expect(text()).toContain("SPUTNIK has a decay date in the catalogs (January 4, 1958)");
     expect(schedules).not.toHaveBeenCalled();
   });
 
   it("explains the API's own refusal", async () => {
     searches.mockRejectedValue(new Error("503 Service Unavailable for /satellites/search"));
     schedules.mockRejectedValue(
-      new Error("404 STARLINK-1007 counts as decayed (2026-12-12 in the catalogs) for /reachability/passes?lat=34.05"),
+      new Error("404 STARLINK-1007 has a decay date in the catalogs (2026-12-12) for /reachability/passes?lat=34.05"),
     );
     await open(`${HOME}&norad=44713`);
-    expect(text()).toContain("STARLINK-1007 counts as decayed (December 12, 2026 in the catalogs), so this page has no passes for it.");
+    expect(text()).toContain("STARLINK-1007 has a decay date in the catalogs (December 12, 2026), so this page has no passes for it.");
   });
 
   it("that nobody catalogued is said to be unknown", async () => {

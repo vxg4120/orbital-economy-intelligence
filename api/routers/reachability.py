@@ -430,11 +430,12 @@ def passes(
         raise HTTPException(status_code=404, detail="no satellite with that norad id")
     if row["down"]:
         # Not "reentered" or "no longer in orbit": a decay date also stands for a landing on the Moon,
-        # and for a breakup whose wreck is still up. web/src/lib/reach.ts reads these words.
+        # and for a breakup whose wreck is still up. Nor "decayed": after a message of Space-Track the
+        # status stays for days what it was. web/src/lib/reach.ts reads these words.
         raise HTTPException(
             status_code=404,
-            detail=f"{row['canonical_name']} counts as decayed "
-                   f"({decay_day(row['decay_date'], row['decay_precision'])} in the catalogs)",
+            detail=f"{row['canonical_name']} has a decay date in the catalogs "
+                   f"({decay_day(row['decay_date'], row['decay_precision'])})",
         )
     if row["epoch"] is None:
         raise HTTPException(status_code=404, detail="no fresh elements for that norad id")

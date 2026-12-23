@@ -128,6 +128,16 @@ describe("the lists", () => {
     expect(out).toMatch(/Newly cataloged <span[^>]*>10 of 38<\/span>/);
     expect(out).toMatch(/Came down or broke up <span[^>]*>4<\/span>/);
   });
+  it("date what came down no more exactly than a catalog does", () => {
+    const [first] = base.reentered.rows;
+    const page = (date: string, decay_precision?: "day" | "month" | "year") =>
+      html({ ...quiet, reentered: { total: 1, payloads: 1, rows: [{ ...first, date, decay_precision }] } });
+    expect(page("2026-10-01", "day")).toContain("Oct 1<");
+    expect(page("2026-10-01")).toContain("Oct 1<"); // from an older API
+    expect(page("2026-10-01", "month")).toContain("October 2026<");
+    expect(page("2026-01-01", "year")).toContain(">2026<");
+    expect(page("2026-01-01", "year")).not.toContain("Jan 1");
+  });
   it("show five and fold the rest away, unless that is a single row", () => {
     const page = (n: number) => {
       const host = document.createElement("div");

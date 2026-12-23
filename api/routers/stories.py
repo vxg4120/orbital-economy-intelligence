@@ -35,6 +35,7 @@ from fastapi import APIRouter, Depends
 from api import cache
 from api.deps import optional_db
 from api.place import NO_REENTRY_SQL, PLACE_JOIN
+from api.routers.satellites import with_precision
 
 router = APIRouter(tags=["stories"])
 
@@ -421,6 +422,7 @@ def notable_reentry(r: dict) -> dict:
         "satellite_id": r["satellite_id"],
         "name": r["name"],
         "date": r["date"].isoformat(),
+        "decay_precision": r["decay_precision"],
         "launched": r["launched"].isoformat() if r["launched"] else None,
         "owner": r["owner"],
         "deployed_from_iss": deployed,
@@ -492,6 +494,9 @@ def _build_stories(db: psycopg.Connection) -> dict:
             (_STORMS_SQL, {"ref": ref, "days": STORM_DAYS}),
         ],
     )
+
+    with db.cursor() as cur:
+        with_precision(cur, notable, "date")
 
     through = last_full_month(complete_through(monthly), ref)
     w = window[0]

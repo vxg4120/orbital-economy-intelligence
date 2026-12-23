@@ -47,6 +47,7 @@ from fastapi import APIRouter, Depends
 
 from api import cache
 from api.deps import optional_db
+from api.routers.satellites import with_precision
 from api.routers.stories import _AS_OF_SQL, _run_all, is_partial, month_key
 
 router = APIRouter(tags=["starlink"])
@@ -282,6 +283,7 @@ def build_payload(ref: dt.date, pairs: Sequence[dict], operational: dict | None,
                 "name": r["name"],
                 "norad_id": r["norad_id"],
                 "date": r["date"].isoformat(),
+                "decay_precision": r["decay_precision"],
                 "launched": r["launched"].isoformat() if r["launched"] else None,
             }
             for r in reentries
@@ -302,6 +304,8 @@ def _build_starlink(db: psycopg.Connection) -> dict:
             (_RECENT_REENTRIES_SQL, {"ref": ref, "n": RECENT_REENTRIES}),
         ],
     )
+    with db.cursor() as cur:
+        with_precision(cur, reentries, "date")
     return build_payload(ref, pairs, operational[0] if operational else None, launches,
                          reentries)
 

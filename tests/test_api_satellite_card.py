@@ -216,6 +216,7 @@ def _meaning(source, attribute, value):
     ("satcat", "owner", "SPXS", None),  # GCAT's code means nothing in SATCAT
     ("gcat", "manufacturer", "SPXS?", "SpaceX, uncertain"),
     ("gcat", "bus", "SPXS", None),
+    ("gcat", "bus", "Unk", "unknown"),
     ("satcat", "name", "P", None),
     ("satcat", "decay_date", "2021-02-18", None),
     ("satcat", "status", None, None),

@@ -24,6 +24,7 @@ from api.routers.stories import (
     _NOTABLE_REENTRIES_SQL,
     _STORMS_SQL,
     _WINDOW_SQL,
+    _build_stories,
     complete_through,
     gcat_day,
     is_partial,
@@ -35,6 +36,7 @@ from api.routers.stories import (
     split_fleet,
     trim_series,
 )
+from tests.claimfix import seed_claim
 
 
 @pytest.fixture
@@ -208,7 +210,8 @@ def test_gcat_day_reads_the_vague_date_formats():
 
 def _reentry(**over):
     row = {"satellite_id": 67633, "name": "LEOPARD", "date": dt.date(2026, 11, 3),
-           "launched": dt.date(1998, 11, 20), "owner": "Kyushu Institute of Technology",
+           "decay_precision": "day", "launched": dt.date(1998, 11, 20),
+           "owner": "Kyushu Institute of Technology",
            "deployed_from_iss": True, "gcat_sdate": "2026 Feb  3 1055"}
     row.update(over)
     return row
@@ -222,6 +225,27 @@ def test_notable_reentry_carries_the_release_date_of_an_iss_deployed_satellite()
     assert out["deployed_from_iss"] is True
     assert out["released"] == "2026-02-03"
     assert (dt.date(2026, 11, 3) - dt.date.fromisoformat(out["released"])).days == 273
+
+
+@pytest.mark.db
+def test_the_latest_reentries_are_dated_no_more_exactly_than_the_catalogs_do(db_conn):
+    """GCAT's "2996 Dec?" stood in the list as December 1, the day the graph keeps it as."""
+    db_conn.row_factory = dict_row
+    with db_conn.cursor() as cur:
+        cur.execute("INSERT INTO ingest_run (source, endpoint, started_at, finished_at, status) "
+                    "VALUES ('gcat', 'gcat_satcat', '2996-12-15', '2996-12-15', 'ok') "
+                    "RETURNING ingest_run_id")
+        run = cur.fetchone()["ingest_run_id"]
+        for name, day, said in (("ZZVAGUE", "2996-12-01", "2996 Dec?"),
+                                ("ZZEXACT", "2996-12-10", "2996 Dec 10")):
+            cur.execute("INSERT INTO satellite (canonical_name, object_type, decay_date) "
+                        "VALUES (%s, 'PAYLOAD', %s) RETURNING satellite_id", (name, day))
+            seed_claim(cur, cur.fetchone()["satellite_id"], "gcat", "decay_date", said, run,
+                       key=f"S{name}")
+    listed = _build_stories(db_conn)["reentries"]["notable"]
+    db_conn.rollback()
+    assert [(r["name"], r["date"], r["decay_precision"]) for r in listed] == [
+        ("ZZEXACT", "2996-12-10", "day"), ("ZZVAGUE", "2996-12-01", "month")]
 
 
 def test_notable_reentry_release_date_only_for_iss_pieces_and_never_after_reentry():

@@ -79,6 +79,8 @@ def claim_meaning(claim: dict, status_notes: dict, names: dict) -> str | None:
         codes = gcat_owner_codes(value) if source == "gcat" else [value]
         found = [names.get((source, code)) for code in codes]
         said = " with ".join(found) if all(found) else None
+    elif attr == "bus" and value == "Unk":  # the only code among GCAT's names of buses
+        said = "unknown"
     if not said or said.casefold() == value.casefold():
         return None
     # GCAT's mark of doubt; SATCAT's "?" is the code for unknown
@@ -236,18 +238,18 @@ def decay_precision(decay_date, claims) -> str | None:
     return next((p for p in ("day", "month", "year") if p in given), "day")
 
 
-def with_precision(cur, rows: list[dict]) -> list[dict]:
-    """``rows`` of satellites, each with the ``decay_precision`` its card has. Only the first day of
-    a month can stand for all of it, so the claims are read for those dates alone."""
-    claims: dict[int, list] = {r["satellite_id"]: [] for r in rows
-                               if r["decay_date"] and r["decay_date"].day == 1}
+def with_precision(cur, rows: list[dict], date: str = "decay_date") -> list[dict]:
+    """``rows`` of satellites, each with the ``decay_precision`` its card has for the decay date
+    under the key ``date``. Only the first day of a month can stand for all of it, so the claims
+    are read for those dates alone."""
+    claims: dict[int, list] = {r["satellite_id"]: [] for r in rows if r[date] and r[date].day == 1}
     if claims:
         cur.execute("SELECT satellite_id, attribute, value FROM v_current_claim "
                     "WHERE satellite_id = ANY(%s) AND attribute = 'decay_date'", (list(claims),))
         for claim in cur.fetchall():
             claims[claim["satellite_id"]].append(claim)
     for r in rows:
-        r["decay_precision"] = decay_precision(r["decay_date"], claims.get(r["satellite_id"], []))
+        r["decay_precision"] = decay_precision(r[date], claims.get(r["satellite_id"], []))
     return rows
 
 
@@ -390,15 +392,16 @@ best AS (
     ORDER BY satellite_id, rank, place, name
 )
 SELECT {_RESOLVED_COLS}, CASE WHEN b.place > 0 THEN b.name END AS matched_name
-FROM best b JOIN satellite s USING (satellite_id)
-ORDER BY b.rank,
+FROM best b JOIN satellite s USING (satellite_id),
+     LATERAL (SELECT (%(in_orbit_first)s AND s.decay_date <= current_date) IS TRUE) AS d(down)
+ORDER BY d.down AND b.rank > 0, b.rank, d.down,
          array_position(ARRAY['PAYLOAD', 'UNKNOWN', 'ROCKET_BODY', 'DEBRIS'], s.object_type),
          s.canonical_name, s.satellite_id
 LIMIT {SEARCH_LIMIT + 1}
 """
 
 
-def _search_names(cur, q: str) -> list:
+def _search_names(cur, q: str, in_orbit_first: bool) -> list:
     """Up to SEARCH_LIMIT + 1 satellites with a current name like ``q``, the best match first."""
     key = _name_key(q)
     if not key:
@@ -407,17 +410,22 @@ def _search_names(cur, q: str) -> list:
     # The start of a name has one, and the names that begin with them nearly always fill the list.
     patterns = [f"{key}%", f"%{key}%"] if len(key) < 3 else [f"%{key}%"]
     for pattern in patterns:
-        cur.execute(_NAME_SEARCH_SQL, {"key": key, "prefix": f"{key}%", "pattern": pattern})
+        cur.execute(_NAME_SEARCH_SQL, {"key": key, "prefix": f"{key}%", "pattern": pattern,
+                                       "in_orbit_first": in_orbit_first})
         rows = cur.fetchall()
-        if len(rows) > SEARCH_LIMIT:
+        # What is in orbit comes first, also where those letters are in the middle of its name.
+        if len(rows) > SEARCH_LIMIT and not (in_orbit_first and rows[-1]["decay_date"]):
             break
     return rows
 
 
 @router.get("/search")
-def search(db=Depends(get_db), q: str = Query(..., min_length=1)):
+def search(db=Depends(get_db), q: str = Query(..., min_length=1), in_orbit_first: bool = False):
     """The satellites ``q`` finds, at most SEARCH_LIMIT of them. ``truncated`` says that there are
-    more, and a row's ``matched_name`` is the name that matched when it is not the one shown."""
+    more, and a row's ``matched_name`` is the name that matched when it is not the one shown. With
+    ``in_orbit_first`` a satellite whose decay date has passed comes behind every other one, except
+    where ``q`` is its full name: the first twenty matches of "Progress" came down long ago, and
+    three others are up."""
     q = q.strip()
     # str.isdigit() is true for "²" and "١", which int() rejects (a 500) or reads as another
     # number; a NORAD id is ASCII digits
@@ -429,7 +437,7 @@ def search(db=Depends(get_db), q: str = Query(..., min_length=1)):
         where = value = None
     with db.cursor() as cur:
         if where is None:
-            rows = _search_names(cur, q)
+            rows = _search_names(cur, q, in_orbit_first)
         else:
             cur.execute(
                 f"SELECT {_RESOLVED_COLS}, NULL::text AS matched_name FROM satellite s "

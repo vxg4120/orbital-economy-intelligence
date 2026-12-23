@@ -259,6 +259,14 @@ describe("the offline search", () => {
     });
     expect((await searchSatellites("intelsat")).truncated).toBe(false);
   });
+  it("puts what came down behind the rest where that is asked for", async () => {
+    const { searchSatellites } = await offline();
+    const find = async (q: string, inOrbitFirst: boolean) =>
+      (await searchSatellites(q, inOrbitFirst)).results.map((r) => r.canonical_name);
+    // "Orbcomm FM16" is down, and the letters are in the middle of the other names
+    expect((await find("o", false)).indexOf("Orbcomm FM16")).toBe(2);
+    expect((await find("o", true)).pop()).toBe("Orbcomm FM16");
+  });
   it("offers the object that only the fixtures hold", async () => {
     await offline();
     const { ResultsList: Offline } = await import("../views/Resolver");

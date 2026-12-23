@@ -1023,7 +1023,8 @@ fact check of what the pages say. Their repairs are in the commits of this day; 
       Replacing the views waited behind a backup without a limit, and the pages behind it. `apply_metrics.py` now tries
       for two seconds at a time.
 - [x] An app with nothing new is not touched any more. Both apps stop within three seconds of being told to, also when
-      a visitor is still loading a file; Docker used to kill them after ten.
+      a visitor is still loading a file; Docker used to kill them after ten. That is in the new images, so the first
+      update still waits for November's, and ExoDossier has it once its pull request 7 is merged.
 
 ### A second review of the same day, by another session
 
@@ -1056,8 +1057,8 @@ fact check of what the pages say. Their repairs are in the commits of this day; 
 - [x] The guide says that the landing page goes for a moment when Caddy gets new settings, as it does the first time.
 - [x] Rehearsed again from November's code on, with real containers: refused before a nightly and during an old one, a
       migration that fails, a version that does not start, one that starts only in its trial, the first update that
-      works, a later one that fails, and one cut off with `kill -9`. After each, both apps answered, and so did all
-      three sites after a restart of Caddy.
+      works, a later one that fails, and one cut off with `kill -9`. After each, both apps answered, and after the first
+      six so did all three sites after a restart of Caddy.
 - [x] Some satellites that broke up count as decayed here while SATCAT still lists the wreck, Fengyun 1C for one. Its
       page says so now: "It broke up in orbit on 2007-01-11, and SATCAT still lists it in orbit." The page of every
       satellite that counts as decayed says how it ended, where a catalog does. The other pages said that such an
@@ -1086,16 +1087,80 @@ The update script:
 - [x] Rehearsed again from November's code on, in fourteen ways and with real containers. That found one more: going
       back from a version that had dropped a setting of Caddy left Caddy unable to start again, and all three sites
       would have gone at the next restart. Every end without an update now goes through one place, which gives the
-      folder back, starts what is missing, asks both apps, and gives Caddy the settings of its file.
+      folder back, starts what is missing, asks both apps, and gives Caddy the settings of its file. Two have less to
+      do: when another update is running, and when Docker does not know the apps at all.
 
 The pages:
 - [x] "It reentered on 2024-10-13" stood under a satellite that SATCAT still lists in orbit. Only GCAT says so, and the
       sentence now says that too: "according to GCAT, but SATCAT still lists it in orbit".
 - [x] GCAT marks what it is not sure of with a question mark, on 26 of the 34 satellites whose end the catalogs dispute.
-      The page dropped it. It now says "uncertain in GCAT", also on the share picture.
+      The page dropped it. It now says "uncertain in GCAT". The share picture says that SATCAT still lists the
+      satellite or, where SATCAT does not, that its end is uncertain in GCAT.
 - [x] A rocket stage that broke up has no status in SATCAT, so the picture said "No disagreement between the catalogs is
       recorded" while the page said that SATCAT still lists it. The picture says the same as the page now.
-- [x] Where GCAT gives only a year, Reachability and an operator's fleet gave January 1 as the date. Every date of an end
-      is now as exact as the catalog's.
+- [x] Where GCAT gives only a year, Reachability and an operator's fleet gave January 1 as the date. There it is now as
+      exact as the catalog's.
 - [x] A maker without any name in GCAT's list made its page and a satellite's page fail with an error 500.
 - [ ] GCAT's dates by quarter ("2010 Q3?", satellites 25148 and 40658) are not read, so these two have no decay date.
+
+### The last check of it by three others, 2026-12-23
+
+One tried to break the script, one read the new sentences beside the data, and one checked every claim of the pull
+request. All they found was real, and all is repaired.
+
+The update script:
+- [x] An update that was cut off was put together from what was left of it, app by app, and that went wrong in new ways
+      each time: two versions side by side, or the new one that does not answer named as the one to go back to. An update
+      now writes its beginning and its end into git's log of the folder. Where the end is missing, the next run undoes
+      all of it first, in the same way as after a failure, also when it is refused itself. Only a nightly keeps the apps
+      as they are until it is over. `--back` that was cut off is finished by a second `--back`.
+- [x] Git listens to Ctrl-C also when it was told not to. In about one of three tries at the right moment it left files
+      of two versions in the folder, and refused every later pull. Only the download can be stopped now.
+- [x] An app gets its settings from the folder, and the folder went back after the containers. An older app came back
+      with the newer settings and did not start when one had been renamed. The folder goes first.
+- [x] `--back` to a version that does not run any more, because the update has dropped what it needs, left the sites
+      away. The newer version returns.
+- [x] A database or a Caddy that was cut off while it got new settings stayed away, through every further run. All four
+      containers are looked after.
+- [x] When nothing answered at the end, the bus pages' views stayed those of the new version.
+- [x] A restart count of some weeks ago took the patience away that an app gets while it starts.
+- [x] Found by trying: the power goes again while an update is undone, right between the two apps. One was old then and
+      one new, both answered, and the run after that took it for an update that had got to its end. That an undo has
+      begun is written down too now.
+- [x] When git could not write that an update was over, the next run took that update back. The names of the images only
+      change once it is written, so the next run sees that it had got to the end.
+- [x] Tried with stand-ins for Docker, and the real git: the power fails, Ctrl-C, `kill` or an error at every single one
+      of the calls the script makes, in seven situations, and after the power cuts four kinds of a next run. And the
+      power twice, with the second time at every call of the run after a cut in the middle of the switch.
+- [x] Two more tried to break that. What they found needs something rare each time, and most of it is repaired:
+      - A disk that ran full stopped git halfway on the way back. The next run built what it found there and said
+        that the new version runs. The folder waits for room now, and nothing is built from one that could not go back.
+      - What git writes is on the disk half a minute later. A power cut right after the pull left empty files, a folder
+        that no git command could use, and no mark. The script has it written at once.
+      - PostgreSQL replaces a view only by one with the same columns or more. So the version from before a new column
+        could not have put its views back, neither with `--back` nor in its nightly. `apply_metrics.py` drops such a
+        view first. No column is new in this update, and the next one that has any finds this on the server.
+      - An unfinished update was forgotten ten minutes after a `git pull` by hand, also after the one that the script
+        itself asks for. Then two versions counted as the one from before.
+      - After `docker system prune -a` no update went through while one was unfinished. With real containers there was
+        more to it: when the build has taken the name of the old image by then, the prune takes the image itself, and
+        `docker commit` cannot make it again. Undoing the update would have started the new version, which nobody had
+        tried. Both apps stay as they are now, and the script says what to do.
+      - Smaller ones: an update that had got to its end was undone when the apps had only just started with the machine;
+        before Docker had started only the folder went back; a nightly that was waiting could start in the moment in
+        which the script changes; after somebody had finished an update by hand, `--back` went two versions back.
+      - Left as they are: a commit that somebody makes in the folder while an update runs is taken off the branch when
+        that fails (`git reflog` has it). After an update by hand, an `update.sh` that refuses within ten minutes of the
+        pull returns the folder, and the next one brings it again.
+- [x] Rehearsed once more with real containers, from November's code on, in 31 ways.
+
+The pages:
+- [x] Reachability said "All 20 matches count as decayed" of Progress and Soyuz, while the newest ones fly: the search
+      gives twenty rows, and the old ones came first. What is in orbit comes first there now, and "all" is only said of
+      all. A satellite with a decay date that the graph still counts as active "has a decay date".
+- [x] The share picture left out that SATCAT still lists a rocket stage in orbit when the two catalogs also differ about
+      its name, and said "how it ended" is uncertain where only the day is.
+- [x] The lists of recent reentries on the overview, on /starlink and of last night's changes gave January 1 for a year.
+- [x] What is in orbit coming first hid a satellite whose full name was typed, when it had come down and twenty others
+      have a longer name that begins with it: Starlink-53, Kosmos 1. It is the first one again, and the page says that
+      it has a decay date.

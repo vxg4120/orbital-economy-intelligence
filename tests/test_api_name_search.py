@@ -55,8 +55,8 @@ def plant(db_conn):
     return _plant
 
 
-def _search(client, q):
-    r = client.get("/api/satellites/search", params={"q": q})
+def _search(client, q, **more):
+    r = client.get("/api/satellites/search", params={"q": q, **more})
     assert r.status_code == 200, r.text
     return r.json()
 
@@ -149,6 +149,43 @@ def test_a_search_of_one_or_two_letters_still_finds_a_name_that_only_contains_th
 
 
 @pytest.mark.db
+def test_what_is_in_orbit_can_come_first(client, plant, db_conn):
+    """Reachability said "All 20 matches count as decayed" of "Progress" while three of them were
+    docked to the ISS: the twenty that came first had all come down (review of 2026-12-23)."""
+    def came_down(sat, day="1985-06-01"):
+        db_conn.execute("UPDATE satellite SET decay_date = %s WHERE satellite_id = %s", (day, sat))
+        return sat
+
+    gone = [came_down(plant(f"Zzprogress {n}")) for n in range(100, 121)]
+    # a date still to come takes nothing out of orbit
+    up = [plant("Zzprogress MS-464"), came_down(plant("Zzprogress MS-465"), "2999-01-01"),
+          plant("Old Zzprogress")]
+    assert _ids(_search(client, "zzprogress")) == gone[:20]
+    body = _search(client, "zzprogress", in_orbit_first=True)
+    assert _ids(body) == up + gone[:17] and body["truncated"] is True
+    # two letters look for the start of a name, and that would leave one out
+    gone = [came_down(plant(f"Qx{n}")) for n in range(100, 121)]
+    inside = plant("Zzseaqx")
+    assert inside not in _ids(_search(client, "qx"))
+    assert inside in _ids(_search(client, "qx", in_orbit_first=True))
+
+
+@pytest.mark.db
+def test_but_the_one_with_exactly_that_name_is_first_also_when_it_came_down(client, plant, db_conn):
+    """Twenty satellites whose names begin with "Starlink-53" took its place on Reachability, and
+    nothing said that Starlink-53 had come down (review of 2026-12-23). Of two with that very name
+    the one in orbit is first: the catalog has two that are called ISS, one of them gone in 1992."""
+    gone = plant("Zzstarlink-53", satcat="ZZSTARLINK 53")
+    db_conn.execute("UPDATE satellite SET decay_date = '1985-06-01' WHERE satellite_id = %s",
+                    (gone,))
+    longer = [plant(f"Zzstarlink-53{n}") for n in range(30, 51)]
+    assert _ids(_search(client, "zzstarlink-53", in_orbit_first=True)) == [gone, *longer[:19]]
+    namesake = plant("Zzstarlink 53")
+    assert _ids(_search(client, "zzstarlink 53", in_orbit_first=True)) == [
+        namesake, gone, *longer[:18]]
+
+
+@pytest.mark.db
 @pytest.mark.parametrize("q", ["%", "_", "--", "  ", "()"])
 def test_a_search_without_a_letter_or_digit_finds_nothing(client, plant, q):
     plant("Zzpercent 100% (test) a_b")
@@ -183,7 +220,8 @@ def test_the_search_reads_the_indexes_of_migration_0033(db_conn):
             cur.execute("SELECT gin_clean_pending_list(%s)", (index,))
         cur.execute("ANALYZE satellite, satellite_identifier")
         cur.execute("EXPLAIN " + satellites._NAME_SEARCH_SQL,
-                    {"key": "zzvoyager1", "prefix": "zzvoyager1%", "pattern": "%zzvoyager1%"})
+                    {"key": "zzvoyager1", "prefix": "zzvoyager1%", "pattern": "%zzvoyager1%",
+                     "in_orbit_first": True})
         plan = "\n".join(r[0] for r in cur.fetchall())
     db_conn.rollback()
     assert [index for index in INDEXES if index in plan] == INDEXES, plan
