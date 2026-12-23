@@ -24,6 +24,7 @@ import { StatusBadge } from "../components/StatusBadge";
 import { SourceBadge } from "../components/SourceBadge";
 import { OwnershipTimeline } from "../components/OwnershipTimeline";
 import { LifeTrack } from "../components/LifeTrack";
+import { Name } from "../components/Name";
 import { Async, EmptyState, ErrorState, Loading } from "../components/States";
 
 const EXAMPLES = [
@@ -119,31 +120,38 @@ export function Resolver() {
     async () => (idNum !== null ? { ...(await getSatellite(idNum)), asked: idNum } : null),
     [idNum],
   );
-  const sat = detail.data?.satellite;
+  // right after a pick it is still the satellite before, for one render
+  const open = detail.data?.asked === idNum ? detail.data : null;
+  const sat = open?.satellite;
   // A link from an older night can name a record that has been merged into another since. The API
-  // answers with that one, and the address follows. (Right after a pick, `sat` is still the one
-  // that was asked for before.)
+  // answers with that one, and the address follows.
   const navigate = useNavigate();
-  const merged = sat && detail.data?.asked === idNum && sat.satellite_id !== idNum;
-  const survivor = merged ? list.href(`/resolver/${sat.satellite_id}`) : null;
+  const survivor = sat && sat.satellite_id !== idNum ? list.href(`/resolver/${sat.satellite_id}`) : null;
   useEffect(() => {
     if (survivor) navigate(survivor, { replace: true });
   }, [survivor, navigate]);
   useDocumentTitle(sat ? satelliteTitle(sat.canonical_name, sat.norad_id, sat.cospar_id) : undefined);
-  // on a phone the card, or the word that there is none, opens under the results
+  // while something is searched the card, or the word that there is none, opens beside the results,
+  // and under them on a phone
   const opened = useRevealDetail({ id: satelliteId, ready: !search.loading && !detail.loading });
+  // The page is about the open one: its card comes right after the search, and has the whole width
+  // until somebody searches.
+  const about = idNum !== null && !detail.error;
+  const alone = about && !list.q.trim();
 
   return (
     <div className={`view fadein${idNum === null ? "" : " view--open"}`}>
-      <header className="vhead">
-        <div>
-          <h1 className="vhead__title">Resolver</h1>
-          <p className="vhead__desc">
-            Search the resolved catalog, then read one object's full identity: every source's
-            crosswalk, its temporal ownership, and where the sources disagree.
-          </p>
-        </div>
-      </header>
+      {about ? null : (
+        <header className="vhead">
+          <div>
+            <h1 className="vhead__title">Resolver</h1>
+            <p className="vhead__desc">
+              Search the resolved catalog, then read one object's full identity: every source's
+              crosswalk, its temporal ownership, and where the sources disagree.
+            </p>
+          </div>
+        </header>
+      )}
 
       <form
         className="searchbar"
@@ -169,18 +177,20 @@ export function Resolver() {
         />
       </form>
 
-      <div className="resolver-grid">
-        <Panel title="Results" meta={hitsLabel(search.data)} flush>
-          <ResultsList
-            debounced={list.q}
-            loading={search.loading}
-            error={search.error}
-            reload={search.reload}
-            results={search.data?.results ?? []}
-            activeId={idNum}
-            to={(id) => list.href(`/resolver/${id}`)}
-          />
-        </Panel>
+      <div className={alone ? undefined : "resolver-grid"}>
+        {alone ? null : (
+          <Panel title="Results" meta={hitsLabel(search.data)} flush>
+            <ResultsList
+              debounced={list.q}
+              loading={search.loading}
+              error={search.error}
+              reload={search.reload}
+              results={search.data?.results ?? []}
+              activeId={idNum}
+              to={(id) => list.href(`/resolver/${id}`)}
+            />
+          </Panel>
+        )}
 
         <div className="resolver-detail">
           {satelliteId === undefined ? (
@@ -196,10 +206,12 @@ export function Resolver() {
             <div ref={opened}>
               <ErrorState message={detail.error} onRetry={detail.reload} />
             </div>
-          ) : detail.data === null ? (
-            <Loading label="Resolving object" />
+          ) : open === null ? (
+            <CardAhead
+              name={search.data?.results.find((r) => r.satellite_id === idNum)?.canonical_name}
+            />
           ) : (
-            <IdentityCard detail={detail.data} heading={opened} />
+            <IdentityCard detail={open} heading={opened} />
           )}
         </div>
       </div>
@@ -399,6 +411,31 @@ function Docked({ to, here }: { to?: DockedCraft | null; here?: DockedCraft[] })
   );
 }
 
+/** The card until its satellite is there: the frame, and the name if anything knows it. */
+function CardAhead({ name }: { name?: string }) {
+  return (
+    <div className="idcard stack ahead">
+      <div className="idhead">
+        <div>
+          <Name name={name} className="idhead__name" />
+          <div className="idhead__badges">
+            <span className="badge">····</span>
+          </div>
+        </div>
+        <div className="kv">
+          {["NORAD", "COSPAR", "Operator", "Launch", "Decay"].map((k) => (
+            <div className="kv__item" key={k}>
+              <span className="kv__k">{k}</span>
+              <span className="kv__v">····</span>
+            </div>
+          ))}
+        </div>
+      </div>
+      <Loading label="Resolving object" rows={12} />
+    </div>
+  );
+}
+
 function IdentityCard({
   detail,
   heading,
@@ -427,9 +464,9 @@ function IdentityCard({
     <div className="idcard stack">
       <div className="idhead">
         <div>
-          <h2 ref={heading} className="idhead__name">
+          <h1 ref={heading} className="idhead__name">
             {s.canonical_name}
-          </h2>
+          </h1>
           {names.length > 0 ? (
             <p className="idhead__aka">Also cataloged as {names.join(" and ")}</p>
           ) : null}

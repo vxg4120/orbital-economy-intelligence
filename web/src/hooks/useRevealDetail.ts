@@ -20,16 +20,16 @@ const isTextField = (el: Element | null) =>
   el instanceof HTMLElement && el.matches("input, textarea, select, [contenteditable]");
 
 /**
- * Show the detail a visitor picked from a list on the same page. The detail opens under the list
- * (or beside it), often thousands of pixels away, so without this a click on a row seems to do
- * nothing. Put the returned ref on the detail's heading:
+ * Show the detail a visitor picked from a list that stays on the page above it (the resolver's hits,
+ * the satellites and the passes of Reachability). It can open far below the click, which then seems
+ * to have done nothing. Put the returned ref on the detail's heading:
  *
  *     const heading = useRevealDetail({
  *       id: idNum,
- *       ready: !league.loading && !detail.loading && detail.data !== null,
+ *       ready: !search.loading && !detail.loading && detail.data !== null,
  *     });
  *     ...
- *     <h2 ref={heading} className="idhead__name">
+ *     <h1 ref={heading} className="idhead__name">
  *
  * When `id` changes and `ready` turns true, the heading is scrolled into sight if it is out of it,
  * at once under prefers-reduced-motion, and it takes the focus, so a screen reader reads it and

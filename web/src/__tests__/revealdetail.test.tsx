@@ -19,8 +19,8 @@ const answer = (what: string) =>
   });
 
 let go: NavigateFunction;
-/** A list with a detail under it, loaded the way the operators, the buses and the resolver do. */
-function League() {
+/** A list with a detail under it, as the resolver has it on a phone. */
+function Hits() {
   go = useNavigate();
   const { id } = useParams();
   const page = useSearchParams()[0].get("page");
@@ -33,7 +33,7 @@ function League() {
   return (
     <>
       <input />
-      <h1>League</h1>
+      <h1>Hits</h1>
       {detail.data ? <h2 ref={heading}>{detail.data}</h2> : null}
     </>
   );
@@ -43,8 +43,8 @@ function Shell() {
   return (
     <main>
       <Routes>
-        <Route path="/operators" element={<League />} />
-        <Route path="/operators/:id" element={<League />} />
+        <Route path="/resolver" element={<Hits />} />
+        <Route path="/resolver/:id" element={<Hits />} />
         <Route path="*" element={<h1>Elsewhere</h1>} />
       </Routes>
     </main>
@@ -96,7 +96,7 @@ afterEach(async () => {
     its last lines, where nobody would notice that something opened. */
 describe("needsReveal", () => {
   it("measures the heading against what is left of the window", () => {
-    expect(needsReveal(3_651, 3_679, 46, 900)).toBe(true); // the detail under the league
+    expect(needsReveal(3_651, 3_679, 46, 900)).toBe(true); // the detail under a list
     expect(needsReveal(777, 805, 79, 780)).toBe(true); // Hubble's card on a phone
     expect(needsReveal(740, 768, 79, 780)).toBe(true);
     expect(needsReveal(20, 48, 46, 900)).toBe(true); // under the top bar
@@ -106,12 +106,12 @@ describe("needsReveal", () => {
 });
 
 describe("useRevealDetail", () => {
-  // on a direct visit the league can land second, and it pushes the heading out of sight again
+  // on a direct visit the list can land second, and it pushes the heading out of sight again
   it.each([
     ["the list", ["detail 1", "list"]],
     ["the detail", ["list", "detail 1"]],
   ])("shows a detail named in the address once %s has landed too", async (_, order) => {
-    await open("/operators/1");
+    await open("/resolver/1?q=x");
     await answer(order[0]);
     expect(scrolls).toEqual([]);
     await answer(order[1]);
@@ -121,16 +121,16 @@ describe("useRevealDetail", () => {
   });
 
   it("shows each picked row, and never the detail that is on its way out", async () => {
-    await open("/operators");
+    await open("/resolver?q=x");
     await answer("list");
-    await navigate("/operators/1");
+    await navigate("/resolver/1?q=x");
     expect(scrolls).toEqual([]);
     await answer("detail 1");
     expect(focused()).toBe("detail 1");
     window.scrollTo(0, 0);
     scrolls.length = 0;
     // in the render that changes the id the old detail is still there, and still "ready"
-    await navigate("/operators/2");
+    await navigate("/resolver/2?q=x");
     expect(scrolls).toEqual([]);
     await answer("detail 2");
     expect(scrolls).toHaveLength(1);
@@ -139,7 +139,7 @@ describe("useRevealDetail", () => {
 
   it("focuses a heading that is in sight without moving the window", async () => {
     headingAt = 275;
-    await open("/operators/1");
+    await open("/resolver/1?q=x");
     await answer("list");
     await answer("detail 1");
     expect(scrolls).toEqual([]);
@@ -148,27 +148,27 @@ describe("useRevealDetail", () => {
 
   it("jumps instead of gliding for a visitor who asked for less motion", async () => {
     still = true;
-    await open("/operators/1");
+    await open("/resolver/1?q=x");
     await answer("list");
     await answer("detail 1");
     expect(scrolls[0].behavior).toBe("auto");
   });
 
   it("shows the open detail again when its row is picked again, but not when the list is paged", async () => {
-    await open("/operators/1");
+    await open("/resolver/1?q=x");
     await answer("list");
     await answer("detail 1");
     window.scrollTo(0, 0);
     scrolls.length = 0;
-    await navigate("/operators/1?page=2");
+    await navigate("/resolver/1?q=x&page=2");
     await answer("list");
     expect(scrolls).toEqual([]);
-    await navigate("/operators/1?page=2");
+    await navigate("/resolver/1?q=x&page=2");
     expect(scrolls).toHaveLength(1);
   });
 
   it("leaves the window where the route scroll put a visitor who came back", async () => {
-    await open("/operators/1");
+    await open("/resolver/1?q=x");
     await answer("list");
     await answer("detail 1");
     window.scrollTo(0, 1_000); // back up in the list
@@ -186,7 +186,7 @@ describe("useRevealDetail", () => {
 
   // a Link to the address that is open already replaces the entry instead of adding one
   it("shows the detail to a visitor who came back to it, once its row is picked again", async () => {
-    await open("/operators/1");
+    await open("/resolver/1?q=x");
     await answer("list");
     await answer("detail 1");
     window.scrollTo(0, 0);
@@ -197,15 +197,15 @@ describe("useRevealDetail", () => {
     await answer("detail 1");
     scrolls.length = 0;
     window.dispatchEvent(new Event("pointerdown"));
-    await act(async () => go("/operators/1", { replace: true }));
+    await act(async () => go("/resolver/1?q=x", { replace: true }));
     expect(scrolls).toHaveLength(1);
     expect(focused()).toBe("detail 1");
   });
 
   it("does not pull a visitor out of a field they moved into meanwhile", async () => {
-    await open("/operators");
+    await open("/resolver?q=x");
     await answer("list");
-    await navigate("/operators/1");
+    await navigate("/resolver/1?q=x");
     host.querySelector("input")!.focus();
     await answer("detail 1");
     expect(scrolls).toEqual([]);

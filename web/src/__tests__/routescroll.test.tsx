@@ -144,13 +144,21 @@ describe("scrollRule", () => {
     expect(scrollRule("PUSH", "/operators/1", "/buses/spx")).toBe("top");
     expect(scrollRule("REPLACE", "/", "/conflicts")).toBe("top");
   });
-  it("stays for a change of the query, and for an item picked in a list view", () => {
-    expect(scrollRule("PUSH", "/conflicts", "/conflicts")).toBe("stay");
-    expect(scrollRule("PUSH", "/resolver/", "/resolver")).toBe("stay");
-    expect(scrollRule("PUSH", "/operators", "/operators/1")).toBe("stay");
-    expect(scrollRule("PUSH", "/operators/1", "/operators/2")).toBe("stay");
-    expect(scrollRule("PUSH", "/buses", "/buses/spx")).toBe("stay");
-    expect(scrollRule("PUSH", "/resolver/20580", "/resolver/25544")).toBe("stay");
+  it("opens an item of a list at the top of its page, and the one that is open again", () => {
+    expect(scrollRule("PUSH", "/operators?page=2", "/operators/1?page=2")).toBe("top");
+    expect(scrollRule("PUSH", "/operators/1?page=2", "/operators/2?page=2")).toBe("top");
+    expect(scrollRule("PUSH", "/buses", "/buses/spx")).toBe("top");
+    expect(scrollRule("PUSH", "/resolver/20580", "/resolver/25544")).toBe("top"); // a craft and its station
+    expect(scrollRule("REPLACE", "/operators/1?page=2", "/operators/1?page=2")).toBe("top");
+    expect(scrollRule("REPLACE", "/conflicts", "/conflicts")).toBe("top");
+  });
+  it("stays for a change of the query, and for a hit picked in the resolver's search", () => {
+    expect(scrollRule("PUSH", "/conflicts", "/conflicts?tab=decay")).toBe("stay");
+    expect(scrollRule("PUSH", "/operators/1", "/operators/1?page=2")).toBe("stay");
+    expect(scrollRule("REPLACE", "/resolver/", "/resolver?q=iss")).toBe("stay");
+    expect(scrollRule("PUSH", "/resolver?q=iss", "/resolver/25544?q=iss")).toBe("stay");
+    expect(scrollRule("PUSH", "/resolver/25544?q=iss", "/resolver/49044?q=iss")).toBe("stay");
+    expect(scrollRule("REPLACE", "/resolver/25544?q=iss", "/resolver/25544?q=iss")).toBe("stay");
   });
   it("returns on every step through the history", () => {
     expect(scrollRule("POP", "/conflicts", "/")).toBe("return");
@@ -283,13 +291,19 @@ describe("the window across navigations", () => {
     expect(window.scrollY).toBe(9_157);
   });
 
-  it("moves nothing for a page of a list or a picked row", async () => {
+  it("moves nothing for a page of a list, and opens a picked row at the top", async () => {
     await mount(["/operators"]);
     await scrollBy(3_600);
     await navigate("/operators?page=2");
     await frame(100);
     expect(window.scrollY).toBe(3_600);
     await navigate("/operators/1?page=2");
+    await frame(100);
+    expect(window.scrollY).toBe(0);
+    await scrollBy(3_600);
+    await act(async () => go("/operators/1?page=2", { replace: true })); // the open row again
+    expect(window.scrollY).toBe(0);
+    await navigate(-1);
     await frame(100);
     expect(window.scrollY).toBe(3_600);
   });

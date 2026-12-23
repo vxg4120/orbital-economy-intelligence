@@ -14,7 +14,7 @@ import { Review } from "../views/Review";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 /** What the bus page asked the API for: boards by group, sort and offset, details by slug and kind. */
-const asked = vi.hoisted(() => ({ boards: [] as unknown[][], details: [] as unknown[][] }));
+const asked = vi.hoisted(() => ({ boards: [] as unknown[][], details: [] as unknown[][], wait: false }));
 
 // Lists of the live site's length, one numbered row at a time.
 vi.mock("../api/client", async (original) => {
@@ -58,6 +58,7 @@ vi.mock("../api/client", async (original) => {
     },
     getBus: async (slug: string, kind?: string) => {
       asked.details.push([slug, kind]);
+      if (asked.wait) await never();
       if (slug === "none-such") throw new ApiError("404 no such cohort for /buses/none-such", 404);
       return Object.values(busDetail as Record<string, object>)[0];
     },
@@ -249,15 +250,18 @@ describe("a row of the review queue", () => {
 /** The board and the cohort opened from it are one page, so they share an address. */
 describe("the bus leaderboard", () => {
   beforeEach(() => {
-    asked.boards = [];
-    asked.details = [];
+    Object.assign(asked, { boards: [], details: [], wait: false });
     window.scrollTo = () => {};
     window.matchMedia = (() => ({ matches: true })) as unknown as typeof window.matchMedia;
   });
   const lastBoard = () => asked.boards[asked.boards.length - 1];
   const pick = () => act(async () => host.querySelector<HTMLElement>("tr.is-link")!.click());
+  const all = (selector: string) => [...host.querySelectorAll<HTMLElement>(selector)];
+  const headings = () => all("h1").map((h) => h.textContent);
+  const titles = () => all(".panel__title").map((t) => t.textContent);
+  const name = Object.values(busDetail as Record<string, { benchmark: { name: string } }>)[0].benchmark.name;
 
-  it("stays where it was when a row is opened, and shows the row's cohort", async () => {
+  it("stays under the cohort that is opened from it, and keeps its place", async () => {
     await open("/buses");
     await press("Decayed");
     await press("Next");
@@ -265,7 +269,27 @@ describe("the bus leaderboard", () => {
     expect(address).toBe("/buses/cohort-51?sort=decayed_share&page=2&kind=manufacturer");
     expect(asked.details).toContainEqual(["cohort-51", "manufacturer"]);
     expect(range()).toBe("51–100 of 382");
-    expect(document.activeElement).toBe(host.querySelector(".idhead__name"));
+    expect(headings()).toEqual([name]);
+    expect(titles().indexOf("Leaderboard")).toBe(titles().length - 1);
+    expect(titles().length).toBeGreaterThan(4);
+    await act(async () => all("a").find((a) => a.textContent === "Every manufacturer")!.click());
+    expect([address, range()]).toEqual(["/buses?sort=decayed_share&page=2", "51–100 of 382"]);
+  });
+
+  it("gives the name of a cohort before its numbers are there", async () => {
+    await open("/buses");
+    asked.wait = true;
+    await pick();
+    expect(headings()).toEqual(["cohort 1"]);
+    expect(all(".ahead .stat__value").map((v) => v.textContent)).toEqual(["····", "····", "····", "····"]);
+  });
+
+  it("is of the kind of the open cohort when the address names none", async () => {
+    await open("/buses/spx");
+    const up = () => all("a").find((a) => a.className === "vhead__up")!;
+    expect([up().textContent, up().getAttribute("href")]).toEqual(["Every manufacturer", "/buses"]);
+    await navigate("/buses/a2100?kind=bus&sort=name");
+    expect([up().textContent, up().getAttribute("href")]).toEqual(["Every manufacturer", "/buses?kind=manufacturer"]);
   });
 
   it("has an address for every row, and one for every pending application of a cohort", async () => {
@@ -277,11 +301,10 @@ describe("the bus leaderboard", () => {
     ]);
   });
 
-  it("shows the word that a cohort was not found, which stands under the whole board", async () => {
+  it("says right under its heading that a cohort was not found", async () => {
     await open("/buses/none-such");
-    const word = host.querySelector("[role=alert]")!;
-    expect(word.textContent).toContain("Not found");
-    expect(document.activeElement).toBe(word.parentElement);
+    expect(headings()).toEqual(["Bus benchmarks"]);
+    expect(host.querySelector(".vhead")!.nextElementSibling!.textContent).toContain("Not found");
   });
 
   it("closes the open cohort with its board: the slug may name nothing on the other one", async () => {
@@ -289,10 +312,10 @@ describe("the bus leaderboard", () => {
     await press("Bus models");
     expect(address).toBe("/buses?kind=bus&min=25");
     expect(lastBoard()).toEqual(["bus", "fleet", "desc", 25, undefined, 0]);
-    expect(host.querySelector(".idhead")).toBeNull();
+    expect(headings()).toEqual(["Bus benchmarks"]);
     await navigate(-1);
     expect(range()).toBe("51–100 of 382");
-    expect(host.querySelector(".idhead")).not.toBeNull();
+    expect(headings()).toEqual([name]);
   });
 
   it("opens the board of the kind the address names, and any kind for an address without one", async () => {

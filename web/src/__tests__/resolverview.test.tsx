@@ -172,6 +172,46 @@ describe("a record that was merged into another", () => {
   });
 });
 
+/** The page of a satellite opened with a heading that said "Resolver", and on a phone with a list of
+    examples above the card. */
+describe("an open satellite", () => {
+  const headings = () => [...host.querySelectorAll("h1")].map((h) => h.textContent);
+  const panels = () => [...host.querySelectorAll(".panel__title")].map((t) => t.textContent);
+
+  it("is what its page is about, with the results beside it only while something is searched", async () => {
+    await open("/resolver/10321");
+    expect(headings()).toEqual(["Voyager 77-2"]);
+    expect(panels()).not.toContain("Results");
+    expect(host.querySelector(".resolver-grid, .example-list")).toBeNull();
+    await type("voyager");
+    await enter();
+    expect(headings()).toEqual(["Voyager 77-2"]);
+    expect(panels()[0]).toBe("Results");
+    expect(rows()[0].getAttribute("aria-current")).toBe("true");
+    await type("");
+    await enter();
+    expect([address, panels().includes("Results")]).toEqual(["/resolver/10321", false]);
+  });
+  it("has its name from the results before its card is there, and else a gap in its place", async () => {
+    vi.mocked(getSatellite).mockReturnValue(new Promise(() => {}));
+    await open("/resolver?q=voyager");
+    await act(async () => rows()[0].click());
+    expect(headings()).toEqual(["Voyager 77-2"]);
+    await reload("/resolver/10321");
+    expect(headings()).toEqual([""]);
+    expect(host.querySelector("h1")!.hasAttribute("data-arriving")).toBe(true);
+    expect(card()).toBe("····NORAD····COSPAR····Operator····Launch····Decay····");
+  });
+  it("is said not to exist under the heading of the search", async () => {
+    vi.mocked(getSatellite).mockRejectedValue(new Error("404 satellite not found for /satellites/10321"));
+    const said = () => [headings(), host.querySelector(".resolver-detail h2")!.textContent, panels()];
+    await open("/resolver/10321");
+    expect(said()).toEqual([["Resolver"], "Not found", ["Results"]]);
+    await reload("/resolver/foo");
+    expect(said()).toEqual([["Resolver"], "Not found", ["Results"]]);
+  });
+});
+
 describe("a picked satellite", () => {
   it("takes the focus once its card is there", async () => {
     await open("/resolver?q=voyager");

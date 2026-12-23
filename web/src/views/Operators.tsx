@@ -1,4 +1,3 @@
-import type { RefObject } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { getCongestion, getOperator, getOperators, getOperatorSatellites } from "../api/client";
 import type {
@@ -13,7 +12,6 @@ import type {
 import { useApi } from "../hooks/useApi";
 import { useListParams } from "../hooks/useListParams";
 import { useOpenInStrip } from "../hooks/useRailScroll";
-import { useRevealDetail } from "../hooks/useRevealDetail";
 import { useSearchBox } from "../hooks/useSearchBox";
 import { operatorTitle, useDocumentTitle } from "../seo";
 import { fmtDate, fmtInt, fmtRangeEnd } from "../lib/format";
@@ -25,6 +23,7 @@ import { Cell, DataTable, Pager, pastTheEnd, type Column, type SortSpec } from "
 import { StatusBadge } from "../components/StatusBadge";
 import { CongestionHeatmap } from "../components/CongestionHeatmap";
 import { MiniBar } from "../components/MiniBar";
+import { Name } from "../components/Name";
 import { Async, EmptyState, ErrorState, Loading } from "../components/States";
 
 const LEAGUE = {
@@ -33,7 +32,7 @@ const LEAGUE = {
   naturalDir: (sort: OperatorSort) => (sort === "name" ? "asc" : "desc"),
 } as const;
 
-/** The open operator's fleet, under the league in the same address. */
+/** The open operator's fleet; its page and its filter share the address with the league's. */
 const FLEET = {
   limit: 50,
   filters: {
@@ -144,24 +143,41 @@ export function Operators() {
     () => (idNum !== null ? getOperator(idNum) : Promise.resolve(null)),
     [idNum],
   );
-  const op = detail.data?.operator;
-  useDocumentTitle(op ? operatorTitle(op.canonical_name, op.operator_class) : undefined);
-  // on the operator's name, or on the word that there is no such operator
-  const opened = useRevealDetail({ id: operatorId, ready: !league.loading && !detail.loading });
+  // right after a pick it is still the operator before, for one render
+  const open = detail.data?.operator.operator_id === idNum ? detail.data : null;
+  useDocumentTitle(
+    open ? operatorTitle(open.operator.canonical_name, open.operator.operator_class) : undefined,
+  );
 
   const sortSpec: SortSpec = { key: `sort:${sort}`, dir: list.dir };
 
   return (
     <div className={`view fadein${idNum === null ? "" : " view--open"}`}>
-      <header className="vhead">
-        <div>
-          <h1 className="vhead__title">Operators</h1>
-          <p className="vhead__desc">
-            Every operator in the catalogs, ranked by the size of its fleet. Select one to see its
-            parent and its subsidiaries, all of its satellites, and the companies it bought.
-          </p>
-        </div>
-      </header>
+      {idNum !== null && !detail.error ? (
+        // the page is about that one, and the league follows below it
+        <OperatorPage
+          detail={open}
+          name={league.data?.rows.find((r) => r.operator_id === idNum)?.canonical_name}
+          href={list.href}
+        />
+      ) : (
+        <>
+          <header className="vhead">
+            <div>
+              <h1 className="vhead__title">Operators</h1>
+              <p className="vhead__desc">
+                Every operator in the catalogs, ranked by the size of its fleet. Select one to see
+                its parent and its subsidiaries, all of its satellites, and the companies it bought.
+              </p>
+            </div>
+          </header>
+          {operatorId === undefined ? null : detail.error ? (
+            <ErrorState message={detail.error} onRetry={detail.reload} />
+          ) : (
+            <EmptyState title="Operator not found" message={`No operator with id “${operatorId}”.`} />
+          )}
+        </>
+      )}
 
       <form
         className="searchbar"
@@ -178,7 +194,7 @@ export function Operators() {
           ref={box.ref}
           type="search"
           enterKeyHint="search"
-          placeholder="Search by name or code"
+          placeholder="Search operators by name or code"
           value={box.draft}
           onChange={(e) => box.setDraft(e.target.value)}
           aria-label="Search operators"
@@ -244,20 +260,6 @@ export function Operators() {
         </Async>
       </Panel>
 
-      {operatorId === undefined ? null : idNum === null ? (
-        <div ref={opened}>
-          <EmptyState title="Operator not found" message={`No operator with id “${operatorId}”.`} />
-        </div>
-      ) : detail.error ? (
-        <div ref={opened}>
-          <ErrorState message={detail.error} onRetry={detail.reload} />
-        </div>
-      ) : detail.loading && detail.data === null ? (
-        <Loading label="Loading operator" />
-      ) : detail.data ? (
-        <OperatorDetailPanel detail={detail.data} heading={opened} href={list.href} />
-      ) : null}
-
       <Panel title="Orbital congestion" meta="the full field, 0 to 2000 km">
         <Async state={congestion} loadingLabel="Loading congestion field">
           {(c) => <CongestionHeatmap bins={c.bins} fullest={c.fullest} maxAltKm={2000} />}
@@ -272,19 +274,67 @@ export function Operators() {
   );
 }
 
-export function OperatorDetailPanel({
+/** One operator, from its name to its fleet. While it is on its way its frame is there already, with
+    its name if anything knows it. */
+export function OperatorPage({
   detail,
-  heading,
+  name,
   href = (path) => path,
 }: {
-  detail: OperatorDetail;
-  /** the ref of useRevealDetail */
-  heading?: RefObject<HTMLHeadingElement>;
-  /** useListParams' href: a link to another operator keeps the league above as it is */
+  detail: OperatorDetail | null;
+  /** its name in the catalogs, where the league has it already */
+  name?: string;
+  /** useListParams' href: a link to another operator keeps the league below as it is */
   href?: (path: string) => string;
 }) {
+  const o = detail?.operator;
+  const catalogName = o?.canonical_name ?? name;
+  const english = catalogName === undefined ? undefined : operatorName(catalogName);
+  return (
+    <>
+      <header className="vhead">
+        <div className="op-id">
+          <Name name={english} />
+          {english === catalogName ? null : (
+            <p className="op-id__catalog">cataloged as {catalogName}</p>
+          )}
+          <div className="idhead__badges">
+            {o?.country ? <span className="badge">{o.country}</span> : null}
+            <span className="badge">{o ? (o.operator_class ?? "owner code") : "····"}</span>
+            {o ? <span className="hint">operator #{o.operator_id}</span> : null}
+          </div>
+          {o?.operator_class === null ? (
+            <p className="hint">
+              This is an owner code from SATCAT, which usually stands for a country. The objects under
+              it could not be matched to an operator.
+            </p>
+          ) : null}
+        </div>
+        <Link className="vhead__up" to={href("/operators")}>
+          Every operator
+        </Link>
+      </header>
+      {detail ? <OperatorDetailPanel detail={detail} href={href} /> : <OperatorAhead />}
+    </>
+  );
+}
+
+/** What stands under an operator's name until the numbers are there. */
+function OperatorAhead() {
+  return (
+    <div className="stack ahead">
+      <div className="grid fleet-tiles">
+        <StatTile label="Fleet" lead />
+        <StatTile label="On orbit" />
+        <StatTile label="Active" />
+      </div>
+      <Loading label="Loading operator" rows={12} />
+    </div>
+  );
+}
+
+function OperatorDetailPanel({ detail, href }: { detail: OperatorDetail; href: (path: string) => string }) {
   const o = detail.operator;
-  const name = operatorName(o.canonical_name);
   const gone = o.fleet_total - o.fleet_on_orbit;
   // Nothing to count: the panels that would only say so are left out, and the fleet's own says it.
   const empty = o.fleet_total === 0;
@@ -307,31 +357,12 @@ export function OperatorDetailPanel({
 
   return (
     <div className="stack">
-      <div className="idhead">
-        <div className="op-id">
-          <h2 ref={heading} className="idhead__name">
-            {name}
-          </h2>
-          {name === o.canonical_name ? null : (
-            <p className="op-id__catalog">cataloged as {o.canonical_name}</p>
-          )}
-          <div className="idhead__badges">
-            {o.country ? <span className="badge">{o.country}</span> : null}
-            <span className="badge">{o.operator_class ?? "owner code"}</span>
-            <span className="hint">operator #{o.operator_id}</span>
-          </div>
-          {o.operator_class === null ? (
-            <p className="hint">
-              This is an owner code from SATCAT, which usually stands for a country. The objects under
-              it could not be matched to an operator.
-            </p>
-          ) : null}
-        </div>
+      {detail.parents.length + detail.children.length === 0 ? null : (
         <div className="hierarchy">
           <Relatives label="Part of" arrow="↑" of={detail.parents} href={href} />
           <Relatives label="Subsidiaries" arrow="↓" of={detail.children} href={href} />
         </div>
-      </div>
+      )}
 
       <div className="grid fleet-tiles">
         <StatTile
@@ -430,7 +461,7 @@ export function OperatorDetailPanel({
       {detail.partner_in && detail.partner_in.total > 0 ? (
         <Panel title="Joint satellites" meta={`a partner in ${fmtInt(detail.partner_in.total)}`} flush>
           <p className="hint panel__lead">
-            The catalogs name {name} beside another owner. These count in the owner&apos;s fleet, not
+            The catalogs name {operatorName(o.canonical_name)} beside another owner. These count in the owner&apos;s fleet, not
             in the numbers above.
           </p>
           <ul className="results">

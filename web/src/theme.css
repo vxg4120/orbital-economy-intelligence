@@ -480,6 +480,28 @@ button {
   margin: 4px 0 0;
   max-width: 72ch;
 }
+.vhead .idhead__badges {
+  margin-top: 8px;
+}
+/* a page about one thing: the way to the list it stands in, and the frame until its data is there.
+   That frame is a screen tall, so that what follows below does not come into sight just to be pushed
+   out of it again */
+.vhead__up {
+  font-size: var(--fs-sm);
+  padding: 6px 0;
+}
+.vhead:has(> .vhead__up, > .nights) {
+  row-gap: 4px;
+}
+.ahead {
+  min-height: 100vh;
+}
+.skeleton--name {
+  display: inline-block;
+  width: 9ch;
+  max-width: 100%;
+  height: 0.7em;
+}
 
 /* =============================================================================
    Panel
@@ -1869,7 +1891,7 @@ button {
   min-width: 0;
 }
 .op-id__catalog {
-  margin: -4px 0 8px;
+  margin: 4px 0 0;
   font-size: var(--fs-sm);
   color: var(--ink-dim);
 }
@@ -4704,12 +4726,13 @@ main:has(.state--loading, .state--skeleton):not(:has(.searchbar :focus)) > .colo
   .chip--clear,
   .pager button,
   .searchbar,
+  .vhead__up,
+  .nights,
   .hm-tip {
     display: none !important;
   }
   /* with one satellite, operator or bus open, the page is about that one: the search, the league
      and the whole field around it stay on the screen, and the bus methodology comes along */
-  .view--open > .vhead,
   .view--open > .panel:not(.panel--keep),
   .view--open .resolver-grid > .panel {
     display: none;

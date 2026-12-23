@@ -10,30 +10,27 @@ import { readSession, writeSession } from "../lib/session";
    to its height, and Back landed wherever the browser could get to before the data had arrived.
    React Router's own ScrollRestoration needs a data router, and the app runs on BrowserRouter.
 
-   - A link to another page opens it at the top.
+   - A link to another page opens it at the top, and so does one to the page that is open.
    - A change of the query alone (a tab, a page of a list, a search) moves nothing.
-   - Picking an item inside a list view moves nothing either: the detail opens on the same page,
-     under or beside the list, and useRevealDetail brings it into sight.
+   - Picking a hit of the resolver's search moves nothing either: the card opens on the same page,
+     beside the hits or under them, and useRevealDetail brings it into sight.
    - Back, Forward and a reload return to the place that was left, as soon as the page is tall
      enough to hold it. After about two seconds, or once the reader scrolls, it is let go.
 
    After a link to another page the focus goes to the new page's heading, unless what had it is
    still there (a rail link, Next on a review case). */
 
-/** The views whose address can name an item of their list. */
-const LIST_VIEWS = ["operators", "buses", "resolver"];
-
 export type ScrollRule = "top" | "stay" | "return";
 
 const segments = (path: string) => path.split("/").filter(Boolean);
 
-/** What a route change does to the window, by the kind of navigation and the two paths. */
+/** What a route change does to the window, by the kind of navigation and the two addresses. */
 export function scrollRule(action: `${NavigationType}`, from: string, to: string): ScrollRule {
   if (action === "POP") return "return";
-  const [a, b] = [segments(from), segments(to)];
-  if (a.join("/") === b.join("/")) return "stay";
-  const picksAnItem = b.length > 1 && a[0] === b[0] && LIST_VIEWS.includes(b[0]);
-  return picksAnItem ? "stay" : "top";
+  const [[wasPath, was = ""], [isPath, is = ""]] = [from.split("?"), to.split("?")];
+  const [a, b] = [segments(wasPath), segments(isPath)];
+  if (a[0] === "resolver" && b[0] === "resolver" && b.length > 1 && new URLSearchParams(is).has("q")) return "stay";
+  return a.join("/") === b.join("/") && was !== is ? "stay" : "top";
 }
 
 const STORE = "oei_scroll";
@@ -47,7 +44,7 @@ const SLACK_PX = 100;
 /** Where the reader left each history entry. An entry is in here only once it was left, so
     finding one means that the reader is coming back to it. */
 const left = new Map<string, number>();
-let here: { id: string; path: string } | null = null;
+let here: { id: string; address: string } | null = null;
 /** The last position the reader saw. It comes from the scroll event, because once the new page has
     rendered, window.scrollY is already cut to its height. */
 let lastY = 0;
@@ -161,8 +158,9 @@ function focusHeading(): void {
   let holder = document.activeElement;
   // the rail and the top bar outlive every page
   if (holdsFocus(holder) && !holder.closest("main")) return;
-  // so does the colophon, but its link is now at the far end of a page that opened at the top
-  if (holder instanceof HTMLElement && holder.closest(".colophon")) holder.blur();
+  // So do the colophon and the list under an open item, but the link that was followed there is now
+  // far down a page that opened at its top.
+  if (holder instanceof HTMLElement && holder.matches("main a, main tr")) holder.blur();
   const settled = performance.now() + PATIENCE_MS;
   let first = true;
   // some headings come with the data (a review case), so the wait is as long as a request may take
@@ -176,7 +174,8 @@ function focusHeading(): void {
     // Still where it was: that can go too, a moment after the address, so it is watched for a
     // while. Anywhere else is the choice of the view, or of the reader, and better.
     if (holdsFocus(now)) return now !== holder || performance.now() >= settled;
-    const heading = document.querySelector<HTMLElement>("main h1");
+    // a page about one thing can have its heading before it knows what to call it (Name.tsx)
+    const heading = document.querySelector<HTMLElement>("main h1:not([data-arriving])");
     if (heading) {
       heading.tabIndex = -1;
       heading.focus({ preventScroll: true });
@@ -189,8 +188,8 @@ function focusHeading(): void {
 /** The address changed; the new view is in the document and not painted yet. */
 function arrive(action: `${NavigationType}`, to: Location): void {
   const from = here;
-  here = { id: entryId(to), path: to.pathname };
-  const rule = from ? scrollRule(action, from.path, here.path) : "return";
+  here = { id: entryId(to), address: to.pathname + to.search };
+  const rule = from ? scrollRule(action, from.address, here.address) : "return";
   // The same page under a rewritten address (a search being typed): nothing moves, and a return
   // that is still under way goes on. Once it is over, the reader is no longer on the way back, and
   // the row they pick again is shown (a Link to the open address replaces it).

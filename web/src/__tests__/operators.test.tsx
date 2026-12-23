@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { StaticRouter } from "react-router-dom/server";
 import {
-  OperatorDetailPanel,
+  OperatorPage,
   Operators,
   congestionSentences,
   leagueCount,
@@ -54,7 +54,7 @@ const detail = (over: Partial<OperatorDetail>): OperatorDetail => ({
 const renderDetail = (d: OperatorDetail) =>
   renderToStaticMarkup(
     <StaticRouter location="/operators/1">
-      <OperatorDetailPanel detail={d} />
+      <OperatorPage detail={d} />
     </StaticRouter>,
   );
 
@@ -196,7 +196,7 @@ describe("an operator with a transliterated name", () => {
   const catalogName = "Zhongguo Weixing Wangluo Jituan YG";
   it("leads with its English name, and gives the catalog's own", () => {
     const html = renderDetail(detail({ operator: { ...detail({}).operator, canonical_name: catalogName } }));
-    expect(html).toMatch(/<h2[^>]*>China Satellite Network Group<\/h2>/);
+    expect(html).toMatch(/<h1[^>]*>China Satellite Network Group<\/h1>/);
     expect(html).toContain(`cataloged as ${catalogName}`);
     expect(renderDetail(detail({}))).not.toContain("cataloged as");
   });

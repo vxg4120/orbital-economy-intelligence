@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { MemoryRouter, Route, Routes, useLocation, useNavigate, type NavigateFunction } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RouteMeta } from "../components/RouteMeta";
+import { useRouteScroll } from "../hooks/useRouteScroll";
 import { Operators } from "../views/Operators";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -16,6 +17,12 @@ globalThis.ResizeObserver ??= class {
   disconnect() {}
 };
 Element.prototype.getBoundingClientRect = () => ({ top: 0, bottom: 0, width: 400, height: 148 }) as DOMRect;
+Element.prototype.getClientRects = function () {
+  return (this.isConnected ? [{}] : []) as unknown as DOMRectList;
+};
+
+/** what an operator's own numbers wait for */
+const asked = vi.hoisted(() => ({ answer: Promise.resolve() }));
 
 // 130 operators, the seventh of them known to a catalog as "Hughes". Each owns 120 objects, the
 // first 90 active and the rest reentered.
@@ -62,6 +69,7 @@ vi.mock("../api/client", async (original) => {
       with_on_orbit: 90,
     }),
     getOperator: async (id: number) => {
+      await asked.answer;
       const row = league[id - 1];
       if (!row) throw new ApiError(`404 operator not found for /operators/${id}`, 404);
       return {
@@ -87,15 +95,16 @@ function Shell() {
   go = useNavigate();
   const at = useLocation();
   address = at.pathname + at.search;
+  useRouteScroll();
   return (
-    <>
+    <main>
       <RouteMeta />
       <Routes>
         <Route path="/operators" element={<Operators />} />
         <Route path="/operators/:operatorId" element={<Operators />} />
         <Route path="*" element={<p>elsewhere</p>} />
       </Routes>
-    </>
+    </main>
   );
 }
 const close = () => act(async () => root?.unmount());
@@ -112,10 +121,13 @@ const all = (selector: string) => [...host.querySelectorAll<HTMLElement>(selecto
 const press = (text: string, of = 0) =>
   click(all("button").filter((b) => b.textContent!.includes(text))[of]);
 const row = (name: string) => all("tr.is-link").find((r) => r.textContent!.includes(name))!;
-/** the pager of the league, then the one of the fleet */
-const ranges = () => all(".pager .num").map((r) => r.textContent);
+/** where the league stands, then the fleet of the open operator above it */
+const ranges = () =>
+  [".view > .panel .pager .num", ".stack .pager .num"].flatMap((at) => all(at).map((r) => r.textContent));
 
 beforeEach(() => {
+  asked.answer = Promise.resolve();
+  window.scrollTo = vi.fn() as unknown as typeof window.scrollTo;
   host = document.createElement("div");
   document.body.append(host);
 });
@@ -206,7 +218,7 @@ describe("the league beside an open operator", () => {
   it("leaves the operator's name on the browser's tab as either list is paged", async () => {
     const name = "Company 5 · Satellite operator · Orbital Economy Terminal";
     await open("/operators/5");
-    await press("Next");
+    await press("Next", 1);
     expect([address, document.title]).toEqual(["/operators/5?page=2", name]);
     await press("Decayed");
     expect([address, document.title]).toEqual(["/operators/5?page=2&fleet_status=DECAYED", name]);
@@ -215,22 +227,64 @@ describe("the league beside an open operator", () => {
   });
 });
 
-/** Audit 2026-12-22: the detail opened thousands of pixels under the league, unseen and unheard. */
-describe("a picked operator", () => {
-  it("takes the focus to its name", async () => {
-    await open("/operators");
+/** The page of SpaceX opened with a heading that said "Operators" and a list of a hundred of them;
+    its own numbers came 3,000 px further down on a phone. */
+describe("an open operator", () => {
+  const titles = () => all(".panel__title").map((t) => t.textContent);
+
+  it("is what its page is about, and the league follows", async () => {
+    await open("/operators/5");
+    expect(all("h1").map((h) => h.textContent)).toEqual(["Company 5"]);
+    expect(titles()).toEqual([
+      "Fleet by status", "Fleet by regime", "Acquisition history", "Fleet", "Operator league", "Orbital congestion",
+    ]);
+  });
+
+  it("opens at the top of its page and takes the focus to its name, a second time as well", async () => {
+    await open("/operators?page=2");
+    for (const el of [row("Company 120").querySelector("a")!, row("Company 120")]) {
+      vi.mocked(window.scrollTo).mockClear();
+      el.focus();
+      expect(document.activeElement).toBe(el);
+      await click(el);
+      await act(() => new Promise((done) => setTimeout(done, 100)));
+      expect(vi.mocked(window.scrollTo).mock.calls).toEqual([[0, 0]]);
+      expect(document.activeElement).toBe(host.querySelector("h1"));
+      expect(document.activeElement!.textContent).toBe("Company 120");
+    }
+  });
+
+  it("leads back to the league as it was left", async () => {
+    await open("/operators?sort=name&page=2");
+    await click(row("Company 120"));
+    await click(all("a").find((a) => a.textContent === "Every operator")!);
+    expect([address, ranges()]).toEqual(["/operators?sort=name&page=2", ["101–130 of 130"]]);
+  });
+
+  it("has the name from the league before its numbers are there, and else a gap in its place", async () => {
+    let answer = () => {};
+    asked.answer = new Promise((done) => (answer = done));
+    const heading = () => host.querySelector("h1")!;
+    await open("/operators/1");
+    expect(heading().textContent).toBe("China Satellite Network Group");
+    expect(heading().nextElementSibling!.textContent).toBe("cataloged as Zhongguo Weixing Wangluo Jituan YG");
+    expect(all(".fleet-tiles .stat").map((t) => t.textContent)).toEqual(["Fleet····", "On orbit····", "Active····"]);
     await click(row("Company 5"));
-    expect(document.activeElement!.tagName).toBe("H2");
-    expect(document.activeElement!.textContent).toBe("Company 5");
+    expect(heading().textContent).toBe("Company 5");
+    // the league is on another page
+    await open("/operators/120");
+    expect([heading().textContent, heading().hasAttribute("data-arriving")]).toEqual(["", true]);
+    await act(async () => answer());
+    expect([heading().textContent, heading().hasAttribute("data-arriving")]).toEqual(["Company 120", false]);
   });
 
   it.each([
     ["foo", "Operator not found"],
     ["9999", "Nothing in the catalog answers to that address"],
-  ])("takes it to the word that /operators/%s names none", async (id, said) => {
+  ])("is said not to exist right under the heading of the league at /operators/%s", async (id, said) => {
     await open(`/operators/${id}`);
-    expect(document.activeElement!.tagName).toBe("DIV");
-    expect(document.activeElement!.textContent).toContain(said);
+    expect(host.querySelector("h1")!.textContent).toBe("Operators");
+    expect(host.querySelector(".vhead")!.nextElementSibling!.textContent).toContain(said);
   });
 });
 
@@ -298,9 +352,9 @@ describe("the fleet of an operator", () => {
     expect(rows()[0].textContent).toBe("Satellite 1NORAD 40001 · launched 2024-06-08Active");
     // the list scrolls in its own box, and a page opens at its top
     host.querySelector(".fleet-list")!.scrollTop = 900;
-    await press("Next", 1);
+    await press("Next");
     expect(host.querySelector(".fleet-list")!.scrollTop).toBe(0);
-    await press("Next", 1);
+    await press("Next");
     expect([address, ranges()[1], rows().length]).toEqual(["/operators/5?fleet_page=3", "101–120 of 120", 20]);
     expect(rows()[0].textContent).toBe(
       "Satellite 101NORAD 40101 · launched 2024-06-08 · decay date 2025-12-28Decayed",

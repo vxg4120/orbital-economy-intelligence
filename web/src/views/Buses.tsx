@@ -1,4 +1,4 @@
-import { useState, type RefObject } from "react";
+import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   getBus,
@@ -17,13 +17,13 @@ import type {
 } from "../api/types";
 import { useApi } from "../hooks/useApi";
 import { useListParams, writeList } from "../hooks/useListParams";
-import { useRevealDetail } from "../hooks/useRevealDetail";
 import { useSearchBox } from "../hooks/useSearchBox";
 import { SITE_NAME, useDocumentTitle } from "../seo";
 import { fmtDate, fmtInt, fmtNum, fmtPct } from "../lib/format";
 import { naturalDir } from "../lib/busSort";
 import { Panel } from "../components/Panel";
 import { Cell, DataTable, Pager, pastTheEnd, type Column, type SortSpec } from "../components/DataTable";
+import { Name } from "../components/Name";
 import { StatTile } from "../components/StatTile";
 import { CoverageMeter } from "../components/CoverageMeter";
 import { StatusBadge } from "../components/StatusBadge";
@@ -88,15 +88,14 @@ export function Buses() {
 
   // an address without a kind (a link from the filings) opens whichever kind the slug names
   const kind = search.get("kind") === null ? undefined : group;
-  const detail = useApi<BusDetail | null>(
-    () => (slug ? getBus(slug, kind) : Promise.resolve(null)),
+  const asked = `${kind}/${slug}`;
+  const detail = useApi<(BusDetail & { asked: string }) | null>(
+    async () => (slug ? { ...(await getBus(slug, kind)), asked } : null),
     [slug, kind],
   );
-  const heading = useRevealDetail({
-    id: slug ? `${kind}/${slug}` : null,
-    ready: !board.loading && !detail.loading,
-  });
-  const cohortName = detail.data?.benchmark.name;
+  // right after a pick it is still the cohort before, for one render
+  const open = detail.data?.asked === asked ? detail.data : null;
+  const cohortName = open?.benchmark.name;
   useDocumentTitle(cohortName ? `${cohortName} · Bus benchmarks · ${SITE_NAME}` : undefined);
 
   const sortSpec: SortSpec = { key: `sort:${sort}`, dir };
@@ -226,18 +225,32 @@ export function Buses() {
 
   return (
     <div className={`view fadein${slug ? " view--open" : ""}`}>
-      <header className="vhead">
-        <div>
-          <h1 className="vhead__title">Bus benchmarks</h1>
-          <p className="vhead__desc">
-            An independent, provenance-tracked scoreboard for spacecraft platforms: fleet,
-            time-to-operational, station-keeping, lifetime and disposal, per manufacturer and per
-            bus model. Behavior metrics come from GP element history; each cohort's detail page
-            reports the n behind every one of them, and the methodology below states every
-            definition and caveat.
-          </p>
-        </div>
-      </header>
+      {slug && !detail.error ? (
+        // the page is about that one, and its board follows below it
+        <BusPage
+          detail={open}
+          slug={slug}
+          name={board.data?.rows.find((r) => r.slug === slug)?.name}
+          kind={group}
+          board={list.href("/buses")}
+        />
+      ) : (
+        <>
+          <header className="vhead">
+            <div>
+              <h1 className="vhead__title">Bus benchmarks</h1>
+              <p className="vhead__desc">
+                An independent, provenance-tracked scoreboard for spacecraft platforms: fleet,
+                time-to-operational, station-keeping, lifetime and disposal, per manufacturer and
+                per bus model. Behavior metrics come from GP element history; each cohort's detail
+                page reports the n behind every one of them, and the methodology below states every
+                definition and caveat.
+              </p>
+            </div>
+          </header>
+          {detail.error ? <ErrorState message={detail.error} onRetry={detail.reload} /> : null}
+        </>
+      )}
 
       <Panel
         title="Leaderboard"
@@ -357,16 +370,6 @@ export function Buses() {
         </Async>
       </Panel>
 
-      {slug === undefined ? null : detail.error ? (
-        <div ref={heading}>
-          <ErrorState message={detail.error} onRetry={detail.reload} />
-        </div>
-      ) : detail.loading && detail.data === null ? (
-        <Loading label="Loading benchmark detail" />
-      ) : detail.data ? (
-        <BusDetailPanel detail={detail.data} slug={slug} heading={heading} />
-      ) : null}
-
       <Async state={methodology} loadingLabel="Loading methodology">
         {(m) => <MethodologyPanel m={m} />}
       </Async>
@@ -374,15 +377,76 @@ export function Buses() {
   );
 }
 
-function BusDetailPanel({
+/** One cohort, from its name to its monthly record. While it is on its way its frame is there
+    already, with its name if anything knows it. */
+function BusPage({
   detail,
   slug,
-  heading,
+  name,
+  kind,
+  board,
 }: {
-  detail: BusDetail;
+  detail: BusDetail | null;
   slug: string;
-  heading: RefObject<HTMLHeadingElement>;
+  /** its name, where the board has it already */
+  name?: string;
+  /** what the board below lists, and its address */
+  kind: BusGroup;
+  board: string;
 }) {
+  // an address without a kind has the makers below it, whatever its slug turns out to name
+  const its = detail?.kind ?? kind;
+  const b = detail?.benchmark;
+  const retired = detail?.retired;
+  return (
+    <>
+      <header className="vhead">
+        <div>
+          <Name name={b?.name ?? name} />
+          <div className="idhead__badges">
+            <span className="badge">
+              {detail ? (detail.kind === "manufacturer" ? "manufacturer" : "bus model") : "····"}
+            </span>
+            {retired ? <span className="badge badge--conflict">retired</span> : null}
+            {b && detail.kind === "manufacturer" && b.manufacturer_country ? (
+              <span className="badge">{b.manufacturer_country}</span>
+            ) : null}
+            {b && detail.kind === "bus" && b.primary_manufacturer ? (
+              <span className="badge">{b.primary_manufacturer}</span>
+            ) : null}
+            {detail ? (
+              <span className="hint">
+                slug {slug} · methodology v
+                {detail.provenance?.methodology_version ?? retired?.methodology_version ?? "?"}
+              </span>
+            ) : null}
+          </div>
+        </div>
+        <Link className="vhead__up" to={its === kind ? board : `/buses?kind=${its}`}>
+          {its === "bus" ? "Every bus model" : "Every manufacturer"}
+        </Link>
+      </header>
+      {detail ? <BusDetailPanel detail={detail} slug={slug} /> : <BusAhead />}
+    </>
+  );
+}
+
+/** What stands under a cohort's name until the numbers are there. */
+function BusAhead() {
+  return (
+    <div className="stack ahead">
+      <div className="grid grid--stats">
+        <StatTile label="Fleet" lead />
+        <StatTile label="Time to operational" />
+        <StatTile label="Station-keeping share" />
+        <StatTile label="Decayed share" />
+      </div>
+      <Loading label="Loading the benchmarks" rows={12} />
+    </div>
+  );
+}
+
+function BusDetailPanel({ detail, slug }: { detail: BusDetail; slug: string }) {
   const b = detail.benchmark;
   // A retired cohort has no live provenance: it is served from its archived snapshot, so every
   // section that reads live receipts is skipped rather than rendered against nothing.
@@ -411,28 +475,6 @@ function BusDetailPanel({
           into this cohort; the figures below are the survivor&rsquo;s.
         </p>
       ) : null}
-      <div className="idhead">
-        <div>
-          <h2 ref={heading} className="idhead__name">
-            {b.name}
-          </h2>
-          <div className="idhead__badges">
-            <span className="badge">{detail.kind === "manufacturer" ? "manufacturer" : "bus model"}</span>
-            {retired ? <span className="badge badge--conflict">retired</span> : null}
-            {detail.kind === "manufacturer" && b.manufacturer_country ? (
-              <span className="badge">{b.manufacturer_country}</span>
-            ) : null}
-            {detail.kind === "bus" && b.primary_manufacturer ? (
-              <span className="badge">{b.primary_manufacturer}</span>
-            ) : null}
-            <span className="hint">
-              slug {slug} · methodology v
-              {detail.provenance?.methodology_version ?? retired?.methodology_version ?? "?"}
-            </span>
-          </div>
-        </div>
-      </div>
-
       <div className="grid grid--stats">
         <StatTile
           lead
