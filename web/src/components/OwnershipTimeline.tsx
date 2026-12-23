@@ -18,15 +18,14 @@ function toMs(iso: string | null, fallback: number): number {
     acquisition) is marked with a dashed rule and its date. This is the OneWeb→Eutelsat problem
     made visible.
 
-    The graph leaves the last owner's range open. With `gone` the bar ends on the day the satellite
-    left orbit, or the page would say that NASA owns a satellite "to the present" that came down in
-    1988. */
+    The graph leaves the last owner's range open. With `gone` the bar ends on the satellite's decay
+    date, or the page would say that NASA owns one "to the present" that came down in 1988. */
 export function OwnershipTimeline({
   segments,
   gone = null,
 }: {
   segments: OwnershipSegment[];
-  /** for a satellite that is out of orbit: the day it left, and that day as its card says it */
+  /** for a satellite that counts as decayed: that date, and how its card says it */
   gone?: { date: string | null; said: string } | null;
 }) {
   const now = Date.now();

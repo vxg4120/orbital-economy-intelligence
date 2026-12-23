@@ -676,13 +676,13 @@ function Matches({
   let line: string;
   if (flying.length > 0) {
     line = `${plural(flying.length, "satellite")} to choose from.`;
-    if (landed.length > 0) line += ` ${plural(landed.length, "more match is", "more matches are")} no longer in orbit.`;
+    if (landed.length > 0) line += ` ${plural(landed.length, "more match counts", "more matches count")} as decayed.`;
     if (truncated) line += " There are others: add to the name, or type the NORAD number.";
   } else if (landed.length > 0) {
     line =
       landed.length === 1
         ? cameDown(landed[0].canonical_name, landed[0].decay_date)
-        : `None of the ${fmtInt(landed.length)} matches is still in orbit, so they have no more passes.`;
+        : `All ${fmtInt(landed.length)} matches count as decayed, so this page has no passes for them.`;
   } else if (results.length > 0) {
     line = "What matches has no NORAD number, and passes are looked up by that number.";
   } else {

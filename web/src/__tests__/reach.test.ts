@@ -143,8 +143,8 @@ describe("a satellite without passes", () => {
   it("is explained in the API's own facts", () => {
     const get = (detail: string) => whyNoPasses(`404 ${detail} for /reachability/passes?norad=5`);
     // a lander on the Moon: its decay date is no reentry
-    expect(get("ODYSSEUS is no longer in orbit (2024-02-22 in the catalogs)")).toBe(
-      "ODYSSEUS is no longer in orbit (February 22, 2024 in the catalogs), so it has no more passes.",
+    expect(get("ODYSSEUS counts as decayed (2024-02-22 in the catalogs)")).toBe(
+      "ODYSSEUS counts as decayed (February 22, 2024 in the catalogs), so this page has no passes for it.",
     );
     expect(get("no satellite with that norad id")).toBe("No satellite in the catalog has this NORAD number.");
     expect(get("no fresh elements for that norad id")).toContain("no element set from the last 14 days");

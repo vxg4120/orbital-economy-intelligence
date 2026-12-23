@@ -81,6 +81,9 @@ export interface SatelliteSummary {
   /** On the card: what SATCAT has a craft doing that is not around Earth, to complete "it ..." ("is
       at Earth's L2 point", "landed on the Moon"); absent from an older API. */
   place?: string | null;
+  /** On the card of one that counts as decayed: the sentence about how its time in orbit ended ("It
+      reentered on 2026-10-16."), null when no catalog says it; absent from an older API. */
+  ending?: string | null;
 }
 
 export interface SearchResponse {

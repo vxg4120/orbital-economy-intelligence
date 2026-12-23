@@ -412,7 +412,7 @@ function IdentityCard({
   // One that went to the Moon has left its last one behind.
   const passes =
     s.canonical_status !== "DECAYED" && s.decay_date === null && !s.place && detail.latest_elements !== null;
-  // out of orbit: its last owner did not go on owning it to the present
+  // the graph leaves the last owner's range open, and nobody has owned what burned up in 1988 since
   const gone =
     s.canonical_status === "DECAYED"
       ? { date: s.decay_date, said: s.decay_date === null ? "day unknown" : decayDate(s) }
@@ -441,7 +441,11 @@ function IdentityCard({
             ) : null}
           </div>
           {prediction ? <p className="idhead__note">{prediction}</p> : null}
-          {s.place ? <p className="idhead__note">According to SATCAT, it {s.place}.</p> : null}
+          {s.ending ? (
+            <p className="idhead__note">{s.ending}</p>
+          ) : s.place ? (
+            <p className="idhead__note">According to SATCAT, it {s.place}.</p>
+          ) : null}
           <Docked to={detail.docked_to} here={detail.docked} />
           {passes && s.norad_id !== null ? (
             <p className="idhead__note">
@@ -518,7 +522,7 @@ function IdentityCard({
 
       <Panel
         title="Ownership timeline"
-        meta={gone ? "the owner on record, up to the day it left orbit" : "the owner on record, and since when"}
+        meta={gone ? "the owner on record, up to its decay date" : "the owner on record, and since when"}
       >
         <OwnershipTimeline segments={detail.ownership} gone={gone} />
         {detail.ownership.length > 0 ? (

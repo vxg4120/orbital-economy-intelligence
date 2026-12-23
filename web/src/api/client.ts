@@ -902,7 +902,7 @@ function mockReachabilityPasses(
   const up = reachabilityMock.visible.find((v) => v.norad_id === norad);
   // worded as realGet words the API's 404s
   const none = (why: string) => new ApiError(`404 ${why} for /reachability/passes`, 404);
-  if (known?.decay_date) throw none(`${known.canonical_name} is no longer in orbit (${known.decay_date} in the catalogs)`);
+  if (known?.decay_date) throw none(`${known.canonical_name} counts as decayed (${known.decay_date} in the catalogs)`);
   if (!known && !up) throw none("no satellite with that norad id");
 
   const minElev = opts.minElev ?? 10;

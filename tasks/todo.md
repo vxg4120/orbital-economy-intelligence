@@ -1044,3 +1044,25 @@ fact check of what the pages say. Their repairs are in the commits of this day; 
       takeovers, so it now says "the owner on record", and that an earlier or a later owner can be missing.
 - [ ] /starlink still counts a Starlink that broke up as reentered on that day. This hangs on the open decision about
       breakups in orbit (GCAT's codes C and E), which would settle it for every page.
+
+### The first run of it, and what a wreck and a maker are called, 2026-12-23
+
+- [x] The first update starts with a pull by hand, because November's folder has no `update.sh`. When that run was
+      refused (a nightly running or near, a full disk) or failed, the new Caddyfile stayed beside a Caddy without its
+      settings, and the next restart would have taken all three sites away. The folder now goes back to where it was
+      before the pull. Git's own log says where that is: a pull in the ten minutes before counts as part of the update.
+- [x] An update that the machine cut off while it replaced a container left an app without one, and a run that was
+      refused after that left it so. Such a run now starts what is missing.
+- [x] The guide says that the landing page goes for a moment when Caddy gets new settings, as it does the first time.
+- [x] Rehearsed again from November's code on, with real containers: refused before a nightly and during an old one, a
+      migration that fails, a version that does not start, one that starts only in its trial, the first update that
+      works, a later one that fails, and one cut off with `kill -9`. After each, both apps answered, and so did all
+      three sites after a restart of Caddy.
+- [x] Some satellites that broke up count as decayed here while SATCAT still lists the wreck, Fengyun 1C for one. Its
+      page says so now: "It broke up in orbit on 2007-01-11, and SATCAT still lists it in orbit." The page of every
+      satellite that counts as decayed says how it ended, where a catalog does. The other pages said that such an
+      object had left orbit; they now say that it counts as decayed, and call the date its decay date.
+- [x] "Built by LMSC" is "Built by Lockheed Missiles and Space Co". The bus tables hold GCAT's short names, and 69 of
+      them, on about 1,600 satellites, were codes or abbreviations. The page reads the full name from GCAT's list, also
+      for the companies on a maker's page and for every company in a joint build.
+- [ ] The counts still take a wreck as gone. That is the open decision about breakups in orbit.

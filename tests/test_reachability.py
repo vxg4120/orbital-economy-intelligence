@@ -403,9 +403,9 @@ def test_a_satellite_that_came_down_is_neither_listed_nor_given_passes(sky):
 
     gone = sky.passes(700001)
     assert gone.status_code == 404
-    # nor that it reentered: a lander on the Moon has a decay date as well
+    # nor that it reentered or left orbit: a lander on the Moon has a decay date, and so has a wreck
     day = today - dt.timedelta(days=5)
-    assert gone.json()["detail"] == f"CAPSULE is no longer in orbit ({day} in the catalogs)"
+    assert gone.json()["detail"] == f"CAPSULE counts as decayed ({day} in the catalogs)"
     assert sky.passes(700003).status_code == 200
 
 

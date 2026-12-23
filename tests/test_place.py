@@ -117,6 +117,8 @@ def test_the_page_of_a_craft_says_where_it_is(db):
     def said():
         return [satellites.detail(n, db=db)["satellite"]["place"] for n in (1, 2, 3, 4)]
     assert said() == ["is at Earth's L2 point", "landed on the Moon", None, None]
+    assert [satellites.detail(n, db=db)["satellite"]["ending"] for n in (1, 2, 3)] == [
+        None, "It landed on the Moon on 2026-12-03.", None]
     # the landing is in GCAT, and SATCAT still has the craft in orbit around the Moon
     with db.cursor() as cur:
         cur.execute("UPDATE raw_satcat SET orbit_type = 'ORB' WHERE orbit_type = 'LAN'")

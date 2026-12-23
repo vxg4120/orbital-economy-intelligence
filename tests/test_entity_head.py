@@ -197,6 +197,19 @@ def test_the_day_an_object_broke_up_is_not_the_day_it_came_down():
     assert "It is no longer in orbit (1992-07-20 in the catalogs)." in _description(row)
 
 
+@pytest.mark.parametrize("status", ["C", "E?"])
+def test_a_wreck_that_is_still_tracked_has_not_left_orbit(status):
+    # Fengyun 1C: hit by a missile in January 2007, and still in orbit in SATCAT
+    row = _gone(status, "2007 Jan 11", None, dt.date(2007, 1, 11))
+    broke_up = "It broke up in orbit on 2007-01-11"
+    assert f"{broke_up}." in _description(row)  # SATCAT counts this one as decayed as well
+    of_gcat = [c for c in row["claims"] if c["source"] == "gcat"]
+    row["claims"] = [*of_gcat, _claim("satcat", "status", "-")]
+    assert f"{broke_up}, and SATCAT still lists it in orbit." in _description(row)
+    row["claims"] = of_gcat  # SATCAT has never had it
+    assert f"{broke_up}." in _description(row)
+
+
 @pytest.mark.parametrize("status, gcat, satcat, resolved, sentence", [
     # NORAD 40652
     ("R?", "2023?", None, dt.date(2023, 1, 1), "It reentered in 2023."),

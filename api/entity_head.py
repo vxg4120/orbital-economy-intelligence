@@ -47,21 +47,22 @@ from psycopg.rows import dict_row
 
 from api import cache, share_card, starlink_head
 from api.operator_names import display_name
-from api.place import HOST_JOIN, PLACE_JOIN, landing, place
+from api.place import HOST_JOIN, PLACE_JOIN, place
 from api.routers.satellites import (
     JOINT_NOTE,
     PREDICTION_JOIN,
     _comparable_claims,
     _conflict_attributes,
     decay_precision,
-    gcat_phase,
+    ending,
+    how_it_ended,
     other_names,
     owner_note,
 )
 from api.seo import NOT_FOUND, EntityHead, Moved, _NotFound, jsonld_script
 from common.db import get_conn
 from identity.decay_claims import GCAT_DECAY_KEYS_SQL
-from identity.normalize import dates_disagree, released_from_iss
+from identity.normalize import released_from_iss
 
 log = logging.getLogger(__name__)
 
@@ -175,41 +176,6 @@ def _owner(row: dict, owned_by: str = "owned by ", short: bool = False) -> str |
     return None if name in _NO_OWNER else f"cataloged under {name}"
 
 
-# What became of an object that is no longer in orbit, by GCAT's status for it (its "phases"
-# page). SATCAT's D and our DECAYED stand for all of it: a satellite that burned up, a capsule
-# that landed, a rover on Mars.
-_BROKE_UP = "broke up in orbit"
-_ENDINGS = {**dict.fromkeys(("R", "D", "S", "AS", "AR", "AR IN"), "reentered"),
-            **dict.fromkeys(("L", "AL", "AL IN"), "landed"),
-            **dict.fromkeys(("C", "E"), _BROKE_UP)}
-
-
-def _how_it_ended(row: dict) -> str | None:
-    """What became of a satellite that is no longer in orbit: on another body SATCAT says which,
-    and otherwise GCAT's status tells."""
-    elsewhere = landing(row.get("orbit_center"), row.get("orbit_type"))
-    if elsewhere:
-        return elsewhere
-    gcat = {c["attribute"]: c["value"] for c in row.get("claims") or [] if c["source"] == "gcat"}
-    how = _ENDINGS.get(gcat_phase(gcat.get("status") or ""))
-    # GCAT dates the breakup itself, and what was left can have come down years later
-    if how == _BROKE_UP and dates_disagree([row.get("decay_date"), gcat.get("decay_date")]):
-        return None
-    return how
-
-
-def _ending(row: dict) -> str:
-    """How a satellite's time in orbit ended, no more exactly than a catalog gives the date."""
-    how, day = _how_it_ended(row), row.get("decay_date")
-    if day is None:
-        return f"It {how or 'is no longer in orbit'}."
-    known = decay_precision(day, row.get("claims") or [])
-    when = {"day": f"{day:%Y-%m-%d}", "month": f"{day:%B %Y}", "year": f"{day:%Y}"}[known]
-    if how is None:
-        return f"It is no longer in orbit ({when} in the catalogs)."
-    return f"It {how} {'on' if known == 'day' else 'in'} {when}."
-
-
 def _prediction(row: dict) -> str | None:
     """web/src/views/Resolver.tsx reentryPrediction writes the same sentence on the card."""
     day, issued = row.get("predicted_date"), row.get("msg_epoch")
@@ -254,7 +220,7 @@ def satellite_description(row: dict, conflicts: list[str], names: list[str]) -> 
         conflicts = [a for a in conflicts if a != "name"]
     status = (row.get("canonical_status") or "").upper()
     if status == "DECAYED":
-        sentences.append(_ending(row))
+        sentences.append(ending(row))
     else:
         if status and status != "UNKNOWN":
             sentences.append(f"Status: {status.lower()}.")
@@ -307,7 +273,7 @@ def satellite_head(row: dict, origin: str, site_name: str) -> EntityHead:
         ld["mentions"] = {"@type": "Organization", "name": display_name(row["operator_name"]),
                           "url": f"{origin}/operators/{row['operator_id']}"}
     card = share_card.satellite_card(
-        row, conflicts, owner=_owner(row, owned_by="", short=True), how=_how_it_ended(row),
+        row, conflicts, owner=_owner(row, owned_by="", short=True), how=how_it_ended(row),
         known=decay_precision(row.get("decay_date"), claims),
         where=place(row.get("orbit_center"), row.get("orbit_type")))
     return EntityHead(title, description, path, ld, card=card)

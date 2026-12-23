@@ -33,3 +33,5 @@ code, but the push happened before I knew that.)
 - Find a style rule in a test by the class it is about. A test that looked for the only phone rule with
   `position: sticky` broke when a second one came.
 - An element with `container-type` cannot be styled by its own container query; put it on the parent.
+- A script that arrives with a pull runs for the first time in a folder that has changed already. What it wants to
+  give back is not what it finds: git's log of HEAD (`git log -g`) knows where the folder was before.

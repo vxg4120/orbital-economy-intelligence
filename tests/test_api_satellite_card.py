@@ -17,7 +17,7 @@ with warnings.catch_warnings():
     warnings.simplefilter("ignore")
     from api.routers import satellites
 
-from api.operator_names import display_name
+from api.operator_names import company_names, display_name
 from tests.claimfix import seed_claim
 
 # Reserved synthetic NORAD id for this file.
@@ -26,12 +26,13 @@ NORAD = 971800001
 
 @pytest.fixture
 def card(db_conn):
-    """card(names, dates, decay_date, status, predicted, owners, holders, maker) -> the endpoint's
-    answer for a satellite named "Voyager 77-2" with these claims ({source: value}), these resolved
-    values, these holders [(role, the operator's class, the day it ended)] and this maker's code."""
+    """card(names, dates, codes, decay_date, status, predicted, owners, holders, maker) -> the
+    endpoint's answer for a satellite named "Voyager 77-2" with these claims ({source: value}; codes
+    are of the status), these resolved values, these holders [(role, the operator's class, the day
+    it ended)] and this maker's code."""
 
-    def build(names=(), dates=(), decay_date=None, status=None, predicted=None, owners=(),
-              holders=(), maker=None):
+    def build(names=(), dates=(), codes=(), decay_date=None, status=None, predicted=None,
+              owners=(), holders=(), maker=None):
         with db_conn.cursor() as cur:
             cur.execute("INSERT INTO ingest_run (source, endpoint, started_at, finished_at, "
                         "status) VALUES ('spacetrack', 'decay_60day', now(), now(), 'ok') "
@@ -48,7 +49,8 @@ def card(db_conn):
                             "valid_from, valid_to, source) "
                             "SELECT %s, operator_id, %s, '1977-09-05', %s, 'resolve' FROM o",
                             (f"ZZ Test Holder {i}", kind, sat, role, ended))
-            for attribute, claims in (("name", names), ("decay_date", dates), ("owner", owners),
+            for attribute, claims in (("name", names), ("decay_date", dates), ("status", codes),
+                                      ("owner", owners),
                                       ("manufacturer", {"gcat": maker} if maker else {})):
                 for source, value in dict(claims).items():
                     seed_claim(cur, sat, source, attribute, value, run,
@@ -58,7 +60,8 @@ def card(db_conn):
                             "bus_uncertain, manufacturer_code, manufacturer_org_name, "
                             "manufacturer_name, manufacturer_slug, source_key, ingest_run_id) "
                             "VALUES (%s, 'Zz-1', 'zz-1', true, %s, 'ZZ Maker, Works 2', "
-                            "        'ZZ Maker', 'zzm', 'S1', %s)", (sat, maker, run))
+                            "        'ZZ Maker', 'zzm', 'S1', %s)",
+                            (sat, maker.split("/")[0], run))  # the first of a joint build
             if status:
                 cur.execute("INSERT INTO satellite_status_history (satellite_id, canonical_status,"
                             " observed_at, source) VALUES (%s, %s, now(), 'gcat')", (sat, status))
@@ -125,6 +128,25 @@ def test_the_card_says_what_gcat_leaves_open_about_the_owner(card, gcat, holders
 def test_the_card_says_how_exactly_the_decay_date_is_known(card, dates, resolved, precision):
     satellite = card(dates=dates, decay_date=resolved)["satellite"]
     assert (satellite["decay_date"], satellite["decay_precision"]) == (resolved, precision)
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("status, codes, dates, ending", [
+    ("DECAYED", {"gcat": "R", "satcat": "D"}, {"gcat": "2007 Jan 11", "satcat": "2007-01-11"},
+     "It reentered on 2007-01-11."),
+    ("DECAYED", {"gcat": "L", "satcat": "D"}, {"satcat": "2007-01-11"}, "It landed on 2007-01-11."),
+    # a wreck: decayed to this site, and in orbit to SATCAT
+    ("DECAYED", {"gcat": "C", "satcat": "-"}, {"gcat": "2007 Jan 11"},
+     "It broke up in orbit on 2007-01-11, and SATCAT still lists it in orbit."),
+    # the badge and the date are on the card already, and no catalog says more
+    ("DECAYED", {"satcat": "D"}, {"satcat": "2007-01-11"}, None),
+    ("DECAYED", {"gcat": "E", "satcat": "D"}, {"gcat": "1985 Sep 13", "satcat": "2007-01-11"}, None),
+    ("ACTIVE", {"gcat": "O", "satcat": "+"}, {}, None),
+])
+def test_the_card_says_how_its_time_in_orbit_ended(card, status, codes, dates, ending):
+    day = dt.date(2007, 1, 11) if dates else None
+    answer = card(codes=codes, dates=dates, decay_date=day, status=status)
+    assert answer["satellite"]["ending"] == ending
 
 
 @pytest.mark.db
@@ -234,21 +256,38 @@ def test_the_card_says_who_built_it(card):
 
 @pytest.mark.parametrize("org, group, unit", [
     # the bus pages credit today's group, and Lockheed Martin began in 1995
-    ("Lockheed", "Lockheed Martin", "Lockheed"),
-    ("SS/L", "Loral Corp", "SS/L"),
-    ("A\\'erospatiale", "Airbus", "Aérospatiale"),
-    ("Spacecom", "Space", "Spacecom"),  # not one of Space's plants
-    # a plant of the group is the group's, and so is the name it had before
-    ("Boeing/El Segundo", "Boeing", None),
-    ("SpaceX Seattle", "SpaceX", None),
-    ("NPO PM", "ISS Reshetnev (NPO PM)", None),
-    ("ISS Reshetnev", "ISS Reshetnev (NPO PM)", None),
-    ("SpaceX", "SpaceX", None),
-    (None, "SpaceX", None),
-    (None, None, None),
+    (["Lockheed"], "Lockheed Martin", "Lockheed"),
+    (["Lockheed Missiles and Space Co", "LMSC"], "Lockheed Martin", "Lockheed Missiles and Space Co"),
+    (["SS/L"], "Loral Corp", "SS/L"),
+    (["Spacecom"], "Space", "Spacecom"),  # not one of Space's plants
+    # a plant of the group is the group's, by whichever name, and so is the name it had before
+    (["Boeing/El Segundo"], "Boeing", None),
+    (["Lockheed Martin Space Systems (Denver)", "LMSS Denver"], "Lockheed Martin", None),
+    (["SpaceX Seattle"], "SpaceX", None),
+    (["NPO PM"], "ISS Reshetnev (NPO PM)", None),
+    (["ISS Reshetnev"], "ISS Reshetnev (NPO PM)", None),
+    (["SpaceX"], "SpaceX", None),
+    ([], "SpaceX", None),
+    ([], None, None),
 ])
 def test_the_card_names_the_company_that_built_it_not_only_its_group(org, group, unit):
     assert satellites.maker_unit(org, group) == unit
+
+
+@pytest.mark.parametrize("listed, own, names", [
+    # beside the code LMSC, "LMSC" says nothing
+    ("LMSC", ("LMSC", "Lockheed Missiles and Space Co", None), ["Lockheed Missiles and Space Co", "LMSC"]),
+    ("OEI-B", ("OEI-B", "Рос Тест", "Roskosmos Test Org"), ["Roskosmos Test Org", "OEI-B", "Рос Тест"]),
+    ("A\\'ero", ("A\\'ero", "A\\'erospatiale, ", ""), ["Aérospatiale", "Aéro"]),
+    # one that this site gives it stays
+    ("ISRO Satellite Centre, Bangalore", ("ISAC", "ISRO Space Applications Centre", None),
+     ["ISRO Satellite Centre, Bangalore", "ISAC", "ISRO Space Applications Centre"]),
+    ("Zz", (None, None, None), ["Zz"]),  # GCAT's list has it no more
+    (None, (None, None, None), []),
+])
+def test_a_maker_goes_by_its_full_name(listed, own, names):
+    org = dict(zip(("short_name", "name", "e_name"), own, strict=True))
+    assert company_names(listed, org) == names
 
 
 @pytest.mark.parametrize("operator, own, said", [
@@ -287,6 +326,26 @@ def test_the_card_takes_the_organisations_name_from_gcats_newest_list(card, db_c
     answer = card(owners={"gcat": "ZZT3", "satcat": "ZZT3"})
     assert {a["source"]: a["meaning"] for a in answer["assertions"]} == {
         "gcat": "ZZ Test Sold (counted under ZZ Test Buyer)", "satcat": "ZZ Test Buyer"}
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("maker, meaning", [
+    ("ZZM", "Test Missiles and Space Co"),
+    ("ZZM/ZZP", "Test Missiles and Space Co with Test Partner"),  # none of them is an operator
+    ("ZZM/ZZQ", None),
+])
+def test_the_card_has_the_full_names_from_gcats_newest_list(card, db_conn, maker, meaning):
+    with db_conn.cursor() as cur:
+        for name in ("ZZ Old Spelling", "Test Missiles and Space Co"):
+            cur.execute("WITH r AS (INSERT INTO ingest_run (source, endpoint, started_at, status) "
+                        "VALUES ('gcat', 'orgs.tsv', now(), 'ok') RETURNING ingest_run_id) "
+                        "INSERT INTO raw_gcat_orgs (code, short_name, name, ingest_run_id) "
+                        "SELECT o.*, ingest_run_id FROM r, (VALUES ('ZZM', 'ZZ Maker, Works 2', %s), "
+                        "('ZZP', 'TP', 'Test Partner'), ('ZZQ', '', NULL)) o", (name,))
+    answer = card(maker=maker)
+    # by its short name it is a plant of the group's
+    assert answer["built"]["maker"] == "ZZ Maker" and answer["built"]["maker_unit"] is None
+    assert [a["meaning"] for a in answer["assertions"]] == [meaning]
 
 
 @pytest.mark.db

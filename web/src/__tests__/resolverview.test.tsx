@@ -287,6 +287,22 @@ describe("the identity card", () => {
     expect(orbit()).toContain("No GP elements on record.");
   });
 
+  it("says how its time in orbit ended", async () => {
+    const wreck = "It broke up in orbit on 2007-01-11, and SATCAT still lists it in orbit.";
+    vi.mocked(getSatellite).mockResolvedValue(detail({}, { canonical_status: "DECAYED", ending: wreck }));
+    await open("/resolver/10321");
+    expect(card()).toContain(wreck);
+    // one sentence says where and when, and an older API sends only the first
+    const place = "landed on the Moon";
+    vi.mocked(getSatellite).mockResolvedValue(detail({}, { place, ending: "It landed on the Moon on 2024-02-22." }));
+    await reload();
+    expect(card()).toContain("It landed on the Moon on 2024-02-22.");
+    expect(card()).not.toContain("According to SATCAT");
+    vi.mocked(getSatellite).mockResolvedValue(detail({}, { place }));
+    await reload();
+    expect(card()).toContain("According to SATCAT, it landed on the Moon.");
+  });
+
   it("links a craft to its station, and a station to what is docked to it", async () => {
     const links = () =>
       [...host.querySelectorAll(".idhead__note a")].map((a) => [a.textContent, a.getAttribute("href")]);

@@ -296,7 +296,7 @@ describe("the fleet of an operator", () => {
     await press("Next", 1);
     expect([address, ranges()[1], rows().length]).toEqual(["/operators/5?fleet_page=3", "101–120 of 120", 20]);
     expect(rows()[0].textContent).toBe(
-      "Satellite 101NORAD 40101 · launched 2024-06-08 · in orbit until 2025-12-28Decayed",
+      "Satellite 101NORAD 40101 · launched 2024-06-08 · decay date 2025-12-28Decayed",
     );
   });
 
