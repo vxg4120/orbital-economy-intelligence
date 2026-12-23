@@ -8,12 +8,13 @@
 # What can go wrong goes wrong while the old version still serves: first the new images are built, the
 # Caddyfile is checked, the databases are changed, and each new app has to answer in a container of
 # its own. Then the containers are replaced, which takes the two apps offline for some ten seconds.
-# If one does not answer after that, both go back to the version from before.
+# If one does not answer after that, both go back to the version from before. Ctrl-C stops it at any
+# point but that one, and it can be started again.
 # README "Update after a git push" has the same steps by hand. What it says is kept in update.log.
 set -uo pipefail
 cd "$(dirname "$0")" || exit 1        # deploy/
 exec < /dev/null                      # no step below may wait for the keyboard
-trap '' HUP                           # or stop when the connection to the server is lost
+trap '' HUP INT                       # or stop when the connection is lost. Ctrl-C: stopping_says
 
 DC="docker compose"
 APPS="oei-api exo-api"
@@ -26,14 +27,36 @@ warn() { printf '!! %s\n' "$*" >&2; problems=yes; }
 stop() { printf '\n!! %s\n' "$*" >&2; exit 1; }
 unchanged="Both apps still run the version from before."
 
-# After the build, while the old version still serves: what runs gets its name back, so that no later
-# `docker compose up` starts what has just failed.
+# Cut off while it replaces containers, Docker leaves an app without one. It listens to Ctrl-C also
+# when it was told not to, but Ctrl-C reaches only what belongs to the terminal.
+out_of_reach() {
+  trap '' INT
+  docker() { setsid --wait docker "$@"; }
+}
+
+# From the pull on, while the old version still serves. Caddy's file is the new one by then, and its
+# container may lack a setting that this needs: with the server it would start again and again, and
+# all three sites would be away. So it gets the new settings now, unless the file itself is wrong.
+stop_here() {
+  out_of_reach
+  # shellcheck disable=SC2086
+  $DC exec -T caddy caddy validate $CADDYFILE > /dev/null 2>&1 || {
+    $DC run --rm --no-deps -T caddy caddy validate $CADDYFILE && $DC up -d --no-deps --no-build caddy
+  } > /dev/null 2>&1 ||
+    echo "!! Caddy could not start with its new file. Do not restart the server before an update works." >&2
+  stop "$@"
+}
+
+# From the build on, too: what runs gets its name back, so that no later `docker compose up` starts
+# what has just failed.
 give_up() {
   local app
+  out_of_reach
   for app in $APPS; do
+    docker rm -f "orbital-$app-trial" > /dev/null 2>&1
     docker tag "orbital/$app:running" "orbital/$app:latest"
   done
-  stop "$* $unchanged"
+  stop_here "$* $unchanged"
 }
 
 quietly() {   # what a command has to say is of interest only when it fails
@@ -60,36 +83,82 @@ get_code() {
   local repo before
   before=$(sha256sum update.sh)
   for repo in .. ../../exodossier; do
-    git -C "$repo" pull -q --ff-only || stop "git could not update $repo (see above). $unchanged"
+    git -C "$repo" pull -q --ff-only || stop_here "git could not update $repo (see above). $unchanged"
     git -C "$repo" log -1 --format='   now at %h, %s'
   done
   # bash goes on with the script it started
   [ "$before" = "$(sha256sum update.sh)" ] || LOGGED=yes exec bash ./update.sh
 }
 
-runs()    { docker inspect -f '{{.Image}}' "orbital-$1"; }   # the id of the image of a container
-# What is in an image. Its id does not tell: a build that finds nothing new gives it another one.
-made_of() { docker image inspect -f '{{.RootFS.Layers}} {{json .Config}}' "orbital/$1"; }
-
-# Docker forgets an image when a build takes its name away, even one that a container runs. So it
-# gets a second name before the build.
-keep_what_runs() {
-  local app
-  for app in $APPS; do
-    docker tag "$(runs "$app")" "orbital/$app:running" || return 1
+# An `up` that was cut off, by hand or with the machine, leaves containers that never started, one of
+# them under a made-up name (83645b42cb89_orbital-oei-api). The next `up` would start that one as it
+# is, and nothing here would find it.
+clear_what_was_cut_off() {
+  local name ours="label=com.docker.compose.project=orbital"
+  for name in $(docker ps -a -f "$ours" -f status=created --format '{{.Names}}'); do
+    docker rm "$name" > /dev/null
+  done
+  for name in $(docker ps -a -f "$ours" --format '{{.Names}}'); do
+    [[ ! $name =~ ^[0-9a-f]{12}_ ]] || docker rename "$name" "${name#*_}"
   done
 }
 
-same() {   # both apps are the same under the two TAGs
+image_of() { docker inspect -f '{{.Image}}' "orbital-$1" 2> /dev/null; }   # the id of what APP runs
+known()    { docker image inspect "$1" > /dev/null 2>&1; }
+# What is in an IMAGE. Its id does not tell: a build that finds nothing new gives it another one.
+made_of()  {
+  docker image inspect -f '{{.RootFS.Layers}} {{json .Config}}' "$1" 2> /dev/null |
+    sed 's/"com.docker.compose.version":"[^"]*"//'
+}
+
+# The one that `docker commit` makes of a container has a layer more, with what was written since, and
+# the container's own environment beside that of its image.
+begins_like() {   # IMAGE IMAGE
+  local what='{{json .Config.Cmd}} {{join .RootFS.Layers " "}}'
+  local env='{{range .Config.Env}}{{println .}}{{end}}'
+  [[ "$(docker image inspect -f "$what" "$1") " == "$(docker image inspect -f "$what" "$2") "* ]] &&
+    ! grep -qvxFf <(docker image inspect -f "$env" "$1") <(docker image inspect -f "$env" "$2")
+}
+
+# Docker forgets an image when a build takes its name away, even one that a container runs. So it
+# gets a second name before the build. A build by hand may have been there first. Then the image is
+# made again from the container, unless that build found nothing new and made the same one.
+# An app without a container was cut off in the middle of an update, which has kept what ran.
+keep_what_runs() {
+  local app id
+  for app in $APPS; do
+    if ! id=$(image_of "$app"); then
+      known "orbital/$app:running" || return 1
+    elif known "$id"; then
+      docker tag "$id" "orbital/$app:running" || return 1
+    else
+      quietly docker commit "orbital-$app" "orbital/$app:running" || return 1
+      ! begins_like "orbital/$app:running" "orbital/$app:latest" ||
+        docker tag "orbital/$app:latest" "orbital/$app:running" || return 1
+    fi
+  done
+}
+
+is_new() { [ "$(made_of "orbital/$1:latest")" != "$(made_of "orbital/$1:running")" ]; }   # APP
+
+runs_before() {   # both apps run what is called :before, and answer
   local app
   for app in $APPS; do
-    [ "$(made_of "$app:$1")" = "$(made_of "$app:$2")" ] || return 1
+    [ "$(made_of "$(image_of "$app")")" = "$(made_of "orbital/$app:before")" ] || return 1
+    answers "orbital-$app" || return 1
   done
 }
 
 # What runs becomes :before, of both apps, so that going back never mixes the versions of two days.
+# One that does not answer is none to go back to.
 name_the_way_back() {
   local app
+  for app in $APPS; do
+    wait_for "orbital-$app" 20 || ! known "orbital/$app:before" || {
+      echo "   So the way back is the version before that one."
+      return 0
+    }
+  done
   for app in $APPS; do
     docker tag "orbital/$app:running" "orbital/$app:before" || return 1
   done
@@ -104,20 +173,22 @@ for path in ('/api/health', '/api/stats'):
     u.urlopen('http://127.0.0.1:$port' + path, timeout=10).read()" > /dev/null 2>&1
 }
 
-is_down() {   # that CONTAINER has stopped, or Docker had to start it again three times by now
+is_down() {   # that CONTAINER has stopped or is gone, or Docker started it again three times by now
   local state
-  state=$(docker inspect -f '{{.State.Status}} {{.RestartCount}}' "$1")
+  state=$(docker inspect -f '{{.State.Status}} {{.RestartCount}}' "$1" 2> /dev/null) || return 0
   [ "${state% *}" = exited ] || [ "${state#* }" -ge 3 ]
 }
 
-wait_for() {   # the app in that CONTAINER, for three minutes at most
-  local until=$(( SECONDS + 180 ))
+wait_for() {   # the app in that CONTAINER, for so many SECONDS at most
+  local said='' until=$(( SECONDS + $2 ))
   until answers "$1"; do
     if [ "$SECONDS" -ge "$until" ] || is_down "$1"; then
       echo "!! $1 does not answer. The end of its log:" >&2
       docker logs --tail 25 "$1" >&2
       return 1
     fi
+    [ -n "$said" ] || echo "   waiting for $1, $2 seconds at most"
+    said=yes
     sleep 2
   done
 }
@@ -126,16 +197,17 @@ try_out() {   # the new APP beside the one that serves; no visitor gets to it
   local trial="orbital-$1-trial" ok=
   docker rm -f "$trial" > /dev/null 2>&1
   # shellcheck disable=SC2086
-  quietly $DC run -d --no-deps --name "$trial" "$1" && wait_for "$trial" && ok=yes
+  quietly $DC run -d --no-deps --name "$trial" "$1" && wait_for "$trial" 180 && ok=yes
   docker rm -f "$trial" > /dev/null 2>&1
   [ -n "$ok" ]
 }
 
 replace_containers() {
   local app
+  clear_what_was_cut_off
   $DC up -d --no-build || return 1
   for app in $APPS; do
-    wait_for "orbital-$app" || return 1
+    wait_for "orbital-$app" 180 || return 1
   done
 }
 
@@ -183,17 +255,22 @@ update() {
   left=$(minutes_to_nightly)
   [ "$left" -ge "$QUIET_MINUTES" ] ||
     stop "The nightly refresh starts in $left minutes and must not be cut off. Run this when it is over."
-  runs oei-api > /dev/null || stop "Docker does not know orbital-oei-api on this machine."
+  known orbital/oei-api || stop "Docker does not know orbital/oei-api on this machine."
   [ "$(df --output=avail -BG . | tail -1 | tr -dc 0-9)" -ge 5 ] ||
     stop "Less than 5 GB of the disk is free, and a full one takes the database down (df -h)."
+
+  trap 'stop_here "Stopped. $unchanged"' INT
 
   say "1 of 7: the code"
   get_code
 
   say "2 of 7: building the new version, while the old one serves"
+  clear_what_was_cut_off
   keep_what_runs ||
-    stop "Docker does not know an image that runs any more, because another one was built since. There" \
-         "would be no way back from this update. Start what was built, then run this again: $DC up -d"
+    stop_here "Docker does not know an image that runs any more, because another one was built since." \
+              "There would be no way back from this update. Start what was built, then run this again:" \
+              "$DC up -d --no-build --force-recreate $APPS"
+  trap 'give_up "Stopped."' INT
   # shellcheck disable=SC2086
   $DC build $APPS || give_up "The images could not be built (see above)."
   # shellcheck disable=SC2086
@@ -203,7 +280,7 @@ update() {
   say "3 of 7: the databases"
   for app in $APPS; do
     echo "-- $app"
-    $DC run --rm --no-deps -T "$app" python scripts/migrate.py --wait 900 | sed '/^skip /d' ||
+    $DC run --rm --no-deps -T "$app" python scripts/migrate.py --wait 900 | sed -u '/^skip /d' ||
       give_up "The database of $app could not be changed (see above)."
   done
   $DC run --rm --no-deps -T oei-api python scripts/apply_metrics.py ||
@@ -215,11 +292,17 @@ update() {
     echo "   $app answers"
   done
 
-  say "5 of 7: replacing the containers"
-  if ! same latest running; then
-    new=yes
-    name_the_way_back || give_up "The images that run could not be kept for a way back."
-  fi
+  say "5 of 7: replacing the containers, which Ctrl-C does not stop"
+  out_of_reach
+  for app in $APPS; do
+    if is_new "$app"; then
+      new=yes
+    else   # by the id it runs under: another one would be a reason to replace it
+      docker tag "orbital/$app:running" "orbital/$app:latest"
+    fi
+  done
+  [ -z "$new" ] || name_the_way_back ||
+    give_up "The images that run could not be kept for a way back."
   if ! replace_containers; then
     [ -n "$new" ] || stop "An app does not answer (its log is above), and it is the version that ran before."
     say "Going back to the version from before"
@@ -227,6 +310,8 @@ update() {
     stop "The new version did not answer (its log is above). The one from before serves again."
   fi
 
+  unset -f docker
+  trap 'stop "Stopped. Both apps run the new version, and this again does the steps that are left."' INT
   say "6 of 7: Caddy, and a look from outside"
   reload_caddy || warn "Caddy goes on with the configuration it had. README: Caddy configuration updates."
   look_from_outside || warn "An address does not answer as it should from outside (see above)."
@@ -244,10 +329,12 @@ update() {
 
 back() {
   one_at_a_time
-  { made_of oei-api:before && made_of exo-api:before; } > /dev/null 2>&1 ||
+  trap 'stop "Stopped. Nothing has changed."' INT
+  { known orbital/oei-api:before && known orbital/exo-api:before; } ||
     stop "There is no version from before: no update has replaced one yet."
-  ! same before latest || stop "Both apps run the version from before already. No older one is kept."
-  say "Going back to the version from before the last update"
+  ! runs_before || stop "Both apps run the version from before already. No older one is kept."
+  say "Going back to the version from before the last update, which Ctrl-C does not stop"
+  out_of_reach
   go_back || stop "It does not answer (see above)."
   say "Done. Both apps run the version from before."
   echo "The databases stay as they are, which that version can read. The next ./update.sh installs"

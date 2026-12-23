@@ -190,9 +190,10 @@ it replaces the containers, which takes the two apps offline for some ten second
 both answer. If one does not, it puts the old version back. At the end it reloads Caddy, looks at
 the three public addresses and rebuilds the figures of the bus pages. A line that starts with `!!`
 says what went wrong and which version serves. It goes on when the connection to the server is
-lost; `deploy/update.log` has what it said. It can be run again at any point. It does not start
-while a nightly runs, or within half an hour before one: the nightly runs inside the containers,
-so replacing one stops it halfway.
+lost; `deploy/update.log` has what it said. Ctrl-C stops it, except in the seconds in which it
+replaces the containers, and it can be run again at any point. It does not start while a nightly
+runs, or within half an hour before one: the nightly runs inside the containers, so replacing one
+stops it halfway.
 
 `~/apps/space/deploy/update.sh --back` returns both apps to the images they ran before the last
 update that brought something new. The databases stay as they are. Meant for the hour in which the
@@ -207,8 +208,10 @@ cd ~/apps/space/deploy && docker compose up -d --build
 docker compose logs --since 10m oei-api | grep -E 'apply |wait |!!|Uvicorn running'
 ```
 
-Repeat the last line until it shows `Uvicorn running`. Until then the container is still migrating
-and the orbital site is down. Each new migration has an `apply` line; without one there was none.
+Do not stop the `up` line with Ctrl-C: it can leave an app without a container, and a second `up`
+does not always repair that. `update.sh` does. Repeat the last line until it shows `Uvicorn
+running`. Until then the container is still migrating and the orbital site is down. Each new
+migration has an `apply` line; without one there was none.
 
 The orbital container brings the schema up to date itself: on start it applies the new files in
 `db/migrations` (`scripts/migrate.py --wait 60`) and then serves. One migration runs at a time, so

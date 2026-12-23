@@ -7,6 +7,7 @@ import fcntl
 import os
 import re
 import shutil
+import signal
 import subprocess
 from pathlib import Path
 
@@ -15,34 +16,62 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 APPS = ("oei-api", "exo-api")
 
-# Every stand-in writes down its call, and the one that contains $BREAK fails.
+# Every stand-in writes down its call, and the one that contains $BREAK fails. At the one that
+# contains $CTRL_C somebody presses it, which reaches every program that has the terminal: the
+# script, and a stand-in that belongs to it. Docker stops at that also when it was told not to.
 CALLED = """#!/bin/bash
 echo "${0##*/} $*" >> "$STATE/calls"
 if [ -n "$BREAK" ] && [[ "${0##*/} $*" == *"$BREAK"* ]]; then echo "broken on purpose" >&2; exit 1; fi
+if [ -n "$CTRL_C" ] && [[ "${0##*/} $*" == *"$CTRL_C"* ]]; then
+  terminal=$(ps -o pgid= -p "$PPID"); mine=$(ps -o pgid= -p $$)
+  kill -INT -- "-${terminal// /}"
+  [ "$mine" != "$terminal" ] || exit 130
+fi
 """
 # The images, and what the containers run, are files with the id of an image and what is in it. What
 # the containerd store of Docker does is done here too: an image without a name is gone, so that
 # nothing can be asked of it by its id, and every build has an id of its own, also when it finds
 # nothing new. A container does not answer when its image is in $DEAD, and the one that serves does
 # not either when that is in $DEAD_LATER. With $HANGUP the connection is lost at every call.
+# `up` replaces a container when its image has another id, as compose did until 5.3. Containers that
+# were made and never started are in made/, and it starts one that was meant to take an app's place
+# under the name it has.
 DOCKER = CALLED + """
 [ -z "$HANGUP" ] || kill -HUP "$PPID"
-named() { echo "$STATE/images/${1#orbital/}"; }
+image() {   # the file of an image, by its id or its name
+  if [[ $1 == sha256:* ]]; then grep -ls -- "^$1 " "$STATE"/images/* | head -1
+  else ls "$STATE/images/$(sed 's/^orbital.//; /:/!s/$/:latest/' <<< "$1")" 2> /dev/null; fi | grep . ||
+    { echo "No such image: $1" >&2; exit 1; }
+}
 case "$*" in
-  "inspect -f {{.Image}} "*) cut -d" " -f1 "$STATE/runs/${4#orbital-}" ;;
-  "image inspect -f {{.RootFS"*) cut -d" " -f2 "$(named "${!#}")" ;;
-  "tag sha256:"*)
-    image=$(grep -l -- "^$2 " "$STATE"/images/* | head -1)
-    [ -n "$image" ] || { echo "No such image: $2" >&2; exit 1; }
-    cp "$image" "$(named "$3")" 2> /dev/null || true ;;
-  "tag "*) cp "$(named "$2")" "$(named "$3")" ;;
+  "inspect -f {{.Image}} "*) cat "$STATE/runs/${4#orbital-}" | cut -d" " -f1 ; exit "${PIPESTATUS[0]}" ;;
+  "image inspect "*)
+    file=$(image "${!#}") || exit 1
+    if [[ $4 == *Config.Env* ]]; then
+      echo "MADE_FOR=$(cut -d" " -f2 "$file")"; ! grep -q written-since "$file" || echo "DATABASE_URL=x"
+    else cut -d" " -f2- "$file"; fi ;;
+  "tag "*)
+    file=$(image "$2") || exit 1
+    [ "$file" -ef "$STATE/images/${3#orbital/}" ] || cp "$file" "$STATE/images/${3#orbital/}" ;;
+  "commit orbital-"*)
+    [ -z "$FORGOTTEN" ] || { echo "content digest sha256:43a8: not found" >&2; exit 1; }
+    echo "sha256:$RANDOM $(cut -d" " -f2- "$STATE/runs/${2#orbital-}") written-since" \
+      > "$STATE/images/${3#orbital/}" ;;
+  "ps "*"status=created"*) ls "$STATE/made" ;;
+  "ps "*) ls "$STATE/made"; ls "$STATE/runs" | sed '/_/!s/^/orbital-/' ;;
+  "rm "[!-]*) rm "$STATE/made/$2" ;;
+  "rename "*) mv "$STATE/runs/$2" "$STATE/runs/${3#orbital-}" ;;
   "compose build oei-api exo-api")
     for app in oei-api exo-api; do
       echo "sha256:$RANDOM$RANDOM $(cat "$STATE/next/$app")" > "$STATE/images/$app:latest"
     done ;;
+  "compose up "*" caddy") ;;
   "compose up "*)
     for app in oei-api exo-api; do
-      [ "$(cut -d" " -f2 "$STATE/images/$app:latest")" = "$(cut -d" " -f2 "$STATE/runs/$app")" ] ||
+      for made in "$STATE"/made/*orbital-$app; do
+        [ ! -e "$made" ] || { rm -f "$STATE/runs/$app"; mv "$made" "$STATE/runs/"; continue 2; }
+      done
+      [ "$(cut -d" " -f1 "$STATE/images/$app:latest")" = "$(cut -s -d" " -f1 "$STATE/runs/$app")" ] ||
         cp "$STATE/images/$app:latest" "$STATE/runs/$app"
     done ;;
   "compose run -d --no-deps --name orbital-"*) cp "$STATE/images/$7:latest" "$STATE/runs/${6#orbital-}" ;;
@@ -74,7 +103,7 @@ class Server:
     def __init__(self, tmp_path):
         self.deploy, self.state, self.bin = (tmp_path / p for p in ("space/deploy", "state", "bin"))
         for folder in (self.deploy / "caddy", tmp_path / "exodossier", self.bin,
-                       *(self.state / d for d in ("images", "runs", "next"))):
+                       *(self.state / d for d in ("images", "runs", "made", "next"))):
             folder.mkdir(parents=True)
         shutil.copy(ROOT / "deploy/update.sh", self.deploy)
         (self.deploy / "caddy/Caddyfile").write_text("{}\n")
@@ -96,8 +125,11 @@ class Server:
         done = subprocess.run(
             ["bash", str(self.deploy / "update.sh"), *args], capture_output=True, text=True,
             timeout=60, env={"PATH": f"{self.bin}:{os.environ['PATH']}", "STATE": str(self.state),
-                             **dict.fromkeys(("BREAK", "DEAD", "DEAD_LATER", "HANGUP", "NIGHTLY",
-                                              "NEW_SCRIPT"), ""), "STATUS": "exited 0", **env})
+                             **dict.fromkeys(("BREAK", "CTRL_C", "DEAD", "DEAD_LATER", "FORGOTTEN",
+                                              "HANGUP", "NIGHTLY", "NEW_SCRIPT"), ""),
+                             "STATUS": "exited 0", **env}, start_new_session=True,
+            # as a terminal does: tests that run in the background have it ignored
+            preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
         self.calls = (self.state / "calls").read_text().splitlines()
         return done
 
@@ -142,9 +174,11 @@ def test_everything_that_can_fail_comes_before_the_containers_are_replaced(serve
              "python3 ../scripts/check_landing.py https://base_domain.example", "scripts/build_bus.py"]
     order = [server.called(step)[-1] for step in steps]
     assert order == sorted(order)
-    # none of the first ones may go through a container that still runs the old code
+    # none of the first ones may go through a container that still runs the old code, but to ask
+    # whether that answers
     first = server.calls[:server.called("compose up -d")[0]]
-    assert not [c for c in first if "compose exec" in c or re.search(r"exec orbital-\S+-api ", c)]
+    through = r"compose exec|exec orbital-\S+-api (?!python -c )"
+    assert not [c for c in first if re.search(through, c)]
 
 
 @pytest.mark.parametrize("broken", [
@@ -164,12 +198,129 @@ def test_a_step_that_fails_before_that_leaves_the_old_version_alone(server, brok
     assert server.serves() == OLD
 
 
+@pytest.mark.parametrize("built, back", [
+    ("old-exo-api", "old-exo-api"),  # with nothing new, as after a second `up -d --build`
+    ("built-by-hand", "old-exo-api written-since")])
+def test_an_image_that_docker_has_forgotten_is_made_again_first(server, built, back):
+    """A build by hand has taken the name of the one that runs."""
+    (server.state / "images/exo-api:latest").write_text(f"sha256:2 {built}\n")
+    assert server.run().returncode == 0
+    assert server.serves() == NEW
+    # what is there to go back to is what ran, not what was built and never started
+    assert (server.state / "images/exo-api:before").read_text().split(" ", 1)[1] == f"{back}\n"
+    assert server.run("--back").returncode == 0
+    assert server.serves() == OLD
+
+
+def test_caddy_could_start_again_after_an_update_that_failed(server):
+    """Its file is the new one from the pull on, and its container has the old settings."""
+    lacks = "compose exec -T caddy caddy validate"
+    done = server.run(DEAD="new-exo-api", BREAK=lacks)
+    assert done.returncode == 1 and server.serves() == OLD
+    assert server.calls[-1] == "docker compose up -d --no-deps --no-build caddy"
+    assert "do not restart" not in done.stdout.lower()
+    # one that can is left alone
+    server.run(DEAD="new-exo-api")
+    assert not server.called("compose up")
+    # and one that could not with the new settings either is not stopped for them
+    done = server.run(BREAK="caddy validate")
+    assert not server.called("compose up")
+    assert "Do not restart the server before an update works." in done.stdout
+    # the first of the two pulls brings its file
+    server.run(BREAK="git -C ../../exodossier pull")
+    assert server.called(lacks)
+
+
+def test_the_tool_that_built_an_image_makes_no_difference(server):
+    """The label with its version does, when the server has got a newer one since."""
+    label = 'x "com.docker.compose.version":"%s"\n'
+    for place in ("images/oei-api:latest", "runs/oei-api"):
+        (server.state / place).write_text("sha256:1 old-oei-api " + label % "5.3.0")
+    server.push("oei-api", "old-oei-api " + (label % "5.7.1").strip())
+    server.push("exo-api", "old-exo-api")
+    assert server.run().returncode == 0
+    assert "There is no version from before" in server.run("--back").stdout
+
+
 def test_without_a_way_back_nothing_starts(server):
-    """An image that somebody built by hand has taken the name of the one that runs."""
     (server.state / "images/exo-api:latest").write_text("sha256:2 built-by-hand\n")
-    done = server.run()
+    done = server.run(FORGOTTEN="yes")
     assert done.returncode == 1 and not server.called("compose build")
-    assert done.stdout.endswith("Start what was built, then run this again: docker compose up -d\n")
+    assert server.serves() == OLD
+    assert done.stdout.endswith("docker compose up -d --no-build --force-recreate oei-api exo-api\n")
+
+
+@pytest.mark.parametrize("at", [
+    "git -C ../../exodossier pull", "compose build", "caddy validate",
+    "exo-api python scripts/migrate.py", "compose run -d --no-deps --name orbital-exo-api-trial",
+    "docker exec orbital-oei-api-trial"])
+def test_ctrl_c_before_the_containers_are_replaced_leaves_everything_as_it_was(server, at):
+    done = server.run(CTRL_C=at)
+    assert done.returncode == 1
+    assert done.stdout.endswith("\n!! Stopped. Both apps still run the version from before.\n")
+    assert server.serves() == server.would_start() == OLD and not server.called("compose up")
+    assert sorted(p.name for p in (server.state / "runs").iterdir()) == sorted(APPS)
+    assert server.run().returncode == 0
+    assert server.run("--back").returncode == 0
+    assert server.serves() == OLD
+
+
+@pytest.mark.parametrize("at", [
+    "tag orbital/exo-api:running orbital/exo-api:before", "compose up", "docker exec orbital-oei-api "])
+def test_ctrl_c_while_they_are_replaced_waits(server, at):
+    """Docker would leave an app without a container."""
+    assert server.run(CTRL_C=at).returncode == 0
+    assert server.serves() == NEW
+    assert server.run("--back", CTRL_C=at.replace("exo-api:running", "exo-api:before")).returncode == 0
+    assert server.serves() == OLD
+
+
+def test_ctrl_c_before_it_goes_back_changes_nothing(server):
+    server.run()
+    done = server.run("--back", CTRL_C="image inspect")
+    assert done.returncode == 1 and done.stdout == "\n!! Stopped. Nothing has changed.\n"
+    assert server.serves() == server.would_start() == NEW
+
+
+def test_ctrl_c_after_that_leaves_the_new_version(server):
+    done = server.run(CTRL_C="build_bus.py")
+    assert done.returncode == 1 and server.serves() == NEW
+    assert "!! Stopped. Both apps run the new version, and this again does" in done.stdout
+    assert "Done." not in done.stdout
+
+
+def test_what_was_cut_off_in_the_middle_is_put_right(server):
+    """The machine went down, or somebody stopped an `up` by hand, while it replaced the containers:
+    one app has no container, and the ones that were to come never started."""
+    assert server.run(BREAK="compose up").returncode == 1  # which has kept what ran
+    (server.state / "runs/exo-api").unlink()
+    (server.state / "made/orbital-exo-api").write_text("sha256:7 new-exo-api\n")
+    (server.state / "made/83645b42cb89_orbital-oei-api").write_text("sha256:8 new-oei-api\n")
+    assert server.run().returncode == 0
+    assert server.serves() == NEW and not [*(server.state / "made").iterdir()]
+    assert server.run("--back").returncode == 0
+    assert server.serves() == OLD
+
+
+def test_a_container_with_a_made_up_name_gets_its_own_back(server):
+    """Which is what a second `up` by hand leaves after one that was cut off."""
+    runs = server.state / "runs"
+    (runs / "oei-api").rename(runs / "83645b42cb89_orbital-oei-api")
+    assert server.run().returncode == 0
+    assert server.serves() == NEW
+
+
+def test_going_back_can_be_finished_after_it_was_cut_off(server):
+    server.run()
+    assert server.run("--back", BREAK="compose up").returncode == 1
+    # the names say that the version from before is in place, and it is not
+    assert server.would_start() == OLD and server.serves() == NEW
+    assert server.run("--back").returncode == 0
+    assert server.serves() == OLD
+    assert "already" in server.run("--back").stdout
+    # and one that runs without answering is no reason to leave it at that
+    assert server.run("--back", DEAD_LATER="old-exo-api").returncode == 1
+    assert server.called("compose up")
 
 
 @pytest.mark.parametrize("dead", NEW)
@@ -198,6 +349,18 @@ def test_one_that_answers_only_in_the_trial_is_taken_back(server, dead):
     assert "Both apps run the version from before already." in done.stdout
 
 
+def test_a_version_that_does_not_answer_is_none_to_go_back_to(server):
+    """One that an update by hand, say, has put in place."""
+    server.run()
+    for place in ("images/exo-api:latest", "runs/exo-api"):
+        (server.state / place).write_text("sha256:5 hangs\n")
+    server.push("exo-api", "hangs-too")
+    done = server.run(DEAD_LATER="hangs hangs-too")
+    assert done.returncode == 1 and "The one from before serves again." in done.stdout
+    assert "orbital-exo-api does not answer. The end of its log:" in done.stdout
+    assert server.serves() == OLD
+
+
 def test_a_lost_connection_does_not_stop_it_halfway(server):
     assert server.run(HANGUP="yes").returncode == 0
     assert server.serves() == NEW
@@ -207,6 +370,15 @@ def test_when_neither_version_answers_it_says_so(server):
     done = server.run(DEAD_LATER="new-exo-api old-exo-api")
     assert done.returncode == 1
     assert "The version from before does not answer either." in done.stdout
+
+
+def test_an_app_with_nothing_new_goes_on_without_a_break(server):
+    server.run()
+    server.push("exo-api", "newer-exo-api")
+    before = {app: (server.state / "runs" / app).read_text() for app in APPS}
+    server.run()
+    assert server.serves() == ["new-oei-api", "newer-exo-api"]
+    assert (server.state / "runs/oei-api").read_text() == before["oei-api"]
 
 
 def test_without_anything_new_there_is_no_version_to_go_back_to(server):

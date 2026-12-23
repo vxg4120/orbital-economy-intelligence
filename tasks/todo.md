@@ -1010,3 +1010,16 @@ fact check of what the pages say. Their repairs are in the commits of this day; 
       update replaces. The nightly waits up to an hour for it and then goes on all the same.
 - [ ] Not tried: the script on the real server, with its full databases and its memory. The trial runs a second copy
       of one app at a time beside the one that serves.
+- [x] An independent try to break it, with real containers, found these. All are repaired, and each was run again:
+      Ctrl-C during the switch left both apps away, and the next run went back to a mix of two versions. The switch is
+      out of the terminal's reach now, everything else can be stopped, and a container that an `up` by hand left under a
+      made-up name gets its own back.
+      A build by hand that found nothing new makes Docker forget the image that runs (Compose 5.4 and later leave the
+      container as it is), and the script refused from then on. It makes the image again from the container.
+      After an update that failed, Caddy had the new file and the old settings, so a restart of the server would have
+      taken all three sites away. A run that stops gives Caddy its new settings.
+      A version that hangs, put in place by hand, became the one to go back to. Only one that answers does.
+      Replacing the views waited behind a backup without a limit, and the pages behind it. `apply_metrics.py` now tries
+      for two seconds at a time.
+- [x] An app with nothing new is not touched any more. Both apps stop within three seconds of being told to, also when
+      a visitor is still loading a file; Docker used to kill them after ten.
