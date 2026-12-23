@@ -281,25 +281,30 @@ export function Buses() {
               Bus models
             </button>
           </div>
-          <div className="searchbar searchbar--inline">
+          <form
+            className="searchbar searchbar--inline"
+            role="search"
+            onSubmit={(e) => {
+              e.preventDefault();
+              box.commit();
+            }}
+          >
             <span className="searchbar__prompt" aria-hidden="true">
               ⌕
             </span>
             <input
-              type="search"
-              enterKeyHint="search"
               ref={box.ref}
+              type="search"
+              name="q"
+              enterKeyHint="search"
               value={box.draft}
               onChange={(e) => box.setDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") box.commit();
-              }}
               placeholder={group === "manufacturer" ? "Search manufacturers (e.g. Apex, Airbus)" : "Search bus models (e.g. Aries, LEOStar)"}
               aria-label={group === "manufacturer" ? "Search manufacturers" : "Search bus models"}
               autoComplete="off"
               spellCheck={false}
             />
-          </div>
+          </form>
           <div className="tabs tabs--sub" aria-label="Minimum cohort size">
             {MIN_N_OPTIONS.map((n) => (
               <button

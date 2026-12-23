@@ -179,7 +179,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements-dev.txt
-          pytest -W error -rs tests/test_seo_head.py tests/test_api_main.py
+          pytest -W error -rs tests/test_seo_head.py tests/test_api_main.py tests/test_first_paint.py
 
   # The jobs above run on Python 3.14 with the development packages, from the whole checkout. The
   # server has none of that, so a file the Dockerfile does not copy, a package missing from
@@ -254,3 +254,5 @@ jobs:
                       /api/stats /api/stories /api/operators /api/buses; do
             curl -fsS -o /dev/null -w "%{http_code} %{content_type} $path\n" "localhost:8600$path"
           done
+          # the page's frame and heading come along with it (api/first_paint.py)
+          curl -fsS localhost:8600/conflicts | grep --count 'vhead__title.*Conflicts'

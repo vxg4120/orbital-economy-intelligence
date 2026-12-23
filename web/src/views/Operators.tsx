@@ -193,6 +193,7 @@ export function Operators() {
         <input
           ref={box.ref}
           type="search"
+          name="q"
           enterKeyHint="search"
           placeholder="Search operators by name or code"
           value={box.draft}

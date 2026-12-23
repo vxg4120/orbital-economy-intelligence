@@ -112,6 +112,27 @@ export class ApiError extends Error {
     Retry control. Generous, because the slowest honest answers (a cold /api/stats) take ~10 s. */
 export const REQUEST_TIMEOUT_MS = 30_000;
 
+declare global {
+  interface Window {
+    /** What the page has asked for before any script of the app was there, by address. */
+    firstData?: Record<string, Promise<Response>>;
+  }
+}
+
+/** How long after the start of the visit an answer to that is still taken, in milliseconds. */
+const FIRST_DATA_MS = 60_000;
+
+/** fetch, or the answer to the same request if the page has sent it ahead (api/first_paint.py). An
+    answer is good for one time: whoever asks again wants to know what holds now. */
+function ask(url: string, init: RequestInit): Promise<Response> {
+  const sent = typeof window === "undefined" ? undefined : window.firstData?.[url];
+  if (!sent) return fetch(url, init);
+  delete window.firstData![url];
+  if (performance.now() > FIRST_DATA_MS) return fetch(url, init);
+  // lost on the way, as on a phone between two cells: as if it had never been sent
+  return sent.catch(() => fetch(url, init));
+}
+
 async function realGet<T>(path: string, params?: Record<string, string | number>): Promise<T> {
   const qs = params
     ? "?" +
@@ -121,17 +142,27 @@ async function realGet<T>(path: string, params?: Record<string, string | number>
     : "";
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  // the signal ends a request of this one's own, but not one that the page has sent ahead
+  const inTime = <R,>(answer: Promise<R>): Promise<R> =>
+    Promise.race([
+      answer,
+      new Promise<never>((_, reject) =>
+        controller.signal.addEventListener("abort", () => reject(controller.signal.reason)),
+      ),
+    ]);
   try {
-    const res = await fetch(`/api${path}${qs}`, {
-      headers: { accept: "application/json" },
-      signal: controller.signal,
-    });
+    const res = await inTime(
+      ask(`/api${path}${qs}`, {
+        headers: { accept: "application/json" },
+        signal: controller.signal,
+      }),
+    );
     if (!res.ok) {
       // the API's own words when it gave any (a 422 names the bad parameter); the status line
       // otherwise, which visitorMessage turns into a sentence
       let detail = `${res.status} ${res.statusText} for ${path}`;
       try {
-        const j = (await res.json()) as { detail?: unknown };
+        const j = (await inTime(res.json())) as { detail?: unknown };
         if (typeof j?.detail === "string") detail = `${res.status} ${j.detail} for ${path}`;
       } catch {
         /* non-JSON error body: keep the status line */
@@ -139,7 +170,7 @@ async function realGet<T>(path: string, params?: Record<string, string | number>
       throw new ApiError(detail, res.status);
     }
     try {
-      return (await res.json()) as T;
+      return (await inTime(res.json())) as T;
     } catch {
       // a proxy's HTML error page served with a 200, or a truncated body
       throw new ApiError(`Not JSON from the API for ${path}`, res.status);
@@ -468,9 +499,10 @@ function mockBusProvenance(
 /* ---- mock review store ---------------------------------------------------- */
 // A mutable in-memory copy of the fixtures so labeling "sticks" for a mock session: progress
 // meters climb, accuracy updates, and auto-advance walks the queue exactly like the real API.
-const reviewStore: ReviewCaseDetail[] = structuredClone(
-  reviewCasesFixture as unknown as ReviewCaseDetail[],
-);
+// The real site has no use for them, and its script leaves them out.
+const reviewStore: ReviewCaseDetail[] = MOCK
+  ? structuredClone(reviewCasesFixture as unknown as ReviewCaseDetail[])
+  : [];
 
 const VERDICTS: Verdict[] = ["correct", "incorrect", "partial", "unresolvable"];
 const STRATUM_ORDER = [

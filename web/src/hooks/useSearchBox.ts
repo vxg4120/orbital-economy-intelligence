@@ -7,7 +7,10 @@ import { useEffect, useRef, useState } from "react";
  *
  *     const box = useSearchBox(list.q, list.search);
  *     <form onSubmit={(e) => { e.preventDefault(); box.commit(); }}>
- *       <input ref={box.ref} value={box.draft} onChange={(e) => box.setDraft(e.target.value)} />
+ *       <input ref={box.ref} name="q" value={box.draft} onChange={(e) => box.setDraft(e.target.value)} />
+ *
+ * The name is for an Enter before the app is there (firstPaint.tsx): the browser itself then opens
+ * the page with ?q=, and the list reads it from there.
  *
  * When the address changes from outside (Back, a cleared filter) the box follows it, and a commit
  * that was still waiting is dropped.

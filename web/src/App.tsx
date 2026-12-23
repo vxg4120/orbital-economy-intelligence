@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useState } from "react";
+import { Suspense, useEffect, useLayoutEffect, useState } from "react";
 import { NavLink, Route, Routes, useLocation } from "react-router-dom";
 import { getStats, MOCK } from "./api/client";
 import { useApi } from "./hooks/useApi";
@@ -11,25 +11,8 @@ import { SourceBadge } from "./components/SourceBadge";
 import { Loading } from "./components/States";
 import { endTour, maybeAutoStartTour, startTour } from "./lib/tour";
 import { revealFocus } from "./lib/revealFocus";
+import { PAGES } from "./pages";
 import { SITE_NAME } from "./seo";
-
-// each view has a file of its own, so a page loads its code and no other's
-const Overview = lazy(() => import("./views/Overview").then((m) => ({ default: m.Overview })));
-const Resolver = lazy(() => import("./views/Resolver").then((m) => ({ default: m.Resolver })));
-const Conflicts = lazy(() => import("./views/Conflicts").then((m) => ({ default: m.Conflicts })));
-const Operators = lazy(() => import("./views/Operators").then((m) => ({ default: m.Operators })));
-const Buses = lazy(() => import("./views/Buses").then((m) => ({ default: m.Buses })));
-const Reachability = lazy(() =>
-  import("./views/Reachability").then((m) => ({ default: m.Reachability })),
-);
-const Review = lazy(() => import("./views/Review").then((m) => ({ default: m.Review })));
-const ReviewCase = lazy(() => import("./views/ReviewCase").then((m) => ({ default: m.ReviewCase })));
-const Starlink = lazy(() => import("./views/Starlink").then((m) => ({ default: m.Starlink })));
-const Filings = lazy(() => import("./views/Filings").then((m) => ({ default: m.Filings })));
-const Reentries = lazy(() => import("./views/Reentries").then((m) => ({ default: m.Reentries })));
-const Changes = lazy(() => import("./views/Changes").then((m) => ({ default: m.Changes })));
-const Night = lazy(() => import("./views/Changes").then((m) => ({ default: m.Night })));
-const NotFound = lazy(() => import("./views/NotFound").then((m) => ({ default: m.NotFound })));
 
 const NAV = [
   { to: "/", idx: "00", name: "Overview", end: true },
@@ -46,15 +29,18 @@ const NAV = [
 ];
 
 function Clock() {
-  const [now, setNow] = useState(() => new Date());
+  // the build draws every page once (firstPaint.tsx), and has no time to give: the clock starts here
+  const [now, setNow] = useState(() => (typeof window === "undefined" ? null : new Date()));
   useEffect(() => {
     const id = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(id);
   }, []);
   const p = (x: number) => String(x).padStart(2, "0");
-  const stamp = `${now.getUTCFullYear()}-${p(now.getUTCMonth() + 1)}-${p(now.getUTCDate())} ${p(
-    now.getUTCHours(),
-  )}:${p(now.getUTCMinutes())}:${p(now.getUTCSeconds())}`;
+  const stamp = now
+    ? `${now.getUTCFullYear()}-${p(now.getUTCMonth() + 1)}-${p(now.getUTCDate())} ${p(
+        now.getUTCHours(),
+      )}:${p(now.getUTCMinutes())}:${p(now.getUTCSeconds())}`
+    : "····-··-·· ··:··:··";
   return (
     <div className="topbar__clock">
       <span className="tele__k">{MOCK ? "mock · utc" : "live · utc"}</span>
@@ -178,23 +164,9 @@ export default function App() {
       <main className="main" id="main" tabIndex={-1}>
         <Suspense fallback={<Loading label="Loading view" rows={8} />}>
           <Routes>
-            <Route path="/" element={<Overview />} />
-            <Route path="/resolver" element={<Resolver />} />
-            <Route path="/resolver/:satelliteId" element={<Resolver />} />
-            <Route path="/conflicts" element={<Conflicts />} />
-            <Route path="/operators" element={<Operators />} />
-            <Route path="/operators/:operatorId" element={<Operators />} />
-            <Route path="/review" element={<Review />} />
-            <Route path="/review/:caseId" element={<ReviewCase />} />
-            <Route path="/buses" element={<Buses />} />
-            <Route path="/buses/:slug" element={<Buses />} />
-            <Route path="/reachability" element={<Reachability />} />
-            <Route path="/filings" element={<Filings />} />
-            <Route path="/starlink" element={<Starlink />} />
-            <Route path="/reentries" element={<Reentries />} />
-            <Route path="/changes" element={<Changes />} />
-            <Route path="/changes/:night" element={<Night />} />
-            <Route path="*" element={<NotFound />} />
+            {Object.entries(PAGES).map(([path, { View }]) => (
+              <Route key={path} path={path} element={<View />} />
+            ))}
           </Routes>
         </Suspense>
         <Colophon />

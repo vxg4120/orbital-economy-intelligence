@@ -4,6 +4,8 @@ import { BrowserRouter } from "react-router-dom";
 import App from "./App";
 import { leaveSearchOnEnter } from "./lib/keyboard";
 import { loadNewVersion, reloading } from "./lib/newVersion";
+import { takeOver } from "./lib/takeOver";
+import { pageAt } from "./pages";
 import "@fontsource-variable/fraunces/full.css";
 import "./theme.css";
 
@@ -51,12 +53,21 @@ window.addEventListener("keyup", leaveSearchOnEnter);
 const container = document.getElementById("root");
 if (!container) throw new Error("root element missing");
 
-createRoot(container).render(
-  <StrictMode>
-    <ErrorBoundary>
-      <BrowserRouter>
-        <App />
-      </BrowserRouter>
-    </ErrorBoundary>
-  </StrictMode>,
-);
+const root = createRoot(container);
+const start = () =>
+  takeOver(container, () =>
+    root.render(
+      <StrictMode>
+        <ErrorBoundary>
+          <BrowserRouter>
+            <App />
+          </BrowserRouter>
+        </ErrorBoundary>
+      </StrictMode>,
+    ),
+  );
+
+// The page that the server drew stays until the app can show all of it, the view included. Without
+// one (the development server) the frame comes first, as after a click.
+if (container.dataset.drawn === undefined) start();
+else pageAt(window.location.pathname).View.load().then(start, start);

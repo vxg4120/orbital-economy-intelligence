@@ -67,7 +67,7 @@ def night_head(row: dict[str, Any], origin: str, site_name: str) -> EntityHead:
     body = (f"<h1>What changed on {day(as_of)}</h1>\n<p>{escape(lead)}</p>\n{left_out(night)}"
             + (f"<h2>Every object</h2>\n{objects}" if objects else "")
             + f'<p>{", ".join([*beside, f'<a href="{PATH}">every night</a>'])}</p>\n')
-    return EntityHead(title, lead, path, ld, body=body)
+    return EntityHead(title, lead, path, ld, body=body, name=day(as_of))
 
 
 def list_head(nights: list[dict[str, Any]], origin: str, title: str, description: str) -> EntityHead:

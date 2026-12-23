@@ -2065,6 +2065,18 @@ button {
 .fadein {
   animation: fadein 0.35s ease;
 }
+/* The page as the server sent it, until the app takes its place (api/first_paint.py). It stands there
+   at once. What depends on more than the server knew is left out: behind the page's head with an
+   address that asks for something ("head"), and the whole view where nothing is known of what it is
+   about ("frame"). */
+#root[data-drawn] .fadein {
+  animation: none;
+}
+#root[data-drawn="head"] .view > :not(.vhead),
+#root[data-drawn="head"] .vhead__up,
+#root[data-drawn="frame"] .view {
+  visibility: hidden;
+}
 
 /* small helpers */
 .stack {
@@ -4554,6 +4566,19 @@ main:has(.state--loading, .state--skeleton):not(:has(.searchbar :focus)) > .colo
   color: var(--ink-dim);
   margin: 4px 0 0;
   max-width: 72ch;
+}
+
+/* two wordings for one thing, each for its device */
+.with-touch {
+  display: none;
+}
+@media (pointer: coarse) {
+  .with-touch {
+    display: inline;
+  }
+  .with-keys {
+    display: none;
+  }
 }
 
 .sr-only {

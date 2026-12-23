@@ -56,6 +56,8 @@ export interface Stats {
     decay: number;
     stale_owners: number;
   };
+  /** the version of the bus benchmarks' methodology, for the line under every page */
+  bus_methodology?: string;
   ingest_runs: IngestRun[];
 }
 

@@ -266,7 +266,7 @@ def satellite_head(row: dict, origin: str, site_name: str) -> EntityHead:
         doubt=("SATCAT still lists it in orbit" if listed else
                "Its end is uncertain in GCAT" if unsure else None),
         where=place(row.get("orbit_center"), row.get("orbit_type")))
-    return EntityHead(title, description, path, ld, card=card)
+    return EntityHead(title, description, path, ld, card=card, name=row["canonical_name"])
 
 
 # ---- operator -------------------------------------------------------------------------------
@@ -361,7 +361,8 @@ def operator_head(row: dict, origin: str, site_name: str) -> EntityHead:
             org["parentOrganization"] = {"@type": "Organization",
                                          "name": display_name(row["parent_name"])}
         ld["about"] = org
-    return EntityHead(title, description, path, ld, card=share_card.operator_card(row))
+    return EntityHead(title, description, path, ld, card=share_card.operator_card(row),
+                      name=display_name(row["canonical_name"]))
 
 
 # ---- lookup ---------------------------------------------------------------------------------

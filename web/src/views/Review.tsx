@@ -9,7 +9,6 @@ import { orderStrata, QUEUE, stratumAccuracy, stratumLabel } from "../lib/review
 import { Panel } from "../components/Panel";
 import { Pager, pastTheEnd } from "../components/DataTable";
 import { Async, EmptyState, visitorMessage } from "../components/States";
-import { coarsePointer } from "../lib/pointer";
 import { VerdictBadge } from "../components/VerdictBadge";
 
 /** The span of days the cases were drawn on, served by /api/review/stats. It belongs on
@@ -95,9 +94,10 @@ export function Review() {
             decision and records a verdict, and the verdicts add up to an accuracy for each kind of
             mistake. Everyone can read the cases, but recording a verdict takes a review token.{" "}
             {drawn ? `${drawn} ` : null}
-            {coarsePointer()
-              ? "Open a case and pick a verdict."
-              : "Open a case and press c, i, p or u for a verdict."}
+            {/* both, and theme.css shows the one for the device: the page is drawn before the app is
+                there to ask it (firstPaint.tsx) */}
+            <span className="with-touch">Open a case and pick a verdict.</span>
+            <span className="with-keys">Open a case and press c, i, p or u for a verdict.</span>
           </p>
         </div>
         <div className="review-start">

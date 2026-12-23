@@ -90,6 +90,7 @@ export function Filings() {
         <input
           ref={box.ref}
           type="search"
+          name="q"
           enterKeyHint="search"
           placeholder="Search applicant, satellite, file number or description"
           value={box.draft}

@@ -105,7 +105,7 @@ def _compile(pattern: str, end: bool) -> re.Pattern[str]:
         else:
             parts.append("/" + re.escape(seg))
     body = "".join(parts) or ""
-    tail = r"/?$" if end else r"(?:/|$)"
+    tail = r"/?\Z" if end else r"(?:/|\Z)"  # not $, which overlooks a line break at the end
     return re.compile("^" + body + tail, re.IGNORECASE)
 
 
@@ -133,13 +133,13 @@ def _generate_path(pattern: str, params: dict[str, str]) -> str:
             # percent-encoded the way the browser encodes location.pathname, which the client
             # takes as its canonical as-is: the WHATWG path percent-encode set leaves these
             # sub-delimiters bare (space, quotes, #, ?, {, } and non-ASCII still encode)
-            out.append(quote(params[m.group(1)], safe=_PATH_SAFE))
+            out.append(quote(params[m.group(1)], safe=PATH_SAFE))
     return "/" + "/".join(out)
 
 
 # What a browser leaves literal in a path (WHATWG URL, path percent-encode set); % stays out
 # because the ASGI path arrives decoded, so a literal % re-encodes to %25 as the browser kept it.
-_PATH_SAFE = "!$&'()*+,;=:@[]^|"
+PATH_SAFE = "!$&'()*+,;=:@[]^|"
 
 
 def canonical_for(routes: Routes, m: Match, query_string: str = "") -> str:
@@ -185,6 +185,8 @@ class EntityHead:
     # Its own share card (api/share_card.py), served at CARD_PREFIX + canonical_path + ".png" by
     # api/routers/share.py; without one the page previews the site's og.png.
     card: share_card.Card | None = None
+    # What the page calls what it is about, for its heading (api/first_paint.py).
+    name: str | None = None
 
 
 @dataclass(frozen=True)
@@ -274,7 +276,7 @@ def render_head(
     if m is None:
         return _not_found(shell, routes), 404
     # the path as the browser's location.pathname spells it, which the client compares
-    marker = f' data-entity="{html.escape(quote(path, safe=_PATH_SAFE + "/"), quote=True)}"'
+    marker = f' data-entity="{html.escape(quote(path, safe=PATH_SAFE + "/"), quote=True)}"'
     if entity is NOT_FOUND:
         return _not_found(shell, routes, marker=marker), 404
 
@@ -340,8 +342,8 @@ def _apply_text(shell: str, title: str, description: str) -> str:
 # ---- body prerendering ----------------------------------------------------------------------
 # Crawlers that run no script (most AI crawlers, link unfurlers, plain HTTP readers) saw an empty
 # <div id="root">. It is filled with the route's heading, its description and a link to every
-# indexable section. React clears the root's content on its first render, and the shell hides
-# .prerender while script runs (index.html), so people never see it; what a crawler reads is
+# indexable section. Where the app will run, the shell hides it (index.html) and the drawn page
+# takes its place (api/first_paint.py), so people never see it; what a crawler reads is
 # what the route's head already says, so the two never disagree.
 
 _ROOT_DIV = re.compile(

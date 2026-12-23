@@ -16,6 +16,7 @@ from api.routers.conflicts import (
     count_status_conflicts,
 )
 from api.routers.stories import _AS_OF_SQL
+from identity.bus import METHODOLOGY_VERSION
 
 router = APIRouter(tags=["stats"])
 
@@ -174,6 +175,8 @@ def _build_stats(db) -> dict:
             "decay": count_decay_conflicts(db),
             "stale_owners": count_stale_owners(db),
         },
+        # for the line under every page, which would otherwise ask for the whole methodology
+        "bus_methodology": METHODOLOGY_VERSION,
         "ingest_runs": ingest_runs,
     }
 

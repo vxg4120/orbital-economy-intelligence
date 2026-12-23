@@ -184,7 +184,7 @@ export function ReviewCase() {
             ‹ Prev
           </button>
           <span className="rc-head__pos num">
-            {idx >= 0 ? `${idx + 1} of ${queueIds.length}` : `${queueIds.length} unlabeled`}
+            {idx >= 0 ? `${idx + 1} of ${queueIds.length}` : `${queue.data ? queueIds.length : "····"} unlabeled`}
           </span>
           <button className="btn" onClick={goNext} title="Next (j / →)">
             Next ›

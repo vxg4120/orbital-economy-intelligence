@@ -167,6 +167,7 @@ export function Resolver() {
         <input
           ref={box.ref}
           type="search"
+          name="q"
           enterKeyHint="search"
           value={box.draft}
           onChange={(e) => box.setDraft(e.target.value)}

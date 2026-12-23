@@ -131,12 +131,14 @@
        The tag is left out while there is no token, because an empty one is noise. -->
   <meta name="google-site-verification" content="ZnCJ87Xezf_Ps2HFRqMWw2bQCscEqhy-cYu4oQwg_4Q">
   <!-- The server prerenders each route's heading, description and section links inside #root
-       for crawlers that run no script (api/seo.py); React clears it on its first render. While
-       script runs it stays hidden, so nobody sees it flash before the app paints. -->
+       for crawlers that run no script (api/seo.py). Where the app will run it stays hidden, and a
+       drawing of the page takes its place (api/first_paint.py) until the app is there. -->
   <style>.prerender { padding: 16px; max-width: 72ch; } .js .prerender { display: none; }</style>
   <script>document.documentElement.classList.add("js");</script>
   <!-- a browser without module support never mounts the app, so it keeps the prerender -->
   <script nomodule>document.documentElement.classList.remove("js");</script>
+  <!-- where the server puts the page's first requests (api/first_paint.py) -->
+  <!-- first-paint -->
   <script>
     (function () {
       var ids = { ga4: "", clarity: "", fingerprint: "" };

@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState } from "react";
-import { getBusMethodology, getStats } from "../api/client";
+import { getStats } from "../api/client";
 import type { Stats } from "../api/types";
 import { SITE_NAME } from "../seo";
 
@@ -38,10 +38,10 @@ export function Colophon() {
 
   useEffect(() => {
     let alive = true;
-    Promise.all([getBusMethodology(), getStats()])
-      .then(([m, s]) => {
+    getStats()
+      .then((s) => {
         if (!alive) return;
-        setLine({ version: m.version, refreshed: refreshedOn(s) ?? "—" });
+        setLine({ version: s.bus_methodology ?? "—", refreshed: refreshedOn(s) ?? "—" });
       })
       .catch(() => {
         /* the colophon is annotation, never an error surface */
