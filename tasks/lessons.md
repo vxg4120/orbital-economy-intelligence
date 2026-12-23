@@ -38,3 +38,11 @@ code, but the push happened before I knew that.)
 - A script with several ways to end needs one place that tidies up, and a test for each of the ways. The way back of the
   folder was repaired for the refusals by the clock, and the refusal by the lock and two failures at the end missed it.
 - "Both apps still run" is a claim like any other. Ask the apps right before saying it.
+- What can be cut off in the middle needs a mark that it has begun, removed when all is done or all is undone. To guess
+  from what is left repaired one case at a time, and each review found the next one.
+- A test double has to fail like the real thing. The stand-in for git died of Ctrl-C and the real one half finished its
+  work. And when a change that should break a test does, read which test and why: it may be for another reason.
+- A mark that is there for a power cut has to be on the disk before the next step (`sync`), or it is lost with it.
+- bash: in a function that a `trap` calls, `return` without a number gives the status from before the signal.
+- To find what an interruption leaves behind, interrupt at every call and compare the whole state, not at the places
+  that come to mind.

@@ -22,11 +22,19 @@ Replacing a view takes it out of use for a moment. A backup (pg_dump) keeps the 
 long as it runs, and whoever wants to read a view queues behind the statement that waits for it. So
 a file whose view is in use gives up after LOCK_TIMEOUT, which lets the readers through, and starts
 again, for up to WAIT_S seconds.
+
+CREATE OR REPLACE VIEW can only add columns, and only behind the others. So the version from before
+an added one could not put its own view back (deploy/update.sh --back, and its nightly after that).
+Such a view is dropped first, and with it those that read it. They come back further down, here or in
+the next file: mv_bus_behavior_sat, which reads three of the views, is computed again then.
 """
 
 import pathlib
+import re
 import sys
 import time
+
+import psycopg
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
@@ -53,7 +61,13 @@ def _statements(sql: str) -> list[str]:
 
 def _apply(conn, filename: str) -> None:
     for statement in _statements((METRICS_DIR / filename).read_text()):
-        conn.execute(statement)
+        try:
+            conn.execute(statement)
+        except psycopg.errors.InvalidTableDefinition:
+            view = re.match(r"CREATE OR REPLACE VIEW (\w+)", statement)[1]
+            with conn.transaction():
+                conn.execute(f"DROP VIEW {view} CASCADE")
+                conn.execute(statement)
 
 
 def apply(conn, filenames: list[str]) -> None:

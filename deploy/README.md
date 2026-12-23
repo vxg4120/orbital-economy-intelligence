@@ -197,8 +197,8 @@ starts with `!!` says what went wrong and which version serves. It goes on when 
 the server is lost; `deploy/update.log` has what it said. Ctrl-C stops it, except in the seconds in
 which it replaces the containers, and it can be run again at any point. It does not start while a
 nightly runs, or within half an hour before one: the nightly runs inside the containers, so
-replacing one stops it halfway. An app that is not running gets started before it builds, and also
-when it refuses: as it was, or, without a container, in the version that ran before.
+replacing one stops it halfway. What is not running of the four containers gets started before it
+builds, and also when it refuses.
 
 The landing page, Caddy's file and the nightly's script are not in an image. The server uses them
 straight from `~/apps/space`, so the landing page changes with the pull at the beginning. When there
@@ -208,10 +208,26 @@ taken back with it. The first time that takes `update.sh` away again: it says so
 brings it back. Only when another update is running does it leave the folder alone, because that one
 builds from there.
 
+What an update that went wrong had changed in the tables of the databases by then stays, and the
+version from before can read that. Its figures can differ until an update works: ExoDossier's version
+of November counts more planets with a disputed status, because the new one says what two more of
+NASA's words mean.
+
+An update that a power cut or `kill -9` has ended is undone by the next `update.sh`, also when that
+one refuses to start another: the folder, both apps with their settings and the bus pages' views go
+back to the version from before. While a nightly runs only the folder does, which it says, and the
+run after that does the rest. It finds such an update in git's own log of the folder, where
+`git reflog` shows `update.sh: from ...` and no `update.sh: over` above it. It leaves everything as
+it is when somebody has put the folder at a commit of their own since, or when both apps run the new
+version by then.
+
 `~/apps/space/deploy/update.sh --back` returns both apps to the images they ran before the last
 update that brought something new, and the bus pages' views to the ones of that version. The tables
-keep what the update has added, and the folder stays at the new commit. Meant for the hour in which
-the repair is made: the older code would build the bus figures by its own rules at the next nightly.
+keep what the update has added, and the folder stays at the new commit. If the older version does not
+answer any more, because the update has dropped a column or a setting that it needs, say, the newer
+one returns. `docker system prune -a` deletes the older images, and with them this way back. Meant
+for the hour in which the repair is made: the older code would build the bus figures by its own
+rules at the next nightly.
 
 The same steps by hand, outside the 07:10 and 19:10 UTC windows. A nightly can take more than an
 hour. The last one is over when `grep ===== refresh.log | tail -1`, run in `deploy/`, says `done`:
@@ -252,8 +268,8 @@ the middle of a file is safe too: the database undoes the file, and the next sta
   the old ones, so after a pull that changes either file run it once by hand, a minute or two:
   `docker compose exec -T oei-api python scripts/build_bus.py`
 - **Rolling back:** `git revert` the change and run the `up` line again. Migrations only go
-  forward. What one added stays, and the older code does not look at it; what one dropped or
-  rewrote has to come back from a backup image or a dump.
+  forward. What one added stays, which the older code can read, though a row it added to a mapping
+  counts there too; what one dropped or rewrote has to come back from a backup image or a dump.
 
 **Logs:** `docker compose logs -f oei-api` (or `exo-api`, `caddy`, `db`).
 

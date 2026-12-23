@@ -83,6 +83,26 @@ def test_apply_metrics_is_idempotent(db_conn):
     assert row[0] is False, "sat_daily must have materialized_only=false (real-time aggregation)"
 
 
+@pytest.mark.db
+def test_the_version_from_before_a_new_column_puts_its_own_views_back(db_conn):
+    """CREATE OR REPLACE VIEW takes no column away. After a version that has added one, neither
+    `update.sh --back` nor the older version's nightly could install the views it computes by."""
+    _run_apply_metrics()
+    added = "v_deorbit_compliance", "v_bus_sat", "v_bus_benchmarks_bus"
+    everything = "SELECT relname, pg_get_viewdef(oid) FROM pg_class WHERE relkind IN ('v', 'm') ORDER BY 1"
+    with get_autocommit_conn() as conn:
+        before = conn.execute(everything).fetchall()
+        for view in added:
+            conn.execute(f"CREATE OR REPLACE VIEW {view} AS SELECT v.*, 1 AS zz_added "
+                         f"FROM ({dict(before)[view].rstrip(';')}) v")
+        assert [name for name, now in conn.execute(everything) if "zz_added" in now] == sorted(added)
+    _run_apply_metrics()
+    with get_autocommit_conn() as conn:
+        assert conn.execute(everything).fetchall() == before
+        # one that reads them has its figures and its index again
+        conn.execute("REFRESH MATERIALIZED VIEW CONCURRENTLY mv_bus_behavior_sat")
+
+
 @pytest.fixture
 def backup(db_conn, monkeypatch):
     """A session that has read a view and keeps it in use, as pg_dump does for its whole run."""
