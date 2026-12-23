@@ -61,10 +61,11 @@ git() { setsid --wait git "$@"; }
 #   0f99176... HEAD@{1766455200} pull: Fast-forward
 # An update writes into it too: "from" where, and that it is "over". In a power cut, say, it does not
 # get to the second. The next run finds that, unless somebody has put the folder at a commit of their
-# own since. And an "undo" that was cut off is one to finish: one app may run its new version by then,
-# and one the old. Unless an app has got a container since, and not of what ran before: then somebody
-# has put in a repair by hand. What git writes is on the disk half a minute later, which is too late
-# in a power cut.
+# own since. An "undo" or a "--back" that was cut off is one to finish: one app may run its version by
+# then, and one the other. Once that is "named", :latest means it for both apps. What both run under
+# this name later stays: it is that version, or a repair that somebody has put in by hand. An update
+# by hand shows after an "over" too, and what that one had left is the way back from it. What git
+# writes is on the disk half a minute later, which is too late in a power cut.
 note() { git -C .. update-ref -m "update.sh: $*" HEAD HEAD && sync -f .; }
 where_from() {
   local commit at by now worked=
@@ -77,16 +78,21 @@ where_from() {
     case "$by" in
       "update.sh: "*"from "*)
         [ "${worked:-${by##* }}" = "${by##* }" ] || return   # that may have been the way back to it
-        if [ -z "$worked" ] && { [[ $by != *undo* ]] || made_since "$at"; } && got_to_the_end; then
+        if [[ $by == *named* || ( -z $worked && $by == "update.sh: from "* ) ]] && got_to_the_end; then
           ! nightly_runs || return   # its views have to wait, so all of it does
           [[ $by == *--back* ]] || name_the_way_back
-          this_serves
           views_back
+          this_serves
         else
           CAME_FROM=${by##* } STAGE=$CONTAINERS unfinished=$by   # nobody knows how far, so all of it
         fi
         return ;;
-      "update.sh: over") return ;;
+      "update.sh: over")
+        ! put_in_by_hand "$at" || {
+          name_both running before || stop_here "There would be no way back from the last update by hand."
+          note over   # by the names alone the next run would take this one for the old version
+        }
+        return ;;
       update.sh:* | pull*) ;;   # a step of its own, or a pull that is undone with it
       *) worked=${worked:-$commit} ;;
     esac
@@ -142,9 +148,8 @@ undo() {
     echo "!! Docker has lost the version from before, so both apps stay as they are." >&2
     return 1
   }
-  for app in $APPS; do
-    docker tag "orbital/$app:running" "orbital/$app:latest" || return 1   # `up` would mix two versions
-  done
+  name_both running latest || return 1   # or `up` would mix two versions
+  note "undo, named, from $CAME_FROM"
   if [ -n "$unfinished" ]; then
     ! nightly_runs || return 1   # inside the containers, so they have to stay as they are
     echo "!! An earlier run was left unfinished. What ran before it comes back." >&2
@@ -168,7 +173,6 @@ stop_here() {
   undo ||
     more=$'\n'"!! Some of what an update has changed is not back yet. Run this again later, to finish that."
   start_what_is_missing
-  [ -z "$more" ] || note "undo, from $CAME_FROM"   # again: what has just been started is not by hand
   [ "$STAGE" -lt "$CONTAINERS" ] || patience=180   # they have just started
   for app in $APPS; do
     wait_for "orbital-$app" "$patience" || silent+=" $app"
@@ -190,7 +194,7 @@ give_up() { stop_here "$* $unchanged"; }
 # while bash reads a $( ), a quote in there can make it lose its place, and the script just ends.
 stopped()         { give_up "Stopped."; }
 stopped_at_last() { stop "Stopped. Both apps run the new version. The next run does the steps that are left."; }
-stopped_back()    { stop "Stopped. Both apps run what they ran before."; }
+stopped_back()    { stop "Stopped. Both apps are as they were."; }
 
 quietly() {   # what a command has to say is of interest only when it fails
   local out
@@ -268,6 +272,12 @@ start_what_is_missing() {
 image_of() { docker inspect -f '{{.Image}}' "orbital-$1" 2> /dev/null; }   # the id of what APP runs
 known()    { docker image inspect "$1" > /dev/null 2>&1; }
 both_known() { known "orbital/oei-api:$1" && known "orbital/exo-api:$1"; }   # by this NAME
+name_both() {   # what both apps have under this NAME gets that other NAME too
+  local app
+  for app in $APPS; do
+    docker tag "orbital/$app:$1" "orbital/$app:$2" || return 1
+  done
+}
 # What is in an IMAGE. Its id does not tell: a build that finds nothing new gives it another one.
 made_of()  {
   docker image inspect -f '{{.RootFS.Layers}} {{json .Config}}' "$1" 2> /dev/null |
@@ -303,10 +313,22 @@ keep_what_runs() {
 
 is_new() { [ "$(made_of "orbital/$1:latest")" != "$(made_of "orbital/$1:running")" ]; }   # APP
 
-both_run() {   # both apps run the image that is called this NAME, and answer
+runs() {   # APP has the image that is called this NAME
+  local id again="orbital/$1:again" same=
+  id=$(image_of "$1") || return 1
+  if known "$id"; then
+    [ "$(made_of "$id")" = "$(made_of "orbital/$1:$2")" ]
+  else   # a build by hand has taken its name since, and may have made the same one
+    quietly docker commit "orbital-$1" "$again" || return 1
+    ! begins_like "$again" "orbital/$1:$2" || same=yes
+    docker rmi "$again" > /dev/null
+    [ -n "$same" ]
+  fi
+}
+both_run() {   # both apps have the image that is called this NAME, and answer
   local app
   for app in $APPS; do
-    [ "$(made_of "$(image_of "$app")")" = "$(made_of "orbital/$app:$1")" ] || return 1
+    runs "$app" "$1" || return 1
     wait_for "orbital-$app" 180 || return 1   # they may have started with the machine just now
   done
 }
@@ -318,11 +340,19 @@ made_since() {   # TIME: the container of an app
   done
   return 1
 }
+put_in_by_hand() {   # since this TIME: an app runs something else than this script had left there
+  local app
+  both_known running && made_since "$1" || return 1
+  for app in $APPS; do
+    ! image_of "$app" > /dev/null || runs "$app" running || return 0
+  done
+  return 1
+}
 got_to_the_end() {   # the update did, or somebody by hand after it: both run something newer
   local app
   both_known running || return 1
-  for app in $APPS; do
-    docker start "orbital-$app" > /dev/null 2>&1   # one that has stopped may be of that version too
+  for app in db $APPS; do   # what has stopped may be of that version too
+    docker start "orbital-$app" > /dev/null 2>&1
   done
   both_run latest && ! both_run running
 }
@@ -338,9 +368,7 @@ name_the_way_back() {
       break
     }
   done
-  for app in $APPS; do
-    docker tag "orbital/$app:$from" "orbital/$app:$to" || return 1
-  done
+  name_both "$from" "$to"
 }
 
 answers() {   # the app in that CONTAINER serves, and reads its database
@@ -394,16 +422,13 @@ replace_containers() {
 }
 
 this_serves() {   # what is called :latest, from now on
-  local app
   # The note first: cut off between the two names, the next run would bring a mix of two versions back.
   # And none of them changes without it: by the names that run sees that this one got to the end.
   note over || {
     warn "Git could not write into its log that this is over (see above). Run this again, to finish it."
     return 1
   }
-  for app in $APPS; do
-    docker tag "orbital/$app:latest" "orbital/$app:running"
-  done
+  name_both latest running
 }
 
 reload_caddy() {   # it reads its file when it starts, and `up` leaves a running Caddy alone
@@ -537,10 +562,11 @@ update() {
 }
 
 back() {
-  local app
   one_at_a_time
   where_from
-  code_back   # what a `git pull` right before this has brought does not run yet, and is not wanted now
+  problems=''   # its views may not work, but others replace them
+  # What a `git pull` right before this has brought does not run yet, and is not wanted now.
+  code_back || problems=yes
   if nightly_runs; then
     [[ $unfinished == *--back* ]] || stop_here "$nightly"
     clear_what_was_cut_off   # the next --back finishes this one; an app that is away comes back now
@@ -553,18 +579,18 @@ back() {
   trap stopped_back INT TERM
   both_known before ||
     stop_here "There is no version from before: no update has replaced one yet, or Docker has lost it."
-  ! both_run before ||
+  [ -n "$unfinished" ] || ! both_run before ||
     stop_here "Both apps run the version from before already. No older one is kept."
   say "Going back to the version from before the last update, which Ctrl-C does not stop"
   out_of_reach
   [ -n "$unfinished" ] || keep_what_runs   # or one before this did, and was cut off
-  unfinished='' problems=''
+  unfinished=''
   CAME_FROM=$(git -C .. rev-parse HEAD)   # so the folder stays where it is
   come_to "$CONTAINERS"
   note "--back, from $CAME_FROM"
-  for app in $APPS; do
-    docker tag "orbital/$app:before" "orbital/$app:latest"
-  done
+  name_both before latest ||
+    stop_here "The version from before could not be brought back (see above). The newer one stays."
+  note "--back, named, from $CAME_FROM"
   replace_containers ||   # it lacks what the update has dropped, say
     stop_here "The version from before does not answer any more (its log is above)." \
               "The newer one is back."

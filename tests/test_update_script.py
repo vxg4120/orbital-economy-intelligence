@@ -74,6 +74,7 @@ case "$*" in
     [ -z "$FORGOTTEN" ] || { echo "content digest sha256:43a8: not found" >&2; exit 1; }
     echo "sha256:$RANDOM $(cut -d" " -f2- "$STATE/runs/${2#orbital-}") written-since" \
       > "$STATE/images/${3#orbital/}" ;;
+  "rmi orbital/"*) rm "$STATE/images/${2#orbital/}" ;;
   "start orbital-"*) started "$STATE/runs/${2#orbital-}" ;;
   "ps "*"status=created"*) ls "$STATE/made" ;;
   "ps "*) ls "$STATE/made"; ls "$STATE/runs" | sed '/_/!s/^/orbital-/' ;;
@@ -392,7 +393,7 @@ def test_ctrl_c_while_the_folder_returns_waits_too(server):
 def test_ctrl_c_before_it_goes_back_changes_nothing(server):
     server.run()
     done = server.run("--back", CTRL_C="image inspect")
-    assert done.returncode == 1 and done.stdout == "\n!! Stopped. Both apps run what they ran before.\n"
+    assert done.returncode == 1 and done.stdout == "\n!! Stopped. Both apps are as they were.\n"
     assert server.serves() == server.would_start() == NEW
 
 
@@ -919,6 +920,14 @@ class Cloned(Server):
         self.git(self.space, "pull", "-q", GIT_COMMITTER_DATE=f"@{int(time.time()) - 60 * minutes_ago} +0000")
         (self.state / "commit").write_text(self.git(self.space, "log", "-1", "--format=%s"))
 
+    def days_pass(self):
+        """Three. All that has happened here is so much older now."""
+        log = self.space / ".git/logs/HEAD"
+        log.write_text(re.sub(r"(?<=> )\d+", lambda at: str(int(at[0]) - 3 * 86400), log.read_text()))
+        for app in APPS:
+            file = self.state / "runs" / app
+            os.utime(file, (file.stat().st_mtime - 3 * 86400,) * 2)
+
     def at(self):
         assert not self.git(self.space, "status", "--short")
         return self.git(self.space, "rev-parse", "HEAD").strip()
@@ -1123,9 +1132,25 @@ def test_it_is_undone_later_when_that_does_not_work(cloned, env):
     all_is(cloned, OLD, WITH_OLD)
 
 
+@pytest.mark.parametrize("app", APPS)
+def test_nor_is_what_up_starts_before_both_have_their_names_back(cloned, app):
+    """It is a mix of two versions, or the one that failed."""
+    assert cloned.pull() or cloned.run().returncode == 0
+    cloned.commit("{ newer }\n")
+    for name in APPS:
+        cloned.push(name, f"newer-{name}")
+    done = cloned.run(DEAD="newer-exo-api", BREAK=f"docker tag orbital/{app}:running")
+    assert LATER in done.stdout and cloned.serves() == NEW
+    cloned.up(*APPS)
+    assert cloned.serves() != NEW
+    assert CUT_OFF in cloned.run(NOW="07 00").stdout
+    all_is(cloned, NEW, WITH_NEW)
+
+
 @pytest.mark.parametrize("at", [
-    "reset -q --keep", "update.sh: undo", "tag orbital/oei-api:running", "tag orbital/exo-api:running",
-    "compose up", "apply_metrics.py", "update.sh: over"])
+    "reset -q --keep", "update.sh: undo, from", "tag orbital/oei-api:running",
+    "tag orbital/exo-api:running", "update.sh: undo, named", "compose up", "apply_metrics.py",
+    "update.sh: over"])
 @pytest.mark.parametrize("replaced", APPS)
 @pytest.mark.parametrize("minutes_ago", [0, 11])
 def test_nor_does_a_second_power_cut_leave_two_versions(cloned, replaced, at, minutes_ago):
@@ -1341,6 +1366,35 @@ def test_going_back_that_was_cut_off_is_undone_or_finished(cloned, at, then, end
     all_is(cloned, *BACK)
 
 
+@pytest.mark.parametrize("between", ["", "a git reset", "an app that needs longer", "a second power cut"])
+def test_the_next_one_does_not_bring_the_newer_version_back(cloned, between):
+    """It said that both apps ran the version from before already, and then they did not any more."""
+    assert cloned.pull() or cloned.run().returncode == 0
+    views = {"CTRL_C": "scripts/apply_metrics.py", "SIGNAL": "KILL"}
+    assert cloned.run("--back", **views).returncode < 0
+    if between == "a git reset":
+        cloned.git(cloned.space, "reset", "-q", "--hard", cloned.new)
+    if between == "a second power cut":
+        assert cloned.run("--back", **views).returncode < 0
+    slow = {"BUSY": "orbital-exo-api", "STATUS": "restarting 3"} if "longer" in between else {}
+    (cloned.state / "asked").unlink(missing_ok=True)
+    cloned.run("--back", **slow)
+    all_is(cloned, *BACK)
+
+
+@pytest.mark.parametrize("by_hand", [False, True])
+@pytest.mark.parametrize("args, end", [((), (NEW, WITH_NEW)), (("--back",), BACK)])
+def test_nor_is_a_version_put_together_when_it_was_cut_off_between_the_names(cloned, args, end, by_hand):
+    """`docker compose up -d` by hand starts one app in the older version then."""
+    assert cloned.pull() or cloned.run().returncode == 0
+    cloned.run("--back", CTRL_C="tag orbital/exo-api:before", SIGNAL="KILL")
+    assert cloned.would_start() == [OLD[0], NEW[1]]
+    if by_hand:
+        cloned.up(*APPS)
+    cloned.run(*args, NOW="07 00")
+    all_is(cloned, *end)
+
+
 @pytest.mark.parametrize("at", ["tag orbital/exo-api:before", "compose up", "scripts/apply_metrics.py"])
 def test_a_nightly_does_not_undo_going_back(cloned, at):
     """The next --back finishes it. Until then an app that is away comes back, and the folder is where
@@ -1393,25 +1447,35 @@ def test_a_pull_right_before_going_back_is_not_wanted(cloned):
     all_is(cloned, *BACK)
 
 
-def build(cloned, version, *apps):
+def test_when_that_cannot_be_taken_back_it_is_left_to_do(cloned):
+    """It said "Done"."""
+    assert cloned.pull() or cloned.run().returncode == 0
+    cloned.commit("{ newer }\n")
+    cloned.pull()
+    (cloned.deploy / "caddy/Caddyfile").write_text("{ by hand }\n")
+    done = cloned.run("--back")
+    assert cloned.serves() == cloned.would_start() == OLD and "!! The code could not be returned" in done.stdout
+    assert done.returncode == 1 and done.stdout.endswith("what is marked !! above is left to do.\n")
+
+
+def by_hand(cloned, version, *apps, minutes_ago=3):
+    """An update of these apps by the steps of the README. Only a pull in this folder is in its log."""
+    if cloned.at() != cloned.git(cloned.github / "space", "rev-parse", "HEAD").strip():
+        cloned.pull(minutes_ago)
     for app in apps:
         cloned.push(app, f"{version}-{app}")
         (cloned.state / f"images/{app}:latest").write_text(f"sha256:9-{app} {version}-{app}\n")
+    cloned.up(*apps)
 
 
-def repaired_by_hand(cloned, *apps):
-    """Three days ago an update failed, and a part of its undo as well. Now somebody puts the repair
-    in, by the steps of the README, and has not come to the last one, which is `up`."""
+def undone_in_part(cloned):
+    """An update failed, a part of its undo as well, and the version that failed is taken off GitHub."""
     assert cloned.pull() or cloned.run().returncode == 0
     cloned.push("exo-api", "newer-exo-api")
     cloned.commit("{ newer }\n")
-    then = time.time() - 3 * 86400
-    done = cloned.run(BREAK="apply_metrics.py", GIT_COMMITTER_DATE=f"@{int(then)} +0000")
-    assert LATER in done.stdout and cloned.serves() == NEW
-    for app in APPS:
-        os.utime(cloned.state / "runs" / app, (then,) * 2)
+    assert LATER in cloned.run(BREAK="apply_metrics.py").stdout and cloned.serves() == NEW
     cloned.push("exo-api", "new-exo-api")
-    build(cloned, "repaired", *apps)
+    cloned.days_pass()
 
 
 REFUSED = pytest.mark.parametrize("env", [{"NOW": "07 00"}, {"BREAK": "compose build"}, {}],
@@ -1419,21 +1483,26 @@ REFUSED = pytest.mark.parametrize("env", [{"NOW": "07 00"}, {"BREAK": "compose b
 
 
 @REFUSED
-@pytest.mark.parametrize("stopped", ["", " exited"])
-@pytest.mark.parametrize("minutes_ago", [9, 11])
-def test_a_repair_by_hand_is_not_undone(cloned, minutes_ago, stopped, env):
+@pytest.mark.parametrize("what, minutes_ago", [
+    ("", 9), ("", 11), ("after a git reset", 9), ("built twice", 11), ("exo-api has stopped", 11),
+    ("all has stopped", 11)])
+def test_a_repair_by_hand_is_not_undone(cloned, what, minutes_ago, env):
     """The next run finished that undo, some days later, and also when it was refused."""
-    repaired_by_hand(cloned, *APPS)
+    undone_in_part(cloned)
+    if "reset" in what:   # which is what an undo says when the folder cannot return
+        cloned.git(cloned.space, "reset", "-q", "--hard", cloned.new)
     repaired = cloned.commit("{ repaired }\n")
-    cloned.pull(minutes_ago)
-    cloned.up(*APPS)
-    with open(cloned.state / "runs/exo-api", "a") as runs:
-        runs.write(stopped)
+    by_hand(cloned, "repaired", *APPS, minutes_ago=minutes_ago)
+    if "twice" in what:   # and compose sees that nothing is new, so what runs has no name any more
+        for app in APPS:
+            (cloned.state / f"images/{app}:latest").write_text(f"sha256:10-{app} repaired-{app}\n")
+    for name in CONTAINERS if "all" in what else ["exo-api"] if "stopped" in what else []:
+        stopped(cloned.state / "runs" / name)
     done = cloned.run(**env)
     assert CUT_OFF not in done.stdout and done.returncode == (1 if env else 0)
     assert cloned.serves() == cloned.would_start() == ["repaired-oei-api", "repaired-exo-api"]
     assert (cloned.state / "views").read_text() == "repaired-oei-api\n"
-    assert cloned.at() == repaired
+    assert cloned.at() == repaired and not [*(cloned.state / "images").glob("*:again")]
     # and the way back is the version before the repair
     assert cloned.run("--back").returncode == 0 and cloned.serves() == NEW
 
@@ -1441,10 +1510,9 @@ def test_a_repair_by_hand_is_not_undone(cloned, minutes_ago, stopped, env):
 @REFUSED
 @pytest.mark.parametrize("repaired", APPS)
 def test_nor_is_one_of_a_single_app(cloned, repaired, env):
-    """The other one is that from before the update. No pull in this folder tells of a repair that only
-    the other repository has."""
-    repaired_by_hand(cloned, repaired)
-    cloned.up(repaired)
+    """The other one is that from before the update."""
+    undone_in_part(cloned)
+    by_hand(cloned, "repaired", repaired)
     done = cloned.run(**env)
     assert CUT_OFF not in done.stdout and done.returncode == (1 if env else 0)
     assert cloned.serves() == cloned.would_start() == [
@@ -1457,9 +1525,7 @@ def test_nor_is_one_of_a_single_app(cloned, repaired, env):
     (("--back",), {"NIGHTLY": "yes"})])
 def test_nor_does_an_update_by_hand_lose_its_folder(cloned, args, env):
     """Its pull was some minutes ago, and would count as a part of this one otherwise."""
-    cloned.pull(minutes_ago=3)
-    build(cloned, "new", *APPS)
-    cloned.up(*APPS)
+    by_hand(cloned, "new", *APPS)
     done = cloned.run(*args, **env)
     assert done.returncode == 1 and "The folder is back" not in done.stdout
     assert cloned.serves() == NEW and cloned.at() == cloned.new
@@ -1468,14 +1534,68 @@ def test_nor_does_an_update_by_hand_lose_its_folder(cloned, args, env):
 def test_so_it_can_come_back_with_its_settings(cloned):
     """When the version from before does not run any more. Both apps were down after that."""
     assert cloned.pull() or cloned.run().returncode == 0
+    cloned.days_pass()
     cloned.commit("{ newer }\n")
-    cloned.pull(minutes_ago=3)
-    build(cloned, "newer", *APPS)
-    cloned.up(*APPS)
-    done = cloned.run("--back", OWN_SETTINGS="always", STATUS="restarting 3", DEAD_LATER="old-oei-api")
+    by_hand(cloned, "newer", *APPS)
+    done = cloned.run("--back", OWN_SETTINGS="always", STATUS="restarting 3", DEAD_LATER="new-oei-api")
     assert done.returncode == 1 and "The newer one is back." in done.stdout
     assert "No answer" not in done.stdout
     all_is(cloned, ["newer-oei-api", "newer-exo-api"], ["newer", "newer", "newer-oei-api"])
+
+
+@pytest.mark.parametrize("dead", [{}, {"DEAD_LATER": "newer-exo-api newer-oei-api", "STATUS": "restarting 3"}],
+                         ids=["", "dead"])
+@pytest.mark.parametrize("between", [None, {"NOW": "07 00"}, {}], ids=["", "refused", "goes through"])
+@pytest.mark.parametrize("apps", [("oei-api",), ("exo-api",), APPS], ids=" ".join)
+def test_the_way_back_from_it_is_what_ran_before_it(cloned, apps, between, dead):
+    """And not what ran before the last update by the script, which can be weeks older."""
+    assert cloned.pull() or cloned.run().returncode == 0
+    cloned.days_pass()
+    by_hand(cloned, "newer", *apps)
+    if between is not None:   # which finds nothing new
+        cloned.run(**between, **dead)
+        assert cloned.serves() == [f"newer-{app}" if app in apps else f"new-{app}" for app in APPS]
+    assert cloned.run("--back", **dead).returncode == 0
+    assert cloned.serves() == cloned.would_start() == NEW
+    # and with nothing by hand since then there is none that is older
+    assert "already" in cloned.run("--back").stdout and cloned.serves() == NEW
+
+
+@pytest.mark.parametrize("what", ["", "built again", "cut off"])
+def test_a_container_that_is_only_new_is_no_update_by_hand(cloned, what):
+    """It got a setting from `.env`, say, or the build found nothing new. The way back is still the
+    version before the update."""
+    assert cloned.pull() or cloned.run().returncode == 0
+    cloned.days_pass()
+    if what == "built again":
+        for app in APPS:
+            (cloned.state / f"images/{app}:latest").write_text(f"sha256:9-{app} new-{app}\n")
+    cloned.up(*APPS)
+    if what == "cut off":
+        (cloned.state / "runs/exo-api").unlink()
+    assert cloned.run(NOW="07 00").returncode == 1
+    assert cloned.run("--back").returncode == 0
+    all_is(cloned, *BACK)
+
+
+@pytest.mark.parametrize("env", [{"CTRL_C": f"docker tag {tag}", "SIGNAL": "KILL"} for tag in (
+    "orbital/oei-api:running orbital/oei-api:before", "orbital/exo-api:running orbital/exo-api:before",
+    "sha256:9-oei-api orbital/oei-api:running", "sha256:9-exo-api orbital/exo-api:running",
+    "orbital/oei-api:before orbital/oei-api:latest", "orbital/exo-api:before orbital/exo-api:latest")] + [
+    {"BREAK": "orbital/oei-api:running orbital/oei-api:before"},
+    {"BREAK": "orbital/exo-api:running orbital/exo-api:before"},
+    {"BREAK": "orbital/oei-api:before orbital/oei-api:latest"},
+    {"BREAK": "orbital/exo-api:before orbital/exo-api:latest"}], ids=lambda env: " ".join(env.values()))
+def test_also_when_the_first_try_did_not_get_there(cloned, env):
+    assert cloned.pull() or cloned.run().returncode == 0
+    cloned.days_pass()
+    by_hand(cloned, "newer", *APPS)
+    newer = cloned.serves()
+    assert cloned.run("--back", **env).returncode != 0 and cloned.serves() == newer
+    if "BREAK" in env:
+        assert cloned.would_start() == newer
+    assert cloned.run("--back").returncode == 0
+    assert cloned.serves() == cloned.would_start() == NEW
 
 
 def test_nor_does_that_lose_the_newer_version(cloned):
