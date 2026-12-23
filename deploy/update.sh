@@ -7,14 +7,16 @@
 #
 # What can go wrong goes wrong while the old version still serves: first the new images are built, the
 # Caddyfile is checked, the databases are changed, and each new app has to answer in a container of
-# its own. Then the containers are replaced, which takes the two apps offline for some ten seconds.
-# If one does not answer after that, both go back to the version from before. Ctrl-C stops it at any
-# point but that one, and it can be started again.
+# its own. Then the containers are replaced, which takes the two apps offline for some ten seconds,
+# and the landing page for a moment when Caddy needs new settings. If an app does not answer after
+# that, both go back to the version from before. Ctrl-C stops it at any point but that one, and it
+# can be started again.
 # README "Update after a git push" has the same steps by hand. What it says is kept in update.log.
 set -uo pipefail
 cd "$(dirname "$0")" || exit 1        # deploy/
 exec < /dev/null                      # no step below may wait for the keyboard
 trap '' HUP INT TERM                  # or stop when the connection is lost. Ctrl-C and kill: below
+export GIT_REFLOG_ACTION=update.sh    # what git calls the pulls of this script in its log
 
 DC="docker compose"
 APPS="oei-api exo-api"
@@ -27,6 +29,8 @@ say()  { printf '\n== %s\n' "$*"; }
 warn() { printf '!! %s\n' "$*" >&2; problems=yes; }
 stop() { printf '\n!! %s\n' "$*" >&2; exit 1; }
 unchanged="Both apps still run the version from before."
+busy="The nightly refresh or another update is running. The nightly can take more than an hour; \
+it is over when \`grep ===== refresh.log | tail -1\` says done."
 
 # Cut off while it replaces containers, Docker leaves an app without one. It listens to Ctrl-C also
 # when it was told not to, but Ctrl-C reaches only what belongs to the terminal.
@@ -35,11 +39,28 @@ out_of_reach() {
   docker() { setsid --wait docker "$@"; }
 }
 
-# Caddy's file, the landing page and the nightly's script are used straight from the folder, so the
-# pull has changed them. After an update that failed they are what they were.
+# Caddy's file, the landing page and the nightly's script are used straight from the folder, so a pull
+# changes them. When there is no update after all, the folder returns to the commit it was at. In
+# `git pull && deploy/update.sh` the pull comes before this script, and it has to on a server without
+# the script. So one by hand in the last ten minutes counts as a part of the update.
+came_from() {
+  local at by
+  read -r at by < <(git -C .. log -g -1 --date=unix --format='%gd %gs')   # HEAD@{1766455200} pull: ...
+  if [[ $by == pull* ]] && [ $(( $(date +%s) - ${at//[!0-9]/} )) -lt 600 ]; then
+    git -C .. rev-parse 'HEAD@{1}'
+  else
+    git -C .. rev-parse HEAD
+  fi
+}
 code_back() {
-  git -C .. reset -q --keep "${CAME_FROM:-HEAD}" ||
+  [ "$(git -C .. rev-parse HEAD)" != "$CAME_FROM" ] || return 0
+  if ! git -C .. reset -q --keep "$CAME_FROM"; then
     echo "!! The code could not be returned to $CAME_FROM (see above)." >&2
+    return
+  fi
+  echo "   The folder is back at ${CAME_FROM:0:7}, the commit from before."
+  [ -e update.sh ] || echo "   That one has no update.sh yet. To bring it again and start it:" \
+                           "cd $(cd .. && pwd) && git pull && deploy/update.sh"
 }
 
 # The figures of the bus pages are computed by views, and every version brings its own. A version
@@ -53,13 +74,15 @@ views_back() {
          "$DC run --rm --no-deps -T oei-api python scripts/apply_metrics.py"
 }
 
-# From the pull on, while the old version still serves. When the code had been pulled by hand,
-# Caddy's file is still the new one, and its container may lack a setting that this needs: with the
-# server it would start again and again, and all three sites would be away. So it gets the new
-# settings now, unless the file itself is wrong.
+# As long as the old version serves. An earlier update that was cut off while it replaced containers,
+# as by a power cut, may have left an app without one: that starts now. And when the code was pulled
+# by hand some time ago, Caddy's file is still the new one, and its container may lack a setting that
+# this needs: with the server it would start again and again, and all three sites would be away. So
+# it gets the new settings, unless the file itself is wrong.
 stop_here() {
   out_of_reach
   code_back
+  start_what_is_missing
   # shellcheck disable=SC2086
   $DC exec -T caddy caddy validate $CADDYFILE > /dev/null 2>&1 || {
     $DC run --rm --no-deps -T caddy caddy validate $CADDYFILE && $DC up -d --no-deps --no-build caddy
@@ -88,11 +111,10 @@ quietly() {   # what a command has to say is of interest only when it fails
 
 one_at_a_time() {   # nightly-refresh.sh runs inside the containers that this replaces
   exec 9>> ./.server-lock
-  # pgrep finds a nightly that a version of the script without the lock has started
-  if ! flock -n 9 || pgrep -f 'bash [^ ]*nightly-refresh\.sh' > /dev/null; then
-    stop "The nightly refresh or another update is running. The nightly can take more than an hour;" \
-         "it is over when \`grep ===== refresh.log | tail -1\` says done."
-  fi
+  flock -n 9 || stop "$busy"
+}
+nightly_runs() {   # one that a version of the script without the lock has started
+  pgrep -f 'bash [^ ]*nightly-refresh\.sh' > /dev/null
 }
 
 minutes_to_nightly() {   # to 07:10 or 19:10 UTC (README, "Nightly refresh")
@@ -104,7 +126,6 @@ minutes_to_nightly() {   # to 07:10 or 19:10 UTC (README, "Nightly refresh")
 get_code() {
   local repo before
   before=$(sha256sum update.sh)
-  export CAME_FROM="${CAME_FROM:-$(git -C .. rev-parse HEAD)}"
   for repo in .. ../../exodossier; do   # git may tidy up in the background, which must not hold the lock
     git -C "$repo" pull -q --ff-only 9>&- ||
       stop_here "git could not update $repo (see above). $unchanged"
@@ -124,6 +145,19 @@ clear_what_was_cut_off() {
   done
   for name in $(docker ps -a -f "$ours" --format '{{.Names}}'); do
     [[ ! $name =~ ^[0-9a-f]{12}_ ]] || docker rename "$name" "${name#*_}"
+  done
+}
+
+start_what_is_missing() {   # what it ran got a name before it was cut off
+  local app
+  clear_what_was_cut_off
+  for app in $APPS; do
+    if [ "$(docker inspect -f '{{.State.Running}}' "orbital-$app" 2> /dev/null)" != true ] &&
+       known "orbital/$app:running"; then
+      docker tag "orbital/$app:running" "orbital/$app:latest"
+      # shellcheck disable=SC2086
+      quietly $DC up -d --no-deps --no-build "$app" || echo "!! $app does not run (see above)." >&2
+    fi
   done
 }
 
@@ -277,12 +311,20 @@ look_from_outside() {   # as a visitor does, through Caddy
 update() {
   local app left new=
   one_at_a_time
+  CAME_FROM=${CAME_FROM:-$(came_from)}
+  export CAME_FROM
+  git -C .. update-ref -m "update.sh: started" HEAD HEAD   # so that no later run counts that pull too
+  docker image inspect orbital/oei-api > /dev/null || {
+    code_back
+    stop "Docker does not know orbital/oei-api on this machine (see above)."
+  }
+  ! nightly_runs || stop_here "$busy"
   left=$(minutes_to_nightly)
   [ "$left" -ge "$QUIET_MINUTES" ] ||
-    stop "The nightly refresh starts in $left minutes and must not be cut off. Run this when it is over."
-  known orbital/oei-api || stop "Docker does not know orbital/oei-api on this machine."
+    stop_here "The nightly refresh starts in $left minutes and must not be cut off." \
+              "Run this when it is over."
   [ "$(df --output=avail -BG . | tail -1 | tr -dc 0-9)" -ge 5 ] ||
-    stop "Less than 5 GB of the disk is free, and a full one takes the database down (df -h)."
+    stop_here "Less than 5 GB of the disk is free, and a full one takes the database down (df -h)."
 
   trap 'stop_here "Stopped. $unchanged"' INT TERM
 
@@ -333,6 +375,7 @@ update() {
     say "Going back to the version from before"
     go_back || stop "The version from before does not answer either. Its log: $DC logs --tail 50 $APPS"
     code_back
+    reload_caddy || echo "!! Caddy goes on with the configuration of the new version." >&2
     stop "The new version did not answer (its log is above). The one from before serves again."
   fi
 
@@ -355,6 +398,7 @@ update() {
 
 back() {
   one_at_a_time
+  ! nightly_runs || stop "$busy"
   trap 'stop "Stopped. Nothing has changed."' INT TERM
   { known orbital/oei-api:before && known orbital/exo-api:before; } ||
     stop "There is no version from before: no update has replaced one yet."

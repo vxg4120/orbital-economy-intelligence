@@ -9,6 +9,7 @@ import re
 import shutil
 import signal
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -36,7 +37,7 @@ fi
 # not either when that is in $DEAD_LATER. With $HANGUP the connection is lost at every call.
 # `up` replaces a container when its image has another id, as compose did until 5.3. Containers that
 # were made and never started are in made/, and it starts one that was meant to take an app's place
-# under the name it has.
+# under the name it has. One that has stopped has "exited" behind its image.
 DOCKER = CALLED + """
 [ -z "$HANGUP" ] || kill -HUP "$PPID"
 image() {   # the file of an image, by its id or its name
@@ -46,6 +47,9 @@ image() {   # the file of an image, by its id or its name
 }
 case "$*" in
   "inspect -f {{.Image}} "*) cat "$STATE/runs/${4#orbital-}" | cut -d" " -f1 ; exit "${PIPESTATUS[0]}" ;;
+  "inspect -f {{.State.Running}} "*)
+    grep -q "" "$STATE/runs/${4#orbital-}" || exit 1
+    ! grep -q " exited$" "$STATE/runs/${4#orbital-}" && echo true || echo false ;;
   "image inspect "*)
     file=$(image "${!#}") || exit 1
     if [[ $4 == *Config.Env* ]]; then
@@ -69,6 +73,8 @@ case "$*" in
   "compose up "*" caddy") ;;
   "compose up "*)
     for app in oei-api exo-api; do
+      [[ $* != *" --no-deps "* || $* == *" $app" ]] || continue
+      [ ! -e "$STATE/runs/$app" ] || sed -i "s/ exited$//" "$STATE/runs/$app"
       for made in "$STATE"/made/*orbital-$app; do
         [ ! -e "$made" ] || { rm -f "$STATE/runs/$app"; mv "$made" "$STATE/runs/"; continue 2; }
       done
@@ -101,7 +107,8 @@ esac
 """
 STAND_INS = {
     "docker": DOCKER, "git": GIT, "curl": CALLED, "python3": CALLED,
-    "sleep": "#!/bin/sh\n", "date": '#!/bin/sh\necho "${NOW:-12 00}"\n',
+    "sleep": "#!/bin/sh\n",
+    "date": '#!/bin/bash\n[ "$*" = "-u +%H %M" ] || exec /usr/bin/date "$@"\necho "${NOW:-12 00}"\n',
     "df": '#!/bin/sh\necho Avail; echo " ${FREE:-40}G"\n',
     "pgrep": '#!/bin/sh\n[ -n "$NIGHTLY" ]\n',
 }
@@ -330,6 +337,27 @@ def test_what_was_cut_off_in_the_middle_is_put_right(server):
     assert server.serves() == OLD
 
 
+@pytest.mark.parametrize("cut_off", [Path.unlink, lambda app: app.write_text(
+    "sha256:1-exo-api old-exo-api exited\n")], ids=["without a container", "with one that has stopped"])
+@pytest.mark.parametrize("env", [
+    {"NOW": "07 00"}, {"BREAK": "git -C .. pull"}, {"BREAK": "compose build"},
+    {"DEAD": "new-exo-api"}], ids=lambda env: " ".join(env.values()))
+def test_that_goes_for_a_next_one_that_does_not_get_so_far(server, cut_off, env):
+    """It says that both apps run, so both have to."""
+    server.run(BREAK="compose up")
+    cut_off(server.state / "runs/exo-api")
+    done = server.run(**env)
+    assert done.returncode == 1 and server.serves() == server.would_start() == OLD
+    assert "exited" not in (server.state / "runs/exo-api").read_text()
+    # what serves goes on
+    ups = [server.calls[i] for i in server.called("compose up")]
+    assert ups == ["docker compose up -d --no-deps --no-build exo-api"]
+    # and when Docker cannot start it, that is there to read
+    cut_off(server.state / "runs/exo-api")
+    done = server.run(NOW="07 00", BREAK="compose up")
+    assert "broken on purpose\n!! exo-api does not run (see above).\n" in done.stdout
+
+
 def test_a_container_with_a_made_up_name_gets_its_own_back(server):
     """Which is what a second `up` by hand leaves after one that was cut off."""
     runs = server.state / "runs"
@@ -480,15 +508,21 @@ def test_caddy_with_an_old_file_mounted_is_not_reloaded(server):
     assert "--force-recreate caddy" in done.stdout and not server.called("caddy reload")
 
 
+def begun(server):
+    return any(server.called(part) for part in ("pull", "docker tag", "build", " run ", "up -d"))
+
+
 def test_it_keeps_clear_of_the_nightly(server):
     def refused(**env):
         done = server.run(**env)
-        assert not server.calls or done.returncode == 0
+        assert not begun(server) or done.returncode == 0
         return done.returncode == 1
     assert refused(NIGHTLY="yes")
     # it takes ten minutes, and the nightly starts at 07:10 and 19:10
     assert [refused(NOW=now) for now in ("06 40", "06 41", "07 10", "07 11", "18 40", "19 09")] == [
         False, True, True, False, False, True]
+    done = server.run("--back", NIGHTLY="yes")
+    assert done.returncode == 1 and not server.calls
 
 
 def test_it_starts_only_once(server):
@@ -511,7 +545,118 @@ def test_the_nightly_waits_for_the_same_lock():
 def test_a_full_disk_stops_it(server):
     done = server.run(FREE="4")
     assert done.returncode == 1 and "Less than 5 GB" in done.stdout
-    assert not server.called("compose")
+    assert not begun(server)
+
+
+def test_where_docker_does_not_have_the_apps_it_only_says_why(server):
+    """On a laptop, say, or for a user who may not speak to Docker."""
+    done = server.run(BREAK="docker image inspect orbital/oei-api")
+    assert done.returncode == 1 and len(server.called("docker ")) == 1
+    assert done.stdout.endswith(
+        "broken on purpose\n\n!! Docker does not know orbital/oei-api on this machine (see above).\n")
+
+
+class Cloned(Server):
+    """The same box with the real git. Its folder is at a commit that had no update.sh yet."""
+
+    def __init__(self, tmp_path):
+        super().__init__(tmp_path)
+        self.space, self.github = self.deploy.parent, tmp_path / "github"
+        (self.bin / "git").write_text(CALLED + f'exec {shutil.which("git")} "$@"\n')
+        script = (self.deploy / "update.sh").rename(tmp_path / "update.sh")
+        shutil.copy(ROOT / "deploy/.gitignore", self.deploy)
+        for repo in (self.space, tmp_path / "exodossier"):
+            self.git(repo, "init", "-q", "-b", "main")
+            self.git(repo, "add", ".")
+            self.git(repo, "commit", "-q", "--allow-empty", "-m", "November")
+            github = self.github / repo.name
+            self.git(tmp_path, "clone", "-q", repo, github)
+            self.git(repo, "remote", "add", "origin", github)
+            self.git(repo, "fetch", "-q")
+            self.git(repo, "branch", "-q", "-u", "origin/main")
+        shutil.copy(script, self.github / "space/deploy")
+        self.november, self.new = self.at(), self.commit("{ new }\n")
+
+    def git(self, repo, *args, **env):
+        return subprocess.run(
+            ["git", "-C", repo, *args], check=True, capture_output=True, text=True,
+            env={**os.environ, "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1",
+                 **{f"GIT_{who}_{what}": f"{what.lower()}@localhost"
+                    for who in ("AUTHOR", "COMMITTER") for what in ("NAME", "EMAIL")}, **env}).stdout
+
+    def commit(self, caddyfile):
+        """Something new on GitHub."""
+        space = self.github / "space"
+        (space / "deploy/caddy/Caddyfile").write_text(caddyfile)
+        self.git(space, "add", ".")
+        self.git(space, "commit", "-q", "-m", "Something new")
+        return self.git(space, "rev-parse", "HEAD").strip()
+
+    def pull(self, minutes_ago=0):
+        """By hand."""
+        self.git(self.space, "pull", "-q", GIT_COMMITTER_DATE=f"@{int(time.time()) - 60 * minutes_ago} +0000")
+
+    def at(self):
+        assert not self.git(self.space, "status", "--short")
+        return self.git(self.space, "rev-parse", "HEAD").strip()
+
+
+@pytest.fixture
+def cloned(tmp_path):
+    return Cloned(tmp_path)
+
+
+@pytest.mark.parametrize("env", [
+    {"NOW": "07 00"}, {"NIGHTLY": "yes"}, {"FREE": "4"}, {"BREAK": "docker image inspect orbital/oei-api"},
+    {"BREAK": "git -C ../../exodossier pull"}, {"BREAK": "compose build"}, {"DEAD": "new-oei-api"},
+    {"CTRL_C": "compose build"}, {"DEAD_LATER": "new-oei-api"}], ids=lambda env: " ".join(env.values()))
+def test_the_first_update_when_there_is_none_after_all(cloned, env):
+    """The pull that brought the script came before it. Without the way back Caddy's new file stays
+    beside a container that lacks its settings, and all three sites are gone at the next restart."""
+    cloned.pull()
+    assert cloned.at() == cloned.new
+    done = cloned.run(**env)
+    assert done.returncode == 1 and cloned.serves() == OLD
+    assert cloned.at() == cloned.november
+    assert (cloned.deploy / "caddy/Caddyfile").read_text() == "{}\n"
+    # which has taken the script away again
+    assert not (cloned.deploy / "update.sh").exists()
+    assert (f"   The folder is back at {cloned.november[:7]}, the commit from before.\n"
+            "   That one has no update.sh yet. To bring it again and start it: "
+            f"cd {cloned.space} && git pull && deploy/update.sh\n") in done.stdout
+    cloned.pull()
+    assert cloned.run().returncode == 0
+    assert cloned.serves() == NEW and cloned.at() == cloned.new
+
+
+def test_a_pull_by_hand_is_taken_back_once(cloned):
+    cloned.pull()
+    assert cloned.run().returncode == 0
+    # both within ten minutes of that pull: the version that serves is the one to return to
+    for _ in range(2):
+        assert "The folder is back" not in cloned.run(BREAK="compose build").stdout
+        assert cloned.at() == cloned.new
+    newer = cloned.commit("{ newer }\n")
+    done = cloned.run(BREAK="compose build")
+    assert f"   The folder is back at {cloned.new[:7]}, the commit from before.\n\n!! " in done.stdout
+    assert cloned.at() == cloned.new
+    # which goes for the habit too
+    cloned.pull()
+    assert cloned.at() == newer
+    cloned.run(NOW="19 00")
+    assert cloned.at() == cloned.new
+    assert cloned.run().returncode == 0 and cloned.at() == newer
+
+
+def test_what_was_pulled_by_hand_before_that_stays(cloned):
+    """A new page of the landing site is live with the pull. An update that is refused later that day
+    must not take it away."""
+    cloned.pull(minutes_ago=11)
+    lacks = "compose exec -T caddy caddy validate"
+    done = cloned.run(NOW="07 00", BREAK=lacks)
+    assert done.returncode == 1 and cloned.at() == cloned.new
+    # and so Caddy gets the settings for its new file
+    assert cloned.calls[-1] == "docker compose up -d --no-deps --no-build caddy"
 
 
 def test_a_pull_that_brings_a_new_script_goes_on_with_that_one(server):

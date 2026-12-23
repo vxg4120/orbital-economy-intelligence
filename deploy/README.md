@@ -184,22 +184,27 @@ to the new domains. The GitHub repos stay the durable code home.
 ~/apps/space/deploy/update.sh
 ```
 
-On a box that has no such file yet, `cd ~/apps/space && git pull` brings it.
+On a box that has no such file yet, a pull brings it:
+`cd ~/apps/space && git pull && deploy/update.sh`
 
 While the old version serves, it pulls both repos, builds the images, checks the Caddyfile, changes
 the databases and starts each new app once in a container of its own, where it has to answer. Then
 it replaces the containers, which takes the two apps offline for some ten seconds, and waits until
-both answer. If one does not, it puts the old version back. At the end it reloads Caddy, looks at
-the three public addresses and rebuilds the figures of the bus pages. A line that starts with `!!`
-says what went wrong and which version serves. It goes on when the connection to the server is
-lost; `deploy/update.log` has what it said. Ctrl-C stops it, except in the seconds in which it
-replaces the containers, and it can be run again at any point. It does not start while a nightly
-runs, or within half an hour before one: the nightly runs inside the containers, so replacing one
-stops it halfway.
+both answer. The landing page is away for a moment too when Caddy has to get new settings, as it
+does the first time. If an app does not answer, it puts the old version back. At the end it reloads
+Caddy, looks at the three public addresses and rebuilds the figures of the bus pages. A line that
+starts with `!!` says what went wrong and which version serves. It goes on when the connection to
+the server is lost; `deploy/update.log` has what it said. Ctrl-C stops it, except in the seconds in
+which it replaces the containers, and it can be run again at any point. It does not start while a
+nightly runs, or within half an hour before one: the nightly runs inside the containers, so
+replacing one stops it halfway.
 
 The landing page, Caddy's file and the nightly's script are not in an image. The server uses them
-straight from `~/apps/space`, so the landing page changes with the pull at the beginning. When the
-update fails, the folder returns to the commit it was at.
+straight from `~/apps/space`, so the landing page changes with the pull at the beginning. When there
+is no update after all, because it was refused or went wrong, the folder returns to the commit it
+was at. A `git pull` by hand in the ten minutes before counts as a part of the update, and is taken
+back with it. The first time that takes `update.sh` away again: it says so, and the line above
+brings it back.
 
 `~/apps/space/deploy/update.sh --back` returns both apps to the images they ran before the last
 update that brought something new, and the bus pages' views to the ones of that version. The tables
