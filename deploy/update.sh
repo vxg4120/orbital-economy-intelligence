@@ -43,13 +43,20 @@ nightly="The nightly refresh is running, which can take more than an hour. It is
 \`grep ===== $PWD/refresh.log | tail -1\` says done."
 
 # Cut off while it replaces containers, Docker leaves an app without one, and git leaves files of two
-# versions when it writes them. Both listen to Ctrl-C also when they were told not to, but Ctrl-C
-# reaches only what belongs to the terminal.
+# versions when it writes them. A question that is cut off gets a wrong answer: that nothing runs, say.
+# Both listen to Ctrl-C also when they were told not to, but Ctrl-C reaches only what belongs to the
+# terminal.
 out_of_reach() {
   trap '' INT TERM
   docker() { setsid --wait docker "$@"; }
 }
+within_reach() {   # Ctrl-C and `kill` do this from now on: a FUNCTION below
+  unset -f docker
+  # shellcheck disable=SC2064
+  trap "$1" INT TERM
+}
 git() { setsid --wait git "$@"; }
+out_of_reach
 
 # Caddy's file, the landing page and the nightly's script are used straight from the folder, so a pull
 # changes them. When there is no update after all, the folder returns to the commit it was at. In
@@ -191,7 +198,9 @@ stop_here() {
 give_up() { stop_here "$* $unchanged"; }
 
 # What Ctrl-C and `kill` do, by how far it has come. Each is one word for `trap`: when the signal comes
-# while bash reads a $( ), a quote in there can make it lose its place, and the script just ends.
+# while bash reads a $( ), a quote in there can make it lose its place, and the script just ends. After
+# the first of two $( ) in one command it always does that, or goes on as if nothing had been. So no
+# command in here has two.
 stopped()         { give_up "Stopped."; }
 stopped_at_last() { stop "Stopped. Both apps run the new version. The next run does the steps that are left."; }
 stopped_back()    { stop "Stopped. Both apps are as they were."; }
@@ -288,8 +297,10 @@ made_of()  {
 # the container's own environment beside that of its image.
 begins_like() {   # IMAGE IMAGE
   local what='{{json .Config.Cmd}} {{join .RootFS.Layers " "}}'
-  local env='{{range .Config.Env}}{{println .}}{{end}}'
-  [[ "$(docker image inspect -f "$what" "$1") " == "$(docker image inspect -f "$what" "$2") "* ]] &&
+  local env='{{range .Config.Env}}{{println .}}{{end}}' this that
+  this=$(docker image inspect -f "$what" "$1")
+  that=$(docker image inspect -f "$what" "$2")
+  [[ "$this " == "$that "* ]] &&
     ! grep -qvxFf <(docker image inspect -f "$env" "$1") <(docker image inspect -f "$env" "$2")
 }
 
@@ -311,13 +322,17 @@ keep_what_runs() {
   done
 }
 
-is_new() { [ "$(made_of "orbital/$1:latest")" != "$(made_of "orbital/$1:running")" ]; }   # APP
+same() {   # two images: the same is in them
+  local this
+  this=$(made_of "$1")
+  [ "$this" = "$(made_of "$2")" ]
+}
 
 runs() {   # APP has the image that is called this NAME
   local id again="orbital/$1:again" same=
   id=$(image_of "$1") || return 1
   if known "$id"; then
-    [ "$(made_of "$id")" = "$(made_of "orbital/$1:$2")" ]
+    same "$id" "orbital/$1:$2"
   else   # a build by hand has taken its name since, and may have made the same one
     quietly docker commit "orbital-$1" "$again" || return 1
     ! begins_like "$again" "orbital/$1:$2" || same=yes
@@ -333,10 +348,11 @@ both_run() {   # both apps have the image that is called this NAME, and answer
   done
 }
 made_since() {   # TIME: the container of an app
-  local app
+  local app made since
+  since=$(date -u -d "@$1" +%FT%TZ)
   for app in $APPS; do
-    [[ "$(docker inspect -f '{{.Created}}' "orbital-$app" 2> /dev/null)" < \
-       "$(date -u -d "@$1" +%FT%TZ)" ]] || return 0
+    made=$(docker inspect -f '{{.Created}}' "orbital-$app" 2> /dev/null)
+    [[ $made < $since ]] || return 0
   done
   return 1
 }
@@ -484,10 +500,9 @@ update() {
     undo
     code_is_back || stop "The folder may have files of two versions, so nothing is built from it."
     unfinished=
-    unset -f docker
   fi
   problems=   # it goes on also when more of that did not work: what is new replaces all of it
-  trap stopped INT TERM
+  within_reach stopped
   start_what_is_missing
   if [ "$STAGE" -lt "$CODE" ] || ! both_known running; then   # or what ran before has its name
     keep_what_runs ||
@@ -526,10 +541,11 @@ update() {
   say "5 of 7: replacing the containers, which Ctrl-C does not stop"
   out_of_reach
   for app in $APPS; do
-    if is_new "$app"; then
-      new=yes
-    else   # by the id it runs under: another one would be a reason to replace it
+    if same "orbital/$app:latest" "orbital/$app:running"; then
+      # by the id it runs under: another one would be a reason to replace it
       docker tag "orbital/$app:running" "orbital/$app:latest"
+    else
+      new=yes
     fi
   done
   [ -z "$new" ] || name_the_way_back ||
@@ -543,8 +559,7 @@ update() {
   fi
   this_serves
 
-  unset -f docker
-  trap stopped_at_last INT TERM
+  within_reach stopped_at_last
   say "6 of 7: Caddy, and a look from outside"
   reload_caddy || warn "Caddy goes on with the configuration it had. README: Caddy configuration updates."
   look_from_outside || warn "An address does not answer as it should from outside (see above)."
@@ -563,11 +578,13 @@ update() {
 
 back() {
   one_at_a_time
+  within_reach stopped_back   # until it goes back, which begins a second or two later
   where_from
   problems=''   # its views may not work, but others replace them
   # What a `git pull` right before this has brought does not run yet, and is not wanted now.
   code_back || problems=yes
   if nightly_runs; then
+    out_of_reach
     [[ $unfinished == *--back* ]] || stop_here "$nightly"
     clear_what_was_cut_off   # the next --back finishes this one; an app that is away comes back now
     # shellcheck disable=SC2086
@@ -576,7 +593,6 @@ back() {
   fi
   [[ -z $unfinished || $unfinished == *--back* ]] ||
     stop_here "Both apps run what they ran before that update."
-  trap stopped_back INT TERM
   both_known before ||
     stop_here "There is no version from before: no update has replaced one yet, or Docker has lost it."
   [ -n "$unfinished" ] || ! both_run before ||

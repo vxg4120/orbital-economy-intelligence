@@ -1395,18 +1395,21 @@ def test_nor_is_a_version_put_together_when_it_was_cut_off_between_the_names(clo
     all_is(cloned, *end)
 
 
+@pytest.mark.parametrize("ctrl_c", ["", "compose up"])
 @pytest.mark.parametrize("at", ["tag orbital/exo-api:before", "compose up", "scripts/apply_metrics.py"])
-def test_a_nightly_does_not_undo_going_back(cloned, at):
+def test_a_nightly_does_not_undo_going_back(cloned, at, ctrl_c):
     """The next --back finishes it. Until then an app that is away comes back, and the folder is where
-    it was before the pull."""
+    it was before the pull. Ctrl-C does not get to the containers there either."""
     assert cloned.pull() or cloned.run().returncode == 0
     cloned.run("--back", CTRL_C=at, SIGNAL="KILL")
     if at == "compose up":
         half_replaced(cloned)
     cloned.commit("{ newer }\n")
     cloned.pull()
-    done = cloned.run("--back", NIGHTLY="yes")
+    done = cloned.run("--back", NIGHTLY="yes", CTRL_C=ctrl_c)
     assert done.returncode == 1 and "The nightly refresh is running, " in done.stdout
+    assert bool(cloned.called("compose up")) == ("metrics" not in at)
+    assert not cloned.called("that was cut off")
     assert cloned.at() == cloned.new and cloned.serves() == (NEW if "tag" in at else OLD)
     cloned.run("--back")
     all_is(cloned, *BACK)
@@ -1561,6 +1564,33 @@ def test_the_way_back_from_it_is_what_ran_before_it(cloned, apps, between, dead)
     assert "already" in cloned.run("--back").stdout and cloned.serves() == NEW
 
 
+@pytest.mark.parametrize("at", [
+    "docker image inspect orbital/oei-api:running", "docker image inspect orbital/exo-api:running",
+    "docker inspect -f {{.Created}} orbital-oei-api", "docker inspect -f {{.Image}} orbital-oei-api",
+    "docker image inspect -f {{.RootFS.Layers}}", "docker image inspect -f {{json .Config.Cmd}}"])
+@pytest.mark.parametrize("args, env", [(("--back",), {}), ((), {}), ((), {"NOW": "07 00"})],
+                         ids=["--back", "", "refused"])
+@pytest.mark.parametrize("signal", ["INT", "TERM"])
+def test_ctrl_c_does_not_answer_for_docker(cloned, args, env, at, signal):
+    """Cut off in the first second, it had not said that somebody put this version in by hand. And
+    `--back` did not stop there, but went on to the version before the one before."""
+    assert cloned.pull() or cloned.run().returncode == 0
+    cloned.days_pass()
+    by_hand(cloned, "newer", *APPS)
+    if "Config.Cmd" in at:   # which it asks when another build has taken the name of what runs
+        for app in APPS:
+            (cloned.state / f"images/{app}:latest").write_text(f"sha256:10-{app} newer-{app}\n")
+    newer = cloned.serves()
+    done = cloned.run(*args, CTRL_C=at, SIGNAL=signal, **env)
+    assert cloned.called(at)
+    if args:   # an update stops only when it knows what there is to undo
+        assert done.returncode == 1 and not done.stderr
+        assert done.stdout.removeprefix("Terminated\n") == "\n!! Stopped. Both apps are as they were.\n"
+    assert cloned.serves() == cloned.would_start() == newer
+    assert cloned.run("--back").returncode == 0
+    all_is(cloned, NEW, WITH_NEW)
+
+
 @pytest.mark.parametrize("what", ["", "built again", "cut off"])
 def test_a_container_that_is_only_new_is_no_update_by_hand(cloned, what):
     """It got a setting from `.env`, say, or the build found nothing new. The way back is still the
@@ -1666,6 +1696,14 @@ def test_a_pull_that_brings_a_new_script_goes_on_with_that_one(server):
     assert done.returncode == 0 and done.stdout.endswith(said)
     assert not server.called("compose build")
     assert (server.deploy / "update.log").read_text().endswith(said)
+
+
+def test_no_command_has_two_answers_in_it():
+    """Ctrl-C in the first of two `$( )` made bash lose its place. The script ended there, or went on
+    as if the question had been answered."""
+    script = re.sub(r"\\\n\s*", " ", (ROOT / "deploy/update.sh").read_text())
+    assert not [line for line in script.splitlines() if not line.lstrip().startswith("#")
+                and len(re.findall(r"\$\((?!\()", line.partition("   # ")[0])) > 1]
 
 
 def test_it_explains_itself(server):
