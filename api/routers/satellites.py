@@ -367,6 +367,13 @@ def _name_key(text: str) -> str:
     return re.sub(r"[^A-Za-z0-9]+", "", text).lower()
 
 
+# Which of two equally good matches comes first.
+_DOWN_SQL = "(%(in_orbit_first)s AND s.decay_date <= current_date) IS TRUE"
+_EQUALS_SQL = f"""{_DOWN_SQL},
+         array_position(ARRAY['PAYLOAD', 'UNKNOWN', 'ROCKET_BODY', 'DEBRIS'], s.object_type),
+         s.canonical_name, s.satellite_id"""
+
+
 # A card shows one name, GCAT's when GCAT has one, and people type the other: "Voyager 77-2" is
 # VOYAGER 1 in SATCAT. So the search reads every current name. An exact name comes first, or
 # STARLINK-1007 would sit behind STARLINK-10070 to 10079, and COSMOS 2251 among 1,700 pieces of
@@ -392,11 +399,11 @@ best AS (
     ORDER BY satellite_id, rank, place, name
 )
 SELECT {_RESOLVED_COLS}, CASE WHEN b.place > 0 THEN b.name END AS matched_name
-FROM best b JOIN satellite s USING (satellite_id),
-     LATERAL (SELECT (%(in_orbit_first)s AND s.decay_date <= current_date) IS TRUE) AS d(down)
-ORDER BY d.down AND b.rank > 0, b.rank, d.down,
-         array_position(ARRAY['PAYLOAD', 'UNKNOWN', 'ROCKET_BODY', 'DEBRIS'], s.object_type),
-         s.canonical_name, s.satellite_id
+FROM best b JOIN satellite s USING (satellite_id)
+ORDER BY {_DOWN_SQL} AND s.satellite_id IS DISTINCT FROM (
+             SELECT s.satellite_id FROM best b JOIN satellite s USING (satellite_id)
+             WHERE b.rank = 0 ORDER BY {_EQUALS_SQL} LIMIT 1),
+         b.rank, {_EQUALS_SQL}
 LIMIT {SEARCH_LIMIT + 1}
 """
 
@@ -423,9 +430,10 @@ def _search_names(cur, q: str, in_orbit_first: bool) -> list:
 def search(db=Depends(get_db), q: str = Query(..., min_length=1), in_orbit_first: bool = False):
     """The satellites ``q`` finds, at most SEARCH_LIMIT of them. ``truncated`` says that there are
     more, and a row's ``matched_name`` is the name that matched when it is not the one shown. With
-    ``in_orbit_first`` a satellite whose decay date has passed comes behind every other one, except
-    where ``q`` is its full name: the first twenty matches of "Progress" came down long ago, and
-    three others are up."""
+    ``in_orbit_first`` a satellite whose decay date has passed comes behind every other one: the
+    first twenty matches of "Progress" came down long ago, and three others are up. Only when ``q``
+    is a full name, and of none that is up, the first that has it stays in front. One and not all,
+    because rocket stages share theirs by the dozen."""
     q = q.strip()
     # str.isdigit() is true for "²" and "١", which int() rejects (a 500) or reads as another
     # number; a NORAD id is ASCII digits

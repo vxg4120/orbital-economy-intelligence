@@ -219,15 +219,16 @@ back to the version from before. While a nightly runs only the folder does, whic
 run after that does the rest. It finds such an update in git's own log of the folder, where
 `git reflog` shows `update.sh: from ...` and no `update.sh: over` above it. It leaves everything as
 it is when somebody has put the folder at a commit of their own since, or when both apps run the new
-version by then.
+version by then, or a repair that was put in by the steps below.
 
 `~/apps/space/deploy/update.sh --back` returns both apps to the images they ran before the last
 update that brought something new, and the bus pages' views to the ones of that version. The tables
-keep what the update has added, and the folder stays at the new commit. If the older version does not
-answer any more, because the update has dropped a column or a setting that it needs, say, the newer
-one returns. `docker system prune -a` deletes the older images, and with them this way back. Meant
-for the hour in which the repair is made: the older code would build the bus figures by its own
-rules at the next nightly.
+keep what the update has added, and the folder stays at the commit of that update: what was pulled by
+hand in the ten minutes before is taken back here too. If the older version does not answer any more,
+because the update has dropped a column or a setting that it needs, say, the newer one returns.
+`docker system prune -a` deletes the older images, and with them this way back. Meant for the hour in
+which the repair is made: the older code would build the bus figures by its own rules at the next
+nightly.
 
 The same steps by hand, outside the 07:10 and 19:10 UTC windows. A nightly can take more than an
 hour. The last one is over when `grep ===== refresh.log | tail -1`, run in `deploy/`, says `done`:

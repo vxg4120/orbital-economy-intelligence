@@ -330,6 +330,11 @@ describe("one satellite", () => {
     expect(await says("Starlink 53", [gone, ...longer(2), old])).toBe(
       `${first} 2 other satellites to choose from. 1 more match has a decay date and is not offered.`,
     );
+    // rocket stages have a name by the dozen, of which only the first comes before what flies
+    const namesakes = Array.from({ length: 17 }, (_, i) => hit(900 + i, "STARLINK-53", "2026-11-03"));
+    expect(await says("STARLINK 53", [gone, ...longer(2), ...namesakes], true)).toBe(
+      `${first} 2 other satellites to choose from. The other matches have a decay date and are not offered.`,
+    );
     // Enter takes the only match, but not when the one that was typed is another
     expect(await says("starlink-53", [gone, ...longer(1)])).toBe(`${first} 1 other satellite to choose from.`);
     await enter("Choose a satellite");

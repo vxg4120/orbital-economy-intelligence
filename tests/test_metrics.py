@@ -104,6 +104,106 @@ def test_the_version_from_before_a_new_column_puts_its_own_views_back(db_conn):
 
 
 @pytest.fixture
+def one_column_more(db_conn, monkeypatch):
+    """The views as a newer version left them."""
+    monkeypatch.setattr(apply_metrics, "LOCK_TIMEOUT", "50ms")
+    monkeypatch.setattr(migrate, "RETRY_S", 0.02)
+    _run_apply_metrics()
+    with get_autocommit_conn() as conn:
+        old = conn.execute("SELECT pg_get_viewdef('v_deorbit_compliance')").fetchone()[0]
+        conn.execute("CREATE OR REPLACE VIEW v_deorbit_compliance AS SELECT v.*, 1 AS zz_added "
+                     f"FROM ({old.rstrip(';')}) v")
+        yield conn
+    _run_apply_metrics()
+
+
+def _has_it(conn):
+    return conn.execute("SELECT count(*) FROM pg_attribute WHERE attname = 'zz_added' "
+                        "AND attrelid = 'v_deorbit_compliance'::regclass").fetchone() == (1,)
+
+
+@pytest.mark.db
+def test_making_the_views_anew_leaves_the_old_ones_when_it_is_cut_off(one_column_more, monkeypatch):
+    """The bus pages failed from then on, and no month was frozen: the nightly took the missing view
+    for a database that has none of them."""
+    statements = apply_metrics._statements
+    monkeypatch.setattr(apply_metrics, "_statements", lambda sql: [*statements(sql), "SELECT 1 / 0"]
+                        if "mv_bus_behavior_sat" in sql else statements(sql))
+    with pytest.raises(psycopg.errors.DivisionByZero):
+        apply_metrics.apply(one_column_more, build_bus.DEFINITIONS)
+    assert _has_it(one_column_more)
+    one_column_more.execute("SELECT 1 FROM v_bus_benchmarks_bus LIMIT 1")
+    assert not one_column_more.execute("SELECT 1 FROM pg_namespace WHERE nspname = 'anew'").fetchone()
+
+
+@pytest.mark.db
+def test_nobody_waits_while_the_new_views_are_computed(one_column_more, monkeypatch):
+    again, computed = migrate.again, []
+
+    def reading(attempt, *args):
+        if one_column_more.info.transaction_status == psycopg.pq.TransactionStatus.INTRANS:
+            computed.append(one_column_more.execute("SELECT count(*) FROM pg_matviews "
+                                                    "WHERE schemaname = 'anew'").fetchone()[0])
+            with get_conn() as reader:
+                reader.execute("SET lock_timeout = '50ms'")
+                assert _has_it(reader)
+                reader.execute("SELECT 1 FROM v_bus_benchmarks_bus LIMIT 1")
+        return again(attempt, *args)
+    monkeypatch.setattr(migrate, "again", reading)
+    apply_metrics.apply(one_column_more, build_bus.DEFINITIONS)
+    assert computed == [1] and not _has_it(one_column_more)
+
+
+@pytest.mark.db
+def test_a_page_and_the_new_views_do_not_wait_for_each_other(one_column_more, monkeypatch):
+    """A page locks what it reads from the outermost view on. When they were dropped from the other
+    end, the database threw one of the two out, mostly the page."""
+    monkeypatch.setattr(apply_metrics, "LOCK_TIMEOUT", "10s")
+    waits = ("SELECT count(*) FROM pg_locks "
+             "WHERE relation = 'v_bus_benchmarks_bus'::regclass AND NOT granted")
+    with get_conn() as page, get_autocommit_conn() as other:
+        page.execute("COMMENT ON VIEW v_bus_benchmarks_bus IS NULL")   # locks it, and none that it reads
+        run = threading.Thread(target=apply_metrics.apply,
+                               args=(one_column_more, build_bus.DEFINITIONS))
+        run.start()
+        try:
+            for _ in range(1000):
+                if other.execute(waits).fetchone()[0]:
+                    break
+                time.sleep(0.01)
+            page.execute("SET LOCAL lock_timeout = '200ms'")
+            page.execute("SELECT 1 FROM v_bus_sat, v_deorbit_compliance LIMIT 1")
+            assert run.is_alive()
+        finally:
+            page.rollback()
+            run.join(20)
+        assert not run.is_alive() and not _has_it(other)
+
+
+@pytest.mark.db
+def test_who_reads_one_when_it_is_replaced_gets_the_old_or_the_new(
+        one_column_more, monkeypatch, capsys):
+    """A page that stays with one is waited for, and nothing is computed twice for that."""
+    statements, read = apply_metrics._statements, []
+    monkeypatch.setattr(apply_metrics, "_statements", lambda sql: read.append(sql) or statements(sql))
+    with get_autocommit_conn() as reader, get_conn() as slow:
+        slow.execute("SELECT 1 FROM v_bus_sat LIMIT 1")
+        run = threading.Thread(target=apply_metrics.apply,
+                               args=(one_column_more, build_bus.DEFINITIONS))
+        run.start()
+        try:
+            while run.is_alive():
+                reader.execute("SELECT 1 FROM v_bus_benchmarks_bus LIMIT 1")
+                if "wait " in capsys.readouterr().out:
+                    slow.rollback()
+        finally:
+            slow.rollback()
+            run.join(20)
+        assert not run.is_alive() and not _has_it(reader)
+    assert sum("CREATE MATERIALIZED VIEW" in sql for sql in read) == 1
+
+
+@pytest.fixture
 def backup(db_conn, monkeypatch):
     """A session that has read a view and keeps it in use, as pg_dump does for its whole run."""
     monkeypatch.setattr(apply_metrics, "LOCK_TIMEOUT", "50ms")
@@ -165,6 +265,10 @@ def test_bus_build_brings_the_views_to_the_definitions_it_ships(db_conn):
             assert "50 years" in cur.execute(definition).fetchone()[0]
             build_bus.apply_definitions(db_conn)
             assert "50 years" not in cur.execute(definition).fetchone()[0]
+            # and it brings the ones that are missing
+            cur.execute("DROP MATERIALIZED VIEW mv_bus_behavior_sat CASCADE")
+            build_bus.apply_definitions(db_conn)
+            cur.execute("SELECT 1 FROM v_bus_benchmarks_bus LIMIT 1")
     finally:
         db_conn.rollback()
 

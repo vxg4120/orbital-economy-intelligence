@@ -550,7 +550,8 @@ function NextPasses({
   );
   const matches = found.data?.results ?? [];
   const flying = matches.filter((r) => r.norad_id !== null && !hasLanded(r.decay_date));
-  // One that came down is behind those, unless it is the only one with exactly the name that was typed.
+  // One that came down is behind those, unless it has exactly the name that was typed and none with
+  // that name is up.
   const wanted = flying.length > 0 && hasLanded(matches[0].decay_date) ? matches[0] : null;
   const name = sat?.canonical_name ?? `NORAD ${norad}`;
   // While a place is missing there is nothing to read here, and what asks for it is above.

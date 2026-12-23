@@ -20,6 +20,7 @@ trap '' HUP INT TERM                  # or stop when the connection is lost. Ctr
 export GIT_REFLOG_ACTION=update.sh    # what git calls the pulls of this script in its log
 
 DC="docker compose"
+HERE="cd $PWD &&"                     # before a command that it prints: the reader may be elsewhere
 APPS="oei-api exo-api"
 CADDYFILE="--config /etc/caddy/Caddyfile --adapter caddyfile"
 QUIET_MINUTES=30                      # no update starts when a nightly does within this time
@@ -39,7 +40,7 @@ stop() {
 }
 unchanged="Both apps still run the version from before."
 nightly="The nightly refresh is running, which can take more than an hour. It is over when \
-\`grep ===== refresh.log | tail -1\` says done."
+\`grep ===== $PWD/refresh.log | tail -1\` says done."
 
 # Cut off while it replaces containers, Docker leaves an app without one, and git leaves files of two
 # versions when it writes them. Both listen to Ctrl-C also when they were told not to, but Ctrl-C
@@ -60,7 +61,9 @@ git() { setsid --wait git "$@"; }
 # An update writes into it too: "from" where, and that it is "over". In a power cut, say, it does not
 # get to the second. The next run finds that, unless somebody has put the folder at a commit of their
 # own since. And an "undo" that was cut off is one to finish: one app may run its new version by then,
-# and one the old. What git writes is on the disk half a minute later, which is too late in a power cut.
+# and one the old. Unless an app has got a container since, and not of what ran before: then somebody
+# has put in a repair by hand. What git writes is on the disk half a minute later, which is too late
+# in a power cut.
 note() { git -C .. update-ref -m "update.sh: $*" HEAD HEAD && sync -f .; }
 where_from() {
   local commit at by now worked=
@@ -72,7 +75,7 @@ where_from() {
     case "$by" in
       "update.sh: "*"from "*)
         [ "${worked:-${by##* }}" = "${by##* }" ] || return   # that may have been the way back to it
-        if [ -z "$worked" ] && [[ $by != *undo* ]] && got_to_the_end; then
+        if [ -z "$worked" ] && { [[ $by != *undo* ]] || made_since "${at//[!0-9]/}"; } && got_to_the_end; then
           ! nightly_runs || return   # its views have to wait, so all of it does
           [[ $by == *--back* ]] || name_the_way_back
           this_serves
@@ -114,7 +117,7 @@ install_views() {   # of the version that is called :latest
 views_back() {
   quietly install_views && return 0   # said in full: in a trap a mere `return` repeats what was before it
   warn "The bus figures follow the rules of another version until this works:" \
-       "$DC run --rm --no-deps -T oei-api python scripts/apply_metrics.py"
+       "$HERE $DC run --rm --no-deps -T oei-api python scripts/apply_metrics.py"
   return 1
 }
 
@@ -138,7 +141,7 @@ undo() {
     return 1
   }
   for app in $APPS; do
-    docker tag "orbital/$app:running" "orbital/$app:latest" || back=
+    docker tag "orbital/$app:running" "orbital/$app:latest" || return 1   # `up` would mix two versions
   done
   if [ -n "$unfinished" ]; then
     ! nightly_runs || return 1   # inside the containers, so they have to stay as they are
@@ -197,7 +200,7 @@ one_at_a_time() {   # nightly-refresh.sh runs inside the containers that this re
   if flock -n 9; then
     echo update > ./.server-lock
   elif [ "$(< ./.server-lock)" != nightly ]; then   # it builds from the folder, so that stays as it is
-    stop "Another update is running. What it says is in update.log."
+    stop "Another update is running. What it says is in $PWD/update.log."
   fi
 }
 nightly_runs() {   # the second is one that a version of the script without the lock has started
@@ -304,8 +307,21 @@ both_run() {   # both apps run the image that is called this NAME, and answer
     wait_for "orbital-$app" 180 || return 1   # they may have started with the machine just now
   done
 }
+made_since() {   # TIME: the container of an app
+  local app
+  for app in $APPS; do
+    [[ "$(docker inspect -f '{{.Created}}' "orbital-$app" 2> /dev/null)" < \
+       "$(date -u -d "@$1" +%FT%TZ)" ]] || return 0
+  done
+  return 1
+}
 got_to_the_end() {   # the update did, or somebody by hand after it: both run something newer
-  both_known running && both_run latest && ! both_run running
+  local app
+  both_known running || return 1
+  for app in $APPS; do
+    docker start "orbital-$app" > /dev/null 2>&1   # one that has stopped may be of that version too
+  done
+  both_run latest && ! both_run running
 }
 
 # What runs becomes :before, of both apps, so that going back never mixes the versions of two days.
@@ -392,7 +408,7 @@ reload_caddy() {   # it reads its file when it starts, and `up` leaves a running
   here=$(sha256sum < caddy/Caddyfile)
   there=$($DC exec -T caddy sha256sum /etc/caddy/Caddyfile) || return 1
   if [ "${here%% *}" != "${there%% *}" ]; then
-    echo "!! Caddy has another file mounted: $DC up -d --no-deps --force-recreate caddy" >&2
+    echo "!! Caddy has another file mounted: $HERE $DC up -d --no-deps --force-recreate caddy" >&2
     return 1
   fi
   for _ in $(seq 10); do   # a Caddy that `up` has just started needs a moment
@@ -449,7 +465,7 @@ update() {
     keep_what_runs ||
       stop_here "Docker does not know an image that runs any more, because another one was built since." \
                 "There would be no way back from this update. Start what was built, then run this again:" \
-                "$DC up -d --no-build --force-recreate $APPS"
+                "$HERE $DC up -d --no-build --force-recreate $APPS"
   fi
 
   say "1 of 7: the code"
@@ -507,26 +523,35 @@ update() {
 
   say "7 of 7: the figures of the bus pages, a minute or two"
   $DC exec -T oei-api python scripts/build_bus.py ||
-    warn "The bus figures follow the old rules until $DC exec -T oei-api python scripts/build_bus.py works."
+    warn "The bus figures follow the old rules until this works:" \
+         "$HERE $DC exec -T oei-api python scripts/build_bus.py"
 
   docker image prune -f --filter label=com.docker.compose.project=orbital > /dev/null
   [ -z "$problems" ] || stop "Both apps run the new version, and what is marked !! above is left to do."
   say "Done. Both apps run the new version."
-  echo "What new data needs a refresh comes with the next nightly, or now: ./nightly-refresh.sh"
-  echo "If something is wrong with the new version: ./update.sh --back"
+  echo "What new data needs a refresh comes with the next nightly, or now: $PWD/nightly-refresh.sh"
+  echo "If something is wrong with the new version: $PWD/update.sh --back"
 }
 
 back() {
   local app
   one_at_a_time
-  ! nightly_runs || stop "$nightly"
   where_from
+  code_back   # what a `git pull` right before this has brought is not what runs, and is not wanted now
+  if nightly_runs; then
+    [[ $unfinished == *--back* ]] || stop_here "$nightly"
+    clear_what_was_cut_off   # the next --back finishes this one, but an app may be away until then
+    # shellcheck disable=SC2086
+    quietly $DC up -d --no-build --no-recreate
+    stop "$nightly"
+  fi
   [[ -z $unfinished || $unfinished == *--back* ]] ||
     stop_here "Both apps run what they ran before that update."
   trap stopped_back INT TERM
   both_known before ||
-    stop "There is no version from before: no update has replaced one yet, or Docker has lost it."
-  ! both_run before || stop "Both apps run the version from before already. No older one is kept."
+    stop_here "There is no version from before: no update has replaced one yet, or Docker has lost it."
+  ! both_run before ||
+    stop_here "Both apps run the version from before already. No older one is kept."
   say "Going back to the version from before the last update, which Ctrl-C does not stop"
   out_of_reach
   [ -n "$unfinished" ] || keep_what_runs   # or one before this did, and was cut off
@@ -544,7 +569,7 @@ back() {
   this_serves
   [ -z "$problems" ] || stop "Both apps run the version from before, and what is marked !! above is left to do."
   say "Done. Both apps run the version from before."
-  echo "The databases keep what the update has added, which that version can read. The next ./update.sh"
+  echo "The databases keep what the update has added, which that version can read. The next update.sh"
   echo "installs what is on GitHub by then, so put the repair there first."
 }
 

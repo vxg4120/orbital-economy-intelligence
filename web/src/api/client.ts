@@ -208,7 +208,8 @@ function namesOf(row: SatelliteSummary): string[] {
 }
 
 /** An exact name first, then the start of one, then the rest; payloads before the other types. A
-    row says which name matched when it is not the one shown. */
+    row says which name matched when it is not the one shown. With `inOrbitFirst` what came down is
+    behind all of that, except the first with exactly that name when none with it is up. */
 function mockNameSearch(q: string, inOrbitFirst: boolean): SatelliteSummary[] {
   const key = nameKey(q);
   if (!key) return [];
@@ -225,13 +226,14 @@ function mockNameSearch(q: string, inOrbitFirst: boolean): SatelliteSummary[] {
     .filter((hit) => hit.rank < 3)
     .sort(
       (a, b) =>
-        Number(a.down && a.rank > 0) - Number(b.down && b.rank > 0) ||
         a.rank - b.rank ||
         Number(a.down) - Number(b.down) ||
         SEARCH_TYPES.indexOf(a.row.object_type) - SEARCH_TYPES.indexOf(b.row.object_type) ||
         a.row.canonical_name.localeCompare(b.row.canonical_name) ||
         a.row.satellite_id - b.row.satellite_id,
     )
+    .map((hit, i) => ({ row: hit.row, last: hit.down && (hit.rank > 0 || i > 0) }))
+    .sort((a, b) => Number(a.last) - Number(b.last))
     .map((hit) => hit.row);
 }
 
@@ -593,8 +595,8 @@ export function getStats(): Promise<Stats> {
   return statsInFlight;
 }
 
-/** `inOrbitFirst`: what has a past decay date comes behind every other match, except where `q` is
-    its full name. */
+/** `inOrbitFirst`: what has a past decay date comes behind every other match, except the first whose
+    full name is `q` when none with that name is up. */
 export function searchSatellites(q: string, inOrbitFirst = false): Promise<SearchResponse> {
   if (MOCK) return delay(mockSearch(q, inOrbitFirst));
   return realGet<SearchResponse>("/satellites/search", inOrbitFirst ? { q, in_orbit_first: "true" } : { q });

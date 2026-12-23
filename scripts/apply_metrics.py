@@ -25,8 +25,10 @@ again, for up to WAIT_S seconds.
 
 CREATE OR REPLACE VIEW can only add columns, and only behind the others. So the version from before
 an added one could not put its own view back (deploy/update.sh --back, and its nightly after that).
-Such a view is dropped first, and with it those that read it. They come back further down, here or in
-the next file: mv_bus_behavior_sat, which reads three of the views, is computed again then.
+Then all views of that file and of those behind it are made anew: in a schema of their own first,
+because mv_bus_behavior_sat, which reads three of them, takes a while to compute, and from there they
+take the place of the old ones at once. It is one transaction, so a run that is cut off leaves the
+old ones.
 """
 
 import pathlib
@@ -45,6 +47,7 @@ METRICS_DIR = pathlib.Path(__file__).resolve().parent.parent / "metrics"
 METRICS_FILES = ["caggs.sql", "benchmark_views.sql", "bus_benchmarks.sql", "space_weather.sql"]
 LOCK_TIMEOUT = "2s"
 WAIT_S = 900.0
+CREATES = re.compile(r"CREATE (?:OR REPLACE )?((?:MATERIALIZED )?VIEW) (?:IF NOT EXISTS )?(\w+)").match
 
 
 def _statements(sql: str) -> list[str]:
@@ -61,22 +64,45 @@ def _statements(sql: str) -> list[str]:
 
 def _apply(conn, filename: str) -> None:
     for statement in _statements((METRICS_DIR / filename).read_text()):
-        try:
+        conn.execute(statement)
+
+
+def _apply_anew(conn, filenames: list[str], in_use: tuple) -> None:
+    statements = [s for f in filenames for s in _statements((METRICS_DIR / f).read_text())]
+    views = [made.groups() for made in map(CREATES, statements) if made]
+
+    def take_their_place():
+        with conn.transaction():
+            # The outermost first, as a page opens them. Otherwise each could wait for the other.
+            for kind, name in reversed(views):
+                conn.execute(f"DROP {kind} IF EXISTS public.{name} CASCADE")
+            for kind, name in views:
+                conn.execute(f"ALTER {kind} anew.{name} SET SCHEMA public")
+
+    with conn.transaction():
+        conn.execute("CREATE SCHEMA anew")
+        conn.execute("SET LOCAL search_path = anew, public")
+        for statement in statements:
             conn.execute(statement)
-        except psycopg.errors.InvalidTableDefinition:
-            view = re.match(r"CREATE OR REPLACE VIEW (\w+)", statement)[1]
-            with conn.transaction():
-                conn.execute(f"DROP VIEW {view} CASCADE")
-                conn.execute(statement)
+        migrate.again(take_their_place, *in_use)
+        conn.execute("DROP SCHEMA anew")
 
 
 def apply(conn, filenames: list[str]) -> None:
     deadline = time.monotonic() + WAIT_S
     conn.execute("SELECT set_config('lock_timeout', %s, false)", (LOCK_TIMEOUT,))
-    for filename in filenames:
-        migrate.again(lambda f=filename: _apply(conn, f), deadline, migrate.IN_USE,
-                      f"{filename}: a view it replaces is in use")
-        print(f"applied {filename}")
+    left = filenames
+    while left:
+        in_use = deadline, migrate.IN_USE, f"{left[0]}: a view it replaces is in use"
+        done = left[:1]
+        try:
+            migrate.again(lambda: _apply(conn, *done), *in_use)
+        except psycopg.errors.InvalidTableDefinition:
+            done = left
+            migrate.again(lambda: _apply_anew(conn, done, in_use), *in_use)
+        for filename in done:
+            print(f"applied {filename}")
+        left = left[len(done):]
 
 
 def main() -> None:
