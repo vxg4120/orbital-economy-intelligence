@@ -70,12 +70,13 @@ out_of_reach
 # get to the second. The next run finds that, unless somebody has put the folder at a commit of their
 # own since. An "undo" or a "--back" that was cut off is one to finish: one app may run its version by
 # then, and one the other. Once that is "named", :latest means it for both apps. What both run under
-# this name later stays: it is that version, or a repair that somebody has put in by hand. An update
+# this name later stays: it is that version, or a repair that somebody has put in by hand. It also
+# stays when Docker has lost what ran before, because then there is nothing to bring back. An update
 # by hand shows after an "over" too, and what that one had left is the way back from it. What git
 # writes is on the disk half a minute later, which is too late in a power cut.
 note() { git -C .. update-ref -m "update.sh: $*" HEAD HEAD && sync -f .; }
 where_from() {
-  local commit at by now worked=
+  local commit at by now worked='' lost=''
   now=$(date +%s)
   CAME_FROM=
   while read -r commit at by; do
@@ -85,9 +86,11 @@ where_from() {
     case "$by" in
       "update.sh: "*"from "*)
         [ "${worked:-${by##* }}" = "${by##* }" ] || return   # that may have been the way back to it
-        if [[ $by == *named* || ( -z $worked && $by == "update.sh: from "* ) ]] && got_to_the_end; then
+        both_known running || lost=yes
+        if [[ $lost || $by == *named* || ( -z $worked && $by == "update.sh: from "* ) ]] &&
+             got_to_the_end "$at"; then
           ! nightly_runs || return   # its views have to wait, so all of it does
-          [[ $by == *--back* ]] || name_the_way_back
+          [[ $lost || $by == *--back* ]] || name_the_way_back
           views_back
           this_serves
         else
@@ -334,7 +337,7 @@ runs() {   # APP has the image that is called this NAME
   if known "$id"; then
     same "$id" "orbital/$1:$2"
   else   # a build by hand has taken its name since, and may have made the same one
-    quietly docker commit "orbital-$1" "$again" || return 1
+    docker commit "orbital-$1" "$again" > /dev/null 2>&1 || return 1
     ! begins_like "$again" "orbital/$1:$2" || same=yes
     docker rmi "$again" > /dev/null
     [ -n "$same" ]
@@ -364,13 +367,13 @@ put_in_by_hand() {   # since this TIME: an app runs something else than this scr
   done
   return 1
 }
-got_to_the_end() {   # the update did, or somebody by hand after it: both run something newer
+got_to_the_end() {   # the update of that TIME did, or somebody by hand after it: both run something newer
   local app
-  both_known running || return 1
+  both_known running || made_since "$1" || return 1
   for app in db $APPS; do   # what has stopped may be of that version too
     docker start "orbital-$app" > /dev/null 2>&1
   done
-  both_run latest && ! both_run running
+  both_run latest && ! { both_known running && both_run running; }
 }
 
 # What runs becomes :before, of both apps, so that going back never mixes the versions of two days.

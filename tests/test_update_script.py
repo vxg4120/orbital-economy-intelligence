@@ -1523,6 +1523,34 @@ def test_nor_is_one_of_a_single_app(cloned, repaired, env):
     assert cloned.run("--back").returncode == 0 and cloned.serves() == NEW
 
 
+@REFUSED
+@pytest.mark.parametrize("lost", [("oei-api",), ("exo-api",), APPS], ids=" ".join)
+@pytest.mark.parametrize("older", [False, True])   # there was an update before that one
+def test_nor_is_one_after_docker_has_lost_the_version_from_before(cloned, older, lost, env):
+    """No undo could finish without it. The next run after the repair took the folder back, and said
+    that what ran before was back too."""
+    assert cloned.pull() or not older or cloned.run().returncode == 0
+    for app in APPS:
+        cloned.push(app, f"newer-{app}")
+    cloned.commit("{ newer }\n")
+    cloned.pull()
+    cloned.run(CTRL_C="docker exec orbital-exo-api-trial", SIGNAL="KILL")
+    for app in lost:
+        (cloned.state / f"images/{app}:running").unlink()
+    assert LATER in cloned.run(BREAK="docker commit", NOW="07 00").stdout
+    cloned.days_pass()
+    repaired = cloned.commit("{ repaired }\n")
+    by_hand(cloned, "repaired", *APPS)
+    done = cloned.run(**env)
+    assert CUT_OFF not in done.stdout and done.returncode == (1 if env else 0)
+    assert "docker commit" not in done.stdout
+    assert cloned.serves() == cloned.would_start() == ["repaired-oei-api", "repaired-exo-api"]
+    assert (cloned.state / "views").read_text() == "repaired-oei-api\n" and cloned.at() == repaired
+    # the way back is one that both apps ran on the same day, if there is any
+    done = cloned.run("--back")
+    assert (cloned.serves() == OLD) if older else ("There is no version from before" in done.stdout)
+
+
 @pytest.mark.parametrize("args, env", [
     ((), {"NOW": "07 00"}), ((), {"BREAK": "compose build"}), (("--back",), {}),
     (("--back",), {"NIGHTLY": "yes"})])
