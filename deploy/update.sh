@@ -296,8 +296,14 @@ made_of()  {
     sed 's/"com.docker.compose.version":"[^"]*"//'
 }
 
-# The one that `docker commit` makes of a container has a layer more, with what was written since, and
-# the container's own environment beside that of its image.
+# An image of what the container of APP runs, under this NAME. Docker pauses the app for that, for
+# some seconds on a busy machine, unless it is told not to, in words that it may drop some day.
+image_from() {
+  docker commit --pause=false "orbital-$1" "$2" 2> /dev/null || docker commit "orbital-$1" "$2"
+}
+
+# That one has a layer more, with what was written since, and the container's own environment beside
+# that of its image.
 begins_like() {   # IMAGE IMAGE
   local what='{{json .Config.Cmd}} {{join .RootFS.Layers " "}}'
   local env='{{range .Config.Env}}{{println .}}{{end}}' this that
@@ -318,7 +324,7 @@ keep_what_runs() {
     elif known "$id"; then
       docker tag "$id" "orbital/$app:running" || return 1
     else
-      quietly docker commit "orbital-$app" "orbital/$app:running" || return 1
+      quietly image_from "$app" "orbital/$app:running" || return 1
       ! begins_like "orbital/$app:running" "orbital/$app:latest" ||
         docker tag "orbital/$app:latest" "orbital/$app:running" || return 1
     fi
@@ -337,7 +343,7 @@ runs() {   # APP has the image that is called this NAME
   if known "$id"; then
     same "$id" "orbital/$1:$2"
   else   # a build by hand has taken its name since, and may have made the same one
-    docker commit "orbital-$1" "$again" > /dev/null 2>&1 || return 1
+    image_from "$1" "$again" > /dev/null 2>&1 || return 1
     ! begins_like "$again" "orbital/$1:$2" || same=yes
     docker rmi "$again" > /dev/null
     [ -n "$same" ]

@@ -70,7 +70,10 @@ case "$*" in
   "tag "*)
     file=$(image "$2") || exit 1
     [ "$file" -ef "$STATE/images/${3#orbital/}" ] || cp "$file" "$STATE/images/${3#orbital/}" ;;
-  "commit orbital-"*)
+  "commit "*)   # it pauses the app, unless it is told not to, which it may not know some day
+    if [ "$2" != --pause=false ]; then echo "$2" >> "$STATE/paused"
+    elif [ -n "$OLD_WORDS" ]; then echo "unknown flag: --pause" >&2; exit 125
+    else shift; fi
     [ -z "$FORGOTTEN" ] || { echo "content digest sha256:43a8: not found" >&2; exit 1; }
     echo "sha256:$RANDOM $(cut -d" " -f2- "$STATE/runs/${2#orbital-}") written-since" \
       > "$STATE/images/${3#orbital/}" ;;
@@ -190,7 +193,7 @@ class Server:
             timeout=60, env={"PATH": f"{self.bin}:{os.environ['PATH']}", "STATE": str(self.state),
                              **dict.fromkeys(("BREAK", "CTRL_C", "DEAD", "DEAD_LATER", "FORGOTTEN",
                                               "HANGUP", "NIGHTLY", "NEW_SCRIPT", "OWN_SETTINGS",
-                                              "SLOW_UP", "BUSY", "ONCE"), ""),
+                                              "SLOW_UP", "BUSY", "ONCE", "OLD_WORDS"), ""),
                              "STATUS": "exited 0", **env}, start_new_session=True,
             # as a terminal does: tests that run in the background have it ignored
             preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
@@ -1213,6 +1216,25 @@ def test_an_app_whose_image_is_lost_is_left_running(cloned, env):
         cloned.pull()
         assert cloned.run().returncode == 0
         all_is(cloned, NEW, WITH_NEW)
+
+
+@pytest.mark.parametrize("words", ["", "old"], ids=["", "a Docker without those words"])
+def test_an_app_is_not_paused_to_look_at_it(cloned, words):
+    """Only Orbital had something new, and somebody put that in by hand. The build had made
+    ExoDossier's image again under another id, so Docker knows the one that runs no more, and the
+    script makes an image of what runs to compare the two. In a rehearsal it was away for 5 seconds."""
+    cloned.pull()
+    (cloned.state / "next/exo-api").write_text(f"{OLD[1]}\n")
+    cloned.run(CTRL_C="docker exec orbital-oei-api-trial", SIGNAL="KILL")
+    cloned.days_pass()
+    for app in APPS:
+        (cloned.state / f"images/{app}:running").unlink()
+    cloned.pull()
+    cloned.up("oei-api")
+    assert cloned.run(NOW="07 00", OLD_WORDS=words).returncode == 1
+    assert cloned.called("docker commit --pause=false orbital-exo-api")
+    assert (cloned.state / "paused").exists() == bool(words)
+    assert cloned.at() == cloned.new and cloned.serves() == [NEW[0], OLD[1]]
 
 
 def test_what_was_just_put_in_place_is_not_what_ran_before(cloned):
