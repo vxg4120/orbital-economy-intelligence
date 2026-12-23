@@ -13,8 +13,7 @@ import { endTour, maybeAutoStartTour, startTour } from "./lib/tour";
 import { revealFocus } from "./lib/revealFocus";
 import { SITE_NAME } from "./seo";
 
-// Code-split each view so the heavy chart dependency (recharts, Operators only)
-// never inflates the initial bundle.
+// each view has a file of its own, so a page loads its code and no other's
 const Overview = lazy(() => import("./views/Overview").then((m) => ({ default: m.Overview })));
 const Resolver = lazy(() => import("./views/Resolver").then((m) => ({ default: m.Resolver })));
 const Conflicts = lazy(() => import("./views/Conflicts").then((m) => ({ default: m.Conflicts })));

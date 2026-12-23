@@ -1,15 +1,5 @@
 import type { RefObject } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import {
-  Bar,
-  BarChart,
-  Cell as RCell,
-  LabelList,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
 import { getCongestion, getOperator, getOperators, getOperatorSatellites } from "../api/client";
 import type {
   Acquisition,
@@ -34,6 +24,7 @@ import { StatTile } from "../components/StatTile";
 import { Cell, DataTable, Pager, pastTheEnd, type Column, type SortSpec } from "../components/DataTable";
 import { StatusBadge } from "../components/StatusBadge";
 import { CongestionHeatmap } from "../components/CongestionHeatmap";
+import { MiniBar } from "../components/MiniBar";
 import { Async, EmptyState, ErrorState, Loading } from "../components/States";
 
 const LEAGUE = {
@@ -830,64 +821,6 @@ function CongestionExposure({ c, href }: { c: OperatorCongestion; href: (path: s
         not reentered, mostly CelesTrak&apos;s list of active satellites, so debris and spent
         rocket bodies are almost entirely missing from it.
       </p>
-    </div>
-  );
-}
-
-interface BarDatum {
-  key: string;
-  label: string;
-  value: number;
-}
-
-function MiniBar({ name, data, fills }: { name: string; data: BarDatum[]; fills: Record<string, string> }) {
-  const total = data.reduce((acc, d) => acc + d.value, 0);
-  // to a screen reader the chart is one picture, and its name reads the numbers out
-  const numbers = data.map((d) => `${d.label} ${fmtInt(d.value)}`).join(", ");
-  return (
-    <div className="minibar-wrap" role="img" aria-label={`${name}: ${numbers}.`}>
-      <ResponsiveContainer width="100%" height="100%">
-        {/* the right margin is the room for the number at the end of the longest bar */}
-        <BarChart layout="vertical" data={data} margin={{ top: 2, right: 56, bottom: 2, left: 6 }} barCategoryGap={6}>
-          <XAxis type="number" hide />
-          <YAxis
-            type="category"
-            dataKey="label"
-            width={96}
-            tickLine={false}
-            axisLine={false}
-            // a style with its unit, because recharts measures a label by that and breaks one it
-            // takes for too wide
-            tick={{ style: { fontSize: "10px" } }}
-          />
-          <Tooltip
-            cursor={{ fill: "var(--signal-wash)" }}
-            content={({ active, payload }) => {
-              if (!active || !payload || payload.length === 0) return null;
-              const d = payload[0].payload as BarDatum;
-              const pct = total > 0 ? ((d.value / total) * 100).toFixed(1) : "0.0";
-              return (
-                <div className="hm-tip" style={{ position: "static" }}>
-                  <div>
-                    <span className="hm-tip__k">{d.label} </span>
-                    <span className="hm-tip__v">{fmtInt(d.value)} objects</span>
-                  </div>
-                  <div>
-                    <span className="hm-tip__k">share </span>
-                    <span className="hm-tip__v">{pct}%</span>
-                  </div>
-                </div>
-              );
-            }}
-          />
-          <Bar dataKey="value" radius={[0, 3, 3, 0]} maxBarSize={16} isAnimationActive={false}>
-            {data.map((d) => (
-              <RCell key={d.key} fill={fills[d.key] ?? "var(--st-unknown)"} />
-            ))}
-            <LabelList dataKey="value" position="right" offset={6} formatter={fmtInt} className="minibar__val" />
-          </Bar>
-        </BarChart>
-      </ResponsiveContainer>
     </div>
   );
 }

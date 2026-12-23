@@ -1,24 +1,18 @@
-import { useMemo } from "react";
-import {
-  Area,
-  CartesianGrid,
-  ComposedChart,
-  Line,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
+import { useEffect, useMemo, useState, type MouseEvent } from "react";
 import type { LifeTrack as LifeTrackData } from "../api/types";
-import { fmtInt, fmtNum } from "../lib/format";
-import { plural, shortDate } from "../lib/stories";
+import { useWidth } from "../hooks/useWidth";
+import { DASH, fmtInt, fmtNum } from "../lib/format";
+import { daysBetween, fullDate, monthAbbr, plural, shortDate } from "../lib/stories";
 import { EmptyState } from "./States";
 
-const SIGNAL = "var(--signal)";
-const GRID = "var(--rule)";
 const EARTH_RADIUS_KM = 6378.137; // sma is a radius; subtract to plot it on the altitude axis
 /** The compact chart's height, so a slot held for it while it loads is the same size. */
 export const LIFETRACK_COMPACT_H = 220;
+const FULL_H = 360;
+/** Around the plot: the altitudes stand on its left, the months under it. */
+const EDGE = { top: 8, right: 14, bottom: 34, left: 50 };
+/** The room that the box with a day's numbers needs. */
+const TIP = { w: 214, h: 136 };
 
 interface Row {
   day: string;
@@ -26,18 +20,7 @@ interface Row {
   sma: number | null; // raw semi-major axis (radius), shown in the tooltip
   perigee: number | null;
   apogee: number | null;
-  band: [number, number] | null;
   elsets: number;
-}
-
-/** MMM'YY from an ISO date (mono, terse — the instrument look). */
-function fmtMonth(iso: string): string {
-  const d = new Date(iso + "T00:00:00Z");
-  if (Number.isNaN(d.getTime())) return iso;
-  const mon = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][
-    d.getUTCMonth()
-  ];
-  return `${mon}'${String(d.getUTCFullYear()).slice(2)}`;
 }
 
 /** Even steps of 1, 2 or 5 times a power of ten, two to four of them, that hold every altitude
@@ -53,18 +36,63 @@ export function altitudeTicks(lo: number, hi: number): number[] {
   return Array.from({ length: last - first + 1 }, (_, i) => (first + i) * step);
 }
 
-/** Which days the axis names, and how. A track over more than three months names each month once,
-    at its first day on record; evenly spaced labels printed "Aug'25" two and three times in a row.
-    A shorter one names days, and the chart picks as many as fit. */
-export function dayLabels(days: string[]): { ticks?: string[]; label: (iso: string) => string } {
-  const months = days.filter((d, i) => i === 0 || d.slice(0, 7) !== days[i - 1].slice(0, 7));
-  return months.length > 3 ? { ticks: months, label: fmtMonth } : { label: shortDate };
+const DAY_MS = 86_400_000;
+const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+
+/** The days that the axis names, no more than `most` of them: the first of every month, of every
+    second or third one and so on, or for a track of less than three months some days of it. */
+export function dayTicks(first: string, last: string, most: number): { day: string; label: string }[] {
+  const [y, m] = first.split("-").map(Number);
+  const starts: { day: string; n: number }[] = [];
+  for (let i = 0; ; i++) {
+    const day = isoDay(Date.UTC(y, m - 1 + i, 1));
+    if (day > last) break;
+    if (day >= first) starts.push({ day, n: y * 12 + m - 1 + i });
+  }
+  if (starts.length >= 3) {
+    for (const step of [1, 2, 3, 6, 12, 24, 60, 120]) {
+      const kept = starts.filter(({ n }) => n % step === 0);
+      if (kept.length <= most)
+        return kept.map(({ day }) => ({ day, label: `${monthAbbr(day)}'${day.slice(2, 4)}` }));
+    }
+  }
+  const span = daysBetween(first, last);
+  const step = [1, 2, 5, 10, 15, 20, 30, 45, 90].find((s) => span / s + 1 <= most) ?? span + 1;
+  return Array.from({ length: Math.floor(span / step) + 1 }, (_, i) => {
+    const day = isoDay(Date.parse(first) + i * step * DAY_MS);
+    return { day, label: shortDate(day) };
+  });
+}
+
+/** Where the box with a day's numbers goes: right of the day's line, left of it where the chart
+    ends, and over it on a chart too narrow for both. */
+function beside(x: number, w: number, y: number, h: number): { left: number; top: number } {
+  const right = x + 10;
+  return {
+    left: right + TIP.w <= w ? right : Math.max(0, x - 10 - TIP.w),
+    top: Math.min(y + 14, h - TIP.h),
+  };
+}
+
+/** What the chart shows, in a sentence, for whoever does not see it. */
+function inWords(rows: Row[]): string {
+  const known = rows.filter((r) => r.smaAlt !== null);
+  if (known.length === 0) return "No mean altitude is on record.";
+  const about = (v: number) => `${fmtInt(Math.round(v))} km`;
+  const heights = known.map((r) => r.smaAlt!);
+  const [first, last] = [known[0], known[known.length - 1]];
+  if (known.length === 1) return `Mean altitude on ${fullDate(first.day)}: ${about(first.smaAlt!)}.`;
+  return (
+    `Mean altitude from ${fullDate(first.day)} to ${fullDate(last.day)}: ${about(first.smaAlt!)} at first, ` +
+    `${about(last.smaAlt!)} at last, at the lowest ${about(Math.min(...heights))} and at the highest ` +
+    `${about(Math.max(...heights))}.`
+  );
 }
 
 /** LifeTrack: one satellite's daily orbit history. The semi-major axis (signal line) rides inside a
     faint perigee..apogee band; a plateau then a clean break into decay is the "physics knows before
     the catalog" story made visible. Altitude framing (sma minus Earth radius) puts the line and the
-    band on one scale. */
+    band on one scale. A day without an element set takes its room on the axis like any other. */
 export function LifeTrack({
   data,
   variant = "full",
@@ -72,29 +100,61 @@ export function LifeTrack({
   data: LifeTrackData;
   variant?: "compact" | "full";
 }) {
-  const { rows, ticks, days } = useMemo(() => {
-    const rows: Row[] = data.points.map((p) => ({
-      day: p.day,
-      smaAlt: p.sma_km !== null ? p.sma_km - EARTH_RADIUS_KM : null,
-      sma: p.sma_km,
-      perigee: p.perigee_km,
-      apogee: p.apogee_km,
-      band: p.perigee_km !== null && p.apogee_km !== null ? [p.perigee_km, p.apogee_km] : null,
-      elsets: p.elsets,
-    }));
-    let lo = Infinity;
-    let hi = -Infinity;
-    for (const r of rows) {
-      for (const v of [r.smaAlt, r.perigee, r.apogee]) {
-        if (v !== null) {
-          if (v < lo) lo = v;
-          if (v > hi) hi = v;
-        }
-      }
-    }
-    const ticks = Number.isFinite(lo) ? altitudeTicks(lo, hi) : [0, 1];
-    return { rows, ticks, days: dayLabels(rows.map((r) => r.day)) };
-  }, [data.points]);
+  const [ref, W] = useWidth<HTMLDivElement>();
+  const H = variant === "compact" ? LIFETRACK_COMPACT_H : FULL_H;
+  const rows = useMemo(
+    () =>
+      data.points.map<Row>((p) => ({
+        day: p.day,
+        smaAlt: p.sma_km !== null ? p.sma_km - EARTH_RADIUS_KM : null,
+        sma: p.sma_km,
+        perigee: p.perigee_km,
+        apogee: p.apogee_km,
+        elsets: p.elsets,
+      })),
+    [data.points],
+  );
+  // everything but the pointer's place, which moves often
+  const drawn = useMemo(() => {
+    if (rows.length === 0 || W === 0) return null;
+    const heights = rows.flatMap((r) => [r.smaAlt, r.perigee, r.apogee]).filter((v) => v !== null);
+    const ticks = heights.length > 0 ? altitudeTicks(Math.min(...heights), Math.max(...heights)) : [0, 1];
+    const [lo, hi] = [ticks[0], ticks[ticks.length - 1]];
+    const [first, last] = [rows[0].day, rows[rows.length - 1].day];
+    const [wide, high] = [W - EDGE.left - EDGE.right, H - EDGE.top - EDGE.bottom];
+    const span = daysBetween(first, last);
+    const x = (day: string) => EDGE.left + wide * (span === 0 ? 0.5 : daysBetween(first, day) / span);
+    const y = (km: number) => EDGE.top + high * (1 - (km - lo) / (hi - lo));
+    const path = (points: [string, number][]) =>
+      points.map(([day, km], i) => `${i ? "L" : "M"}${x(day).toFixed(1)},${y(km).toFixed(1)}`).join("");
+    const edge = (key: "smaAlt" | "perigee" | "apogee") =>
+      rows.flatMap<[string, number]>((r) => (r[key] === null ? [] : [[r.day, r[key]]]));
+    const band = [...edge("apogee"), ...edge("perigee").reverse()];
+    const days = dayTicks(first, last, Math.floor(wide / (variant === "compact" ? 80 : 96)) + 1);
+    return {
+      ticks,
+      days,
+      x,
+      y,
+      band: band.length > 2 ? `${path(band)}Z` : "",
+      line: path(edge("smaAlt")),
+      words: inWords(rows),
+    };
+  }, [rows, W, H, variant]);
+
+  // the day under the pointer, and how far down the pointer is
+  const [read, setRead] = useState<{ row: Row; top: number } | null>(null);
+  const at = read && rows.includes(read.row) ? read : null; // not one of the satellite before
+  // a finger leaves the day it chose on the screen, until it touches something else
+  const reading = at !== null;
+  useEffect(() => {
+    if (!reading) return;
+    const away = (e: PointerEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setRead(null);
+    };
+    document.addEventListener("pointerdown", away);
+    return () => document.removeEventListener("pointerdown", away);
+  }, [reading, ref]);
 
   if (rows.length === 0) {
     return (
@@ -105,70 +165,89 @@ export function LifeTrack({
     );
   }
 
-  const height = variant === "compact" ? LIFETRACK_COMPACT_H : 360;
+  const readAt = (e: MouseEvent) => {
+    if (!drawn) return;
+    const box = e.currentTarget.getBoundingClientRect();
+    const off = (r: Row) => Math.abs(drawn.x(r.day) - (e.clientX - box.left));
+    setRead({ row: rows.reduce((best, r) => (off(r) < off(best) ? r : best)), top: e.clientY - box.top });
+  };
 
   return (
     <div className="lifetrack">
-      <ResponsiveContainer width="100%" height={height}>
-        <ComposedChart data={rows} margin={{ top: 8, right: 14, bottom: 4, left: 4 }}>
-          <CartesianGrid vertical={false} stroke={GRID} strokeDasharray="2 3" />
-          <XAxis
-            dataKey="day"
-            ticks={days.ticks}
-            tickFormatter={days.label}
-            tickLine={false}
-            axisLine={{ stroke: GRID }}
-            minTickGap={variant === "compact" ? 44 : 60}
-            tick={{ fontSize: 10 }}
-          />
-          <YAxis
-            domain={[ticks[0], ticks[ticks.length - 1]]}
-            ticks={ticks}
-            width={46}
-            tickLine={false}
-            axisLine={false}
-            tick={{ fontSize: 10 }}
-            tickFormatter={fmtInt}
-          />
-          <Tooltip
-            isAnimationActive={false}
-            cursor={{ stroke: SIGNAL, strokeWidth: 1, strokeOpacity: 0.4 }}
-            content={({ active, payload }) => {
-              if (!active || !payload || payload.length === 0) return null;
-              const r = payload[0].payload as Row;
-              return (
-                <div className="hm-tip" style={{ position: "static" }}>
-                  <div className="lifetrack__tipday num">{r.day}</div>
-                  <TipRow k="mean altitude" v={`${fmtNum(r.smaAlt, 1)} km`} />
-                  <TipRow k="perigee" v={`${fmtNum(r.perigee, 1)} km`} />
-                  <TipRow k="apogee" v={`${fmtNum(r.apogee, 1)} km`} />
-                  <TipRow k="semi-major axis" v={`${fmtNum(r.sma, 1)} km`} />
-                  <TipRow k="element sets" v={String(r.elsets)} />
-                </div>
-              );
-            }}
-          />
-          <Area
-            dataKey="band"
-            stroke="none"
-            fill={SIGNAL}
-            fillOpacity={0.12}
-            isAnimationActive={false}
-            connectNulls
-            activeDot={false}
-            legendType="none"
-          />
-          <Line
-            dataKey="smaAlt"
-            stroke={SIGNAL}
-            strokeWidth={1.5}
-            // a line needs two days: the only one there is gets a dot, or the chart is empty
-            dot={rows.length === 1}
-            isAnimationActive={false}
-            connectNulls
-          />
-        </ComposedChart>
-      </ResponsiveContainer>
+      <div
+        ref={ref}
+        className="lifetrack__plot"
+        style={{ height: H }}
+        onPointerMove={readAt}
+        onClick={readAt}
+        onPointerLeave={(e) => {
+          if (e.pointerType === "mouse") setRead(null);
+        }}
+        onPointerCancel={() => setRead(null)}
+      >
+        {drawn ? (
+          <svg width={W} height={H} role="img" aria-label={drawn.words}>
+            {drawn.ticks.map((km, i) => (
+              <g key={km}>
+                <line
+                  x1={EDGE.left}
+                  x2={W - EDGE.right}
+                  y1={drawn.y(km)}
+                  y2={drawn.y(km)}
+                  className={i === 0 ? "lifetrack__axis" : "lifetrack__grid"}
+                />
+                <text x={EDGE.left - 8} y={drawn.y(km) + 3.5} textAnchor="end">
+                  {fmtInt(km)}
+                </text>
+              </g>
+            ))}
+            {drawn.days.map(({ day, label }) => (
+              // the last one stays inside the picture: a character is up to 7 px wide
+              <text
+                key={day}
+                x={Math.min(drawn.x(day), W - label.length * 3.5)}
+                y={H - EDGE.bottom + 16}
+                textAnchor="middle"
+              >
+                {label}
+              </text>
+            ))}
+            <path d={drawn.band} className="lifetrack__band" />
+            <path d={drawn.line} className="lifetrack__line" />
+            {/* a line needs two days: the only one there is gets a dot, or the chart is empty */}
+            {rows.length === 1 && rows[0].smaAlt !== null ? (
+              <circle cx={drawn.x(rows[0].day)} cy={drawn.y(rows[0].smaAlt)} r={3} className="lifetrack__dot" />
+            ) : null}
+            {at ? (
+              <g>
+                <line
+                  x1={drawn.x(at.row.day)}
+                  x2={drawn.x(at.row.day)}
+                  y1={EDGE.top}
+                  y2={H - EDGE.bottom}
+                  className="lifetrack__cursor"
+                />
+                {at.row.smaAlt === null ? null : (
+                  <circle cx={drawn.x(at.row.day)} cy={drawn.y(at.row.smaAlt)} r={4} className="lifetrack__dot" />
+                )}
+              </g>
+            ) : null}
+          </svg>
+        ) : null}
+        {drawn && at ? (
+          <div
+            className="hm-tip"
+            style={{ position: "absolute", whiteSpace: "nowrap", ...beside(drawn.x(at.row.day), W, at.top, H) }}
+          >
+            <div className="lifetrack__tipday num">{at.row.day}</div>
+            <TipRow k="mean altitude" v={km(at.row.smaAlt)} />
+            <TipRow k="perigee" v={km(at.row.perigee)} />
+            <TipRow k="apogee" v={km(at.row.apogee)} />
+            <TipRow k="semi-major axis" v={km(at.row.sma)} />
+            <TipRow k="element sets" v={String(at.row.elsets)} />
+          </div>
+        ) : null}
+      </div>
       <LifeTrackFoot
         right={
           (data.norad_id !== null ? `NORAD ${data.norad_id} · ` : "") +
@@ -190,6 +269,8 @@ export function LifeTrackFoot({ right }: { right: string }) {
     </div>
   );
 }
+
+const km = (v: number | null) => (v === null ? DASH : `${fmtNum(v, 1)} km`);
 
 function TipRow({ k, v }: { k: string; v: string }) {
   return (

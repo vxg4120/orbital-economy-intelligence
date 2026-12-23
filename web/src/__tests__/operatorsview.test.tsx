@@ -236,10 +236,16 @@ describe("a picked operator", () => {
 
 /** Audit 2026-12-22: the bars of an operator's page carried no number and no axis. */
 describe("the charts of an operator", () => {
-  it("print the count at the end of every bar", async () => {
+  it("print the count at the end of every bar, and its share of the whole", async () => {
     await open("/operators/5");
     expect(all(".minibar-wrap").map((c) => c.querySelectorAll(".minibar__val").length)).toEqual([2, 1]);
     expect(all(".minibar__val").map((t) => t.textContent)).toEqual(["90", "30", "90"]);
+    expect(all(".minibar__share").map((t) => t.textContent)).toEqual(["75.0%", "25.0%", "100.0%"]);
+  });
+
+  it("draw every bar against the longest of its chart", async () => {
+    await open("/operators/5");
+    expect(all(".minibar__bar").map((b) => b.style.width)).toEqual(["100%", "33.33%", "100%"]);
   });
 });
 
