@@ -21,6 +21,11 @@ The moving-to-Shopify guide (/blog/move-to-shopify-without-losing-google-traffic
 Mattress Central from WordPress to Shopify and link the case study, but it carries no readout number
 and no claim about what happened to the store's rankings or traffic. Its slug is hyphenated, so it
 does not trip the "without losing google" wording rule the page text still follows.
+The ChatGPT guide (/blog/chatgpt-recommend-your-store/) names no client and prints no statistic. The
+Shopify, Google and Microsoft pages it rests on could not be opened from the machine it was written
+on (OpenAI's were checked on 2026-12-22), so it paraphrases, links each page, and words second-hand
+facts as reports. It promises no place in ChatGPT's answers, describes ChatGPT's ads the way OpenAI's
+help page does, and sends readers to the free /chatgpt/ snapshot without adding anything that page does not offer.
 DB-free; it reads only the files.
 """
 
@@ -42,12 +47,13 @@ CASE = LANDING / "work/mattress-central-shopify/index.html"
 ARTICLE = LANDING / "blog/shopify-ga4-discrepancy/index.html"
 SHOPPING = LANDING / "blog/google-shopping-free-listings/index.html"
 MIGRATION = LANDING / "blog/move-to-shopify-without-losing-google-traffic/index.html"
+CHATGPT_GUIDE = LANDING / "blog/chatgpt-recommend-your-store/index.html"
 WRITING = LANDING / "blog/index.html"
 CHECKUP = LANDING / "checkup/index.html"
 TRACKING = LANDING / "tracking/index.html"
 CHATGPT = LANDING / "chatgpt/index.html"
 OFFER_PAGES = (CHECKUP, TRACKING, CHATGPT)
-PAGES = (HOME, CASE, ARTICLE, SHOPPING, MIGRATION, WRITING, *OFFER_PAGES)
+PAGES = (HOME, CASE, ARTICLE, SHOPPING, MIGRATION, CHATGPT_GUIDE, WRITING, *OFFER_PAGES)
 CASE_PATH = "/work/mattress-central-shopify/"
 OLD_CASE_PATH = "/work/la-mattress-store-shopify/"
 STORE_URL = "https://mattresscentralstores.com/"
@@ -197,6 +203,7 @@ def test_sitemap_lists_the_consulting_pages():
                 "https://vibcreates.com/lab/",
                 "https://vibcreates.com/blog/google-shopping-free-listings/",
                 "https://vibcreates.com/blog/move-to-shopify-without-losing-google-traffic/",
+                "https://vibcreates.com/blog/chatgpt-recommend-your-store/",
                 "https://vibcreates.com/checkup/", "https://vibcreates.com/tracking/",
                 "https://vibcreates.com/chatgpt/"):
         assert f"<loc>{loc}</loc>" in sitemap
@@ -239,9 +246,9 @@ def test_head_snippets_follow_the_headline_rule(page):
             assert "Oct 30 to Dec 11, 2026" in snippet and "season" in snippet
 
 
-@pytest.mark.parametrize("path", (CASE, ARTICLE, SHOPPING, MIGRATION, WRITING, *OFFER_PAGES),
-                         ids=("case", "article", "shopping", "migration", "writing", "checkup", "tracking",
-                              "chatgpt"))
+@pytest.mark.parametrize("path", (CASE, ARTICLE, SHOPPING, MIGRATION, CHATGPT_GUIDE, WRITING, *OFFER_PAGES),
+                         ids=("case", "article", "shopping", "migration", "chatgpt-guide", "writing", "checkup",
+                              "tracking", "chatgpt"))
 def test_meta_description_fits_a_search_snippet(path):
     """Google cuts snippets off at about 155 to 160 characters."""
     assert len(_meta(path.read_text(encoding="utf-8"), "name", "description")) <= 160
@@ -531,6 +538,7 @@ def test_homepage_links_case_and_article():
     assert 'href="/blog/shopify-ga4-discrepancy/"' in html
     assert 'href="/blog/google-shopping-free-listings/"' in html
     assert 'href="/blog/move-to-shopify-without-losing-google-traffic/"' in html
+    assert 'href="/blog/chatgpt-recommend-your-store/"' in html
 
 
 def test_homepage_work_card_makes_no_unwindowed_search_claim():
@@ -1034,6 +1042,282 @@ def test_migration_article_is_linked_from_the_related_pages():
         assert not re.search(r"\d", shown), shown
         assert not re.search(r"mattress\s*central", shown, re.I), shown
 
+# ---- the ChatGPT guide ----------------------------------------------------------------------------
+
+CHATGPT_GUIDE_PATH = "/blog/chatgpt-recommend-your-store/"
+# The official help and documentation pages the guide rests on. OpenAI's were checked on 2026-12-22; the
+# others could not be opened, so each fact is paraphrased and its page is linked for the reader.
+CHATGPT_GUIDE_SOURCES = (
+    "https://help.openai.com/en/articles/9237897-searching-the-web-with-chatgpt",
+    "https://openai.com/index/introducing-chatgpt-search/",
+    "https://openai.com/transparency-and-content-moderation/",
+    "https://developers.openai.com/api/docs/bots",
+    "https://openai.com/index/introducing-businesses-chatgpt/",
+    "https://openai.com/business/businesses-in-chatgpt/",
+    "https://help.openai.com/en/articles/20001635-setting-up-your-business-on-chatgpt",
+    "https://openai.com/policies/businesses-in-chatgpt-terms/",
+    "https://help.openai.com/en/articles/6825453-chatgpt-release-notes",
+    "https://openai.com/index/testing-ads-in-chatgpt/",
+    "https://help.openai.com/en/articles/20001047",
+    "https://help.openai.com/en/articles/11128490-shopping-with-chatgpt-search",
+    "https://help.openai.com/en/articles/20001241-shopping-from-shopify-merchants-in-chatgpt",
+    "https://help.openai.com/en/articles/10093903-chatgpt-search-for-enterprise-and-edu",
+    "https://help.shopify.com/en/manual/online-sales-channels/agentic-storefronts/chatgpt",
+    "https://help.shopify.com/en/manual/shopify-catalog/requirements",
+    "https://help.shopify.com/en/manual/online-sales-channels/agentic-storefronts/products",
+    "https://help.shopify.com/en/manual/promoting-marketing/seo/editing-robots-txt",
+    "https://help.shopify.com/en/manual/promoting-marketing/seo/find-site-map",
+    "https://www.bing.com/webmasters/help/add-and-verify-site-12184f8b",
+    "https://www.bing.com/forbusiness/help/syncGoogleBusinessProfile",
+    "https://support.google.com/analytics/answer/9756891",
+)
+# Not official pages: press reporting and a third-party guide, each cited as a report.
+YELP_REPORT = "https://finance.yahoo.com/media-advertising/articles/exclusive-yelp-deal-pushes-local-130005436.html"
+UTM_WRITE_UP = "https://precisian.io/blog/en/posts/utm-source-chatgpt-com/"
+ADS_HELP = "https://help.openai.com/en/articles/20001047"
+
+
+def _guide_blocks(marker: str) -> list[str]:
+    """The guide's paragraphs and list items that contain `marker`, as raw HTML."""
+    html = CHATGPT_GUIDE.read_text(encoding="utf-8")
+    return [block for block in re.findall(r"<(?:p|li)\b[^>]*>.*?</(?:p|li)>", html, re.S) if marker in block]
+
+
+def test_chatgpt_guide_is_a_dated_article_by_vib():
+    html = CHATGPT_GUIDE.read_text(encoding="utf-8")
+    ld = _ld(html)
+    assert ld["@type"] == "Article"
+    assert ld["author"]["@id"] == "https://vibcreates.com/#vib"
+    assert ld["author"]["name"] == "Vibhav Gupta"
+    assert ld["datePublished"] == "2026-12-22"
+    assert date.fromisoformat(ld["dateModified"]) >= date.fromisoformat(ld["datePublished"])
+    assert ld["mainEntityOfPage"] == f"https://vibcreates.com{CHATGPT_GUIDE_PATH}"
+    assert '<meta property="article:published_time" content="2026-12-22" />' in html
+    assert '<time datetime="2026-12-22">' in html
+    h1 = unescape(re.sub(r"<[^>]+>", "", re.search(r"<h1>(.*?)</h1>", html, re.S)[1]))
+    assert h1 == ld["headline"] + "." == _meta(html, "property", "og:title") + "."
+
+
+def test_chatgpt_guide_title_fits_a_search_result():
+    """Its own search phrase: the free snapshot page already holds "How to show up in ChatGPT"."""
+    title = re.search(r"<title>(.*?)</title>", CHATGPT_GUIDE.read_text(encoding="utf-8"), re.S)[1]
+    assert len(unescape(title)) <= 65, unescape(title)
+    assert "ChatGPT" in title and "Store" in title and "Recommended" in title
+    assert "show up in ChatGPT" not in title
+
+
+def test_chatgpt_guide_publisher_is_a_full_node():
+    ld = _ld(CHATGPT_GUIDE.read_text(encoding="utf-8"))
+    assert ld["publisher"]["@type"] == "Organization"
+    assert ld["publisher"]["name"] == "vibcreates"
+
+
+def test_chatgpt_guide_links_each_source_it_cites_and_the_snapshot():
+    html = CHATGPT_GUIDE.read_text(encoding="utf-8")
+    for url in (*CHATGPT_GUIDE_SOURCES, YELP_REPORT, UTM_WRITE_UP):
+        assert f'href="{url}"' in html, url
+    # Beside the fact it supports, not only in the Sources list.
+    body = html[html.index("<h1"):html.index("<h2>Sources</h2>")]
+    for url in (*CHATGPT_GUIDE_SOURCES, YELP_REPORT, UTM_WRITE_UP):
+        assert f'href="{url}"' in body, url
+    # ... and every source cited inline is in the Sources list too.
+    sources = html[html.index("<h2>Sources</h2>"):]
+    for url in set(re.findall(r'href="(https?://[^"]+)"', body)):
+        assert f'href="{url}"' in sources, url
+    # Only the pages the guide rests on: a source nobody cites in the text has no place in the list.
+    cited = set(re.findall(r'href="(https?://[^"]+)"', sources))
+    assert cited == {*CHATGPT_GUIDE_SOURCES, YELP_REPORT, UTM_WRITE_UP}, cited
+    # The free snapshot is offered where the reader does the check, not only at the end.
+    check = body[body.index('<h2 id="check">'):body.index('<h2 id="crawler">')]
+    assert 'href="/chatgpt/"' in check
+
+
+def test_chatgpt_guide_ends_with_a_tracked_snapshot_request():
+    """One primary button, and it sends the same email the snapshot page's own buttons do."""
+    html = CHATGPT_GUIDE.read_text(encoding="utf-8")
+    requests = re.findall(r'<a class="btn" href="(mailto:[^"]+)" data-cta="article-chatgpt-snapshot">', html)
+    assert len(requests) == 1
+    on_offer_page = set(re.findall(r'<a class="btn" href="(mailto:[^"]+)" data-cta="[a-z0-9-]+">',
+                                   CHATGPT.read_text(encoding="utf-8")))
+    assert on_offer_page == set(requests)
+    body = unquote(unescape(requests[0]))
+    for field in ("Store name:", "Website:", "Area", "What you sell:"):
+        assert field in body, field
+    main = html[html.index("<main>"):html.index("</main>")]
+    assert len(re.findall(r'<a class="btn"', main)) == 1
+    for href in ("/checkup/", "/tracking/", "/chatgpt/", "/blog/shopify-ga4-discrepancy/",
+                 "/blog/google-shopping-free-listings/"):
+        assert f'href="{href}"' in main, href
+
+
+def test_chatgpt_guide_offers_only_what_the_snapshot_page_offers():
+    """The snapshot is free, by email, with no logins; the page states no delivery time and shows
+    no sample, so the guide adds neither. Prices live on the offer pages, not here."""
+    text = _text(CHATGPT_GUIDE)
+    offer = _text(CHATGPT)
+    for phrase in ("three practical things to fix", "No logins, no access to your accounts, no payment"):
+        assert phrase in text, phrase
+    assert "No logins, no access to your accounts, no payment." in offer
+    assert "Three practical things to fix" in offer
+    assert "free ChatGPT snapshot" in text
+    assert "$" not in text
+    assert not re.search(r"business days?|within \d+|\b(?:same|next) day\b|hours? later", text, re.I)
+    assert not SAMPLE.search(text), SAMPLE.search(text)[0]
+
+
+def test_chatgpt_guide_quotes_no_help_page_wording_and_no_chatgpt_answer():
+    """The guide paraphrases the help pages, which change often. The example
+    questions are templates with [placeholders], never an answer that names a store."""
+    html = CHATGPT_GUIDE.read_text(encoding="utf-8")
+    text = _text(CHATGPT_GUIDE)
+    assert text.count('"') % 2 == 0, "an unpaired quote would pair up the wrong stretches of text"
+    long_quotes = {q for q in re.findall("[\"\u201c](.*?)[\"\u201d]", text) if len(q) >= 25}
+    assert not long_quotes, long_quotes
+    assert not re.search("[\u2018\u2019\u201c\u201d]", html), "curly quotes can hide a lifted sentence"
+    assert not re.search(r"<(?:blockquote|q)\b", html, re.I)
+    for sentence in re.split(r"(?<=[.!])\s+", text):
+        if "ChatGPT" in sentence:
+            for quote in re.findall(r'"([^"]*)"', sentence):
+                assert "[" in quote, quote
+    questions = re.findall(r"<li>([^<]*\[[^<]*)</li>", html)
+    assert len(questions) >= 2 and all(q.endswith("?") for q in questions), questions
+
+
+def test_chatgpt_guide_makes_no_guarantee_and_cites_no_client():
+    """No promise of a recommendation, a ranking, traffic or sales, in the text or the head: the
+    words "guarantee" and "promise" appear only where the guide says nobody can. No client is
+    named, and no client or survey figure is reused."""
+    html = CHATGPT_GUIDE.read_text(encoding="utf-8")
+    text = _text(CHATGPT_GUIDE)
+    for where in (text, " ".join(_head_snippets(html).values())):
+        assert not _promises(where), _promises(where)
+    for sentence in re.split(r"(?<=[.!?])\s+", text):
+        if re.search(r"guarantee|promise|for sure|certain to", sentence, re.I):
+            assert NEGATED.search(sentence), sentence
+    head = _head_text(html)
+    assert not re.search(r"guarantee|promise", head, re.I)
+    for where in (text, head):
+        assert not re.search(r"mattress\s*central|cann\s*menus", where, re.I)
+        assert not set(re.findall(FIGURE, where)) & (READOUT_FIGURES | BRIGHTLOCAL)
+        assert not KEPT_CLAIMS.search(where), KEPT_CLAIMS.search(where)[0]
+        assert not SOCIAL_PROOF.search(where), SOCIAL_PROOF.search(where)[0]
+    assert "Nobody can promise that ChatGPT will recommend your store" in text
+    assert "does not guarantee a better place in its answers or more sales" in text
+    assert "It can't promise you a place in the answers, and neither can I." in text
+    assert "Google Analytics 4 (GA4) is the current version" in text
+
+
+def test_chatgpt_guide_describes_ads_the_way_openai_does():
+    """A paid product exists: ads. The guide says so, beside OpenAI's own help page, and repeats
+    OpenAI's position that an ad is labeled, apart from the answer and has no say over it."""
+    (item,) = _guide_blocks("Paying for a recommendation")
+    assert f'href="{ADS_HELP}"' in item
+    shown = unescape(re.sub(r"<[^>]+>", "", item))
+    for said in ("ChatGPT does have ads", "OpenAI's help page says", "labeled", "shown apart from the answer",
+                 "ads do not influence ChatGPT's answers",
+                 "advertisers have no ability to shape, rank or alter them", "You can't buy the answer."):
+        assert said in shown, said
+    # No rollout detail the sources disagree on: no country count, no later dates.
+    assert not re.search(r"\bcountries\b|\bEurope\b|\bIndia\b|advertisers have used", _text(CHATGPT_GUIDE))
+
+
+# Every number the guide prints, so a statistic cannot slip in: the byline date (22, 2026, and the
+# year again in "as of December 2026"), the 24 hours OpenAI gives for a robots.txt change, and the
+# 4 of Google Analytics 4.
+CHATGPT_GUIDE_NUMBERS = {"2026", "22", "24", "4"}
+
+
+def test_chatgpt_guide_prints_only_its_known_numbers():
+    numbers = set(re.findall(r"(?<![A-Za-z])\d+(?:,\d{3})*(?:\.\d+)?%?", _text(CHATGPT_GUIDE)))
+    assert numbers <= CHATGPT_GUIDE_NUMBERS, numbers - CHATGPT_GUIDE_NUMBERS
+    assert "%" not in _text(CHATGPT_GUIDE)
+
+
+def test_chatgpt_guide_explains_its_jargon_in_plain_words():
+    """Store owners read this, so each term is explained where it first appears."""
+    text = _text(CHATGPT_GUIDE)
+    first = text.index("OpenAI")
+    assert text[first:].startswith("OpenAI, the company that makes ChatGPT")
+    first = text.index("Search Console")
+    assert text[first - len("Google "):].startswith(
+        "Google Search Console (Google's free report on which searches show your site)")
+    first = text.index("Business Profile")
+    assert text[first - len("Google "):].startswith(
+        "Google Business Profile (your store's listing on Google Search and Maps)")
+    for term, explained in (("crawler", "A crawler is a program that visits web pages and reads them"),
+                            ("OAI-SearchBot", "The one that matters here is called OAI-SearchBot"),
+                            ("robots.txt", "a small text file called robots.txt"),
+                            ("GPTBot", "That's OpenAI's crawler for training its AI models"),
+                            ("beta", "a beta, meaning it's still being tested"),
+                            ("Business Hub", "a page called Business Hub"),
+                            ("agentic", "agentic storefronts, its name for selling through AI assistants"),
+                            ("product feed", "a product feed, a file that lists your products"),
+                            ("structured data", "special code on product pages, called schema or structured data"),
+                            ("sitemap", "your sitemap, the file that lists your site's pages"),
+                            ("GA4", "Google Analytics 4 (GA4) is the current version of Google Analytics"),
+                            ("utm_source", "adds a short label to the links people click: utm_source=chatgpt.com")):
+        start = text.index(explained)
+        # the term's first use is inside its explanation, or in the sentence leading into it
+        assert start - 60 <= text.index(term) <= start + len(explained), term
+
+
+def test_chatgpt_guide_words_what_could_not_be_confirmed_as_a_report():
+    """Facts that rest on search excerpts or other people's posts are dated, hedged or credited,
+    and the ones the research could not settle stay out."""
+    text = _text(CHATGPT_GUIDE)
+    assert "Everything here is as of December 2026" in text
+    # The link label: quoted second-hand, and said to be unconfirmed.
+    (para,) = _guide_blocks("utm_source=chatgpt.com</code>")
+    assert "as other guides quote it" in para and "I couldn't confirm" in para
+    assert f'href="{UTM_WRITE_UP}"' in para
+    # The FAQ's address reportedly opens a different page since late 2026, so it is not linked.
+    assert "articles/12627856" not in CHATGPT_GUIDE.read_text(encoding="utf-8")
+    # Yelp's data deal is press reporting, credited to the outlet.
+    (para,) = _guide_blocks("Axios reported")
+    assert f'href="{YELP_REPORT}"' in para and "press reporting, not an OpenAI statement" in para
+    # Bing is a guess, and said to be one.
+    (para,) = _guide_blocks("names Bing outright")
+    assert "sensible guess" in para
+    assert "Nothing from OpenAI or Microsoft says a Bing listing puts a store into ChatGPT's answers" in para
+    # Google's review policy forbids asking only happy customers.
+    (para,) = _guide_blocks("On reviews:")
+    assert "whatever they thought" in para and "happy" not in para
+    for hedge in ("I haven't found an OpenAI page that explains why",
+                  "That's my suggestion, not OpenAI's",
+                  "That's my reasoning, not a rule OpenAI has published",
+                  "I haven't found a price for claiming on OpenAI's pages",
+                  "I haven't seen OpenAI say that ChatGPT reads it",
+                  "I found no OpenAI page that says so",
+                  "That one is new, so expect it to change"):
+        assert hedge in text, hedge
+    # Left out: sources contradict each other, or nothing official was found.
+    assert not re.search(r"Foursquare|Instant Checkout|Apple Maps|Tripadvisor|llms\.txt|\bfee of\b|percent", text, re.I)
+    assert not re.search(r"ChatGPT (?:uses|runs on|is powered by|relies on) Bing", text, re.I)
+    assert not re.search(r"\b(?:most|half of|millions of|one in \w+) (?:shoppers|people|customers|consumers|americans)\b",
+                         text, re.I)
+
+
+def test_chatgpt_guide_is_linked_from_the_homepage_and_sitemap():
+    home = HOME.read_text(encoding="utf-8")
+    start = home.index('<div class="k">Recent work</div>')
+    card = home[start:home.index("</section>", start)]
+    assert f'href="{CHATGPT_GUIDE_PATH}"' in card
+    sitemap = (LANDING / "sitemap.xml").read_text(encoding="utf-8")
+    assert (f"<loc>https://vibcreates.com{CHATGPT_GUIDE_PATH}</loc><lastmod>2026-12-22</lastmod>") in sitemap
+
+
+def test_chatgpt_guide_is_linked_from_the_snapshot_page():
+    """The free snapshot is the done-for-you version of the guide's check, so the snapshot page
+    points do-it-yourself readers to the guide. The link sits in its own paragraph, outside the
+    FAQ (whose wording the FAQ markup repeats), with no figure and no store name."""
+    html = CHATGPT.read_text(encoding="utf-8")
+    para = next(p for p in re.findall(r"<p\b[^>]*>.*?</p>", html, re.S) if CHATGPT_GUIDE_PATH in p)
+    assert "<details>" not in para and "45%" not in para
+    shown = unescape(re.sub(r"<[^>]+>", "", para))
+    assert not re.search(r"\d", shown), shown
+    assert not re.search(r"mattress\s*central", shown, re.I), shown
+    assert html.count(CHATGPT_GUIDE_PATH) == 1
+
 
 class _Tables(HTMLParser):
     """For each <table>: whether it sits inside a div.scroll, and the scope of each of its <th>."""
@@ -1471,7 +1755,7 @@ def test_offer_pages_are_linked_from_the_site():
     for name, slug in (("Website & Google Checkup", "checkup"), ("Know What's Bringing Customers In", "tracking")):
         assert catalog[name]["url"] == f"https://vibcreates.com/{slug}/"
         assert catalog[name]["itemOffered"] == {"@id": f"https://vibcreates.com/{slug}/#offer"}
-    for path in (CASE, ARTICLE, SHOPPING, MIGRATION):
+    for path in (CASE, ARTICLE, SHOPPING, MIGRATION, CHATGPT_GUIDE):
         html = path.read_text(encoding="utf-8")
         for href in ("/checkup/", "/tracking/", "/chatgpt/"):
             assert f'href="{href}"' in html, (path.name, href)
