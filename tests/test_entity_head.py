@@ -672,7 +672,8 @@ def test_lookup_refuses_ids_that_are_not_plain_numbers_without_a_query():
 def test_lookup_leaves_other_routes_and_bare_lists_to_the_route_head():
     conn = _StubConn(ISS)
     assert _lookup(SAT, {}, conn) is None
-    assert _lookup("/buses/:slug?", {"slug": "x"}, conn) is None
+    assert _lookup("/buses/:slug?", {"kind": "bus"}, conn) is None
+    assert _lookup("/review/:caseId?", {"caseId": "1"}, conn) is None
     assert conn.queries == []
 
 
@@ -756,6 +757,17 @@ def test_a_trailing_slash_is_served_the_entity_head_marked_for_the_bare_path(cli
     r = client.get("/resolver/7/")
     assert r.status_code == 200
     assert _head(r.text)["canonical"] == f"{ORIGIN}/resolver/7"
+    assert 'data-entity="/resolver/7"' in r.text
+
+
+@_needs_spa
+def test_the_kind_in_an_address_is_part_of_what_the_page_is_about(client, monkeypatch):
+    asked = []
+    monkeypatch.setattr(entity_head, "lookup", lambda *a: asked.append(a) and None)
+    client.get("/buses/iceye?kind=bus&sort=name")
+    client.get("/resolver/7?kind=bus")
+    assert asked == [("/buses/:slug?", {"slug": "iceye", "kind": "bus"}, ORIGIN, SITE),
+                     (SAT, {"satelliteId": "7"}, ORIGIN, SITE)]
 
 
 @_needs_spa

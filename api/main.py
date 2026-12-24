@@ -183,15 +183,15 @@ if (_WEB_DIST / "index.html").exists():
                 # would not. ``path`` has no slash at its start, so this stays on the site.
                 tidy = quote("/" + path, safe=seo.PATH_SAFE + "/")
                 return RedirectResponse(tidy + (f"?{query}" if query else ""), status_code=308)
-            # a satellite's or an operator's deep link gets that entity's own head (one cached
-            # read, off the event loop); every other path, and any lookup the database cannot
-            # answer, gets its route's head
+            # the deep link of a satellite, an operator, a maker or a bus gets that entity's own
+            # head (one cached read, off the event loop); every other path, and any lookup the
+            # database cannot answer, gets its route's head
             m = seo.match(_ROUTES, "/" + path)
             entity = None
             if m is not None:
                 entity = await run_in_threadpool(
-                    entity_head.lookup, m.route.pattern, m.params, _ROUTES.origin,
-                    _ROUTES.site_name,
+                    entity_head.lookup, m.route.pattern, entity_head.named(m, query),
+                    _ROUTES.origin, _ROUTES.site_name,
                 )
             if isinstance(entity, seo.Moved):
                 # a satellite merged into another: its old URL keeps its standing on the survivor

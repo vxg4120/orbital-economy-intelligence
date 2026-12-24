@@ -6,13 +6,14 @@ that carry most of the catalog, a satellite's Resolver card and an operator's pa
 reads the entity and writes a head of its own: a title with the name (and NORAD id), a
 description assembled from real fields (identifiers, type, launch date, owner, other names, status,
 a predicted reentry, and the attributes the catalogs disagree on), a canonical URL, a small JSON-LD
-block and the share card drawn from the same row (api/share_card.py).
+block and the share card drawn from the same row (api/share_card.py). A company that builds
+satellites and a model of satellite bus have the same under /buses (api/bus_head.py).
 
-Cost: one statement per lookup, by primary key, on its own short read-only connection (connect
-and statement both time-limited; a timeout is a database error, below), and
-the result (a miss included) is kept for ``TTL_S`` in a bounded in-process cache, so a crawler
-walking the sitemap costs one read per entity per quarter hour. The data only moves when the
-nightly rebuilds the graph.
+Cost: one statement per lookup, by primary key (a few by index for /buses), on its own short
+read-only connection (connect and statement both time-limited; a timeout is a database error,
+below), and the result (a miss included) is kept for ``TTL_S`` in a bounded in-process cache, so a
+crawler walking the sitemap costs one read per entity per quarter hour. The data only moves when
+the nightly rebuilds the graph.
 
 Safety: every value goes through the same HTML escaping as the route heads, and the JSON-LD is
 serialised with <, > and & escaped so no value can close its script element. An id that is not
@@ -30,10 +31,6 @@ prerendered body of /starlink carry the live counts from the /api/starlink warm 
 (api/starlink_head.py; no per-request read, and the route head on any database error or before the
 cache is warm). The body of /changes lists the last nights, from the warm cache of
 api/routers/nights.py.
-
-Bus pages (/buses/:slug) keep their generic head: a cohort's numbers come from whole-catalog
-benchmark views and a retired slug can alias or archive (api/routers/buses.py), which is not one
-indexed read.
 """
 
 from __future__ import annotations
@@ -44,12 +41,13 @@ import threading
 import time
 from collections import OrderedDict
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 
 import psycopg
 from psycopg.rows import dict_row
 
-from api import cache, nights, nights_head, share_card, starlink_head
+from api import bus_head, cache, nights, nights_head, share_card, starlink_head
 from api.operator_names import display_name
 from api.place import HOST_JOIN, PLACE_JOIN, place
 from api.routers.satellites import (
@@ -65,7 +63,15 @@ from api.routers.satellites import (
     other_names,
     owner_note,
 )
-from api.seo import NOT_FOUND, EntityHead, Moved, _NotFound, jsonld_script
+from api.seo import (
+    NOT_FOUND,
+    EntityHead,
+    Match,
+    Moved,
+    _NotFound,
+    jsonld_script,
+    kept_params,
+)
 from common.db import get_conn
 from identity.decay_claims import GCAT_DECAY_KEYS_SQL
 from identity.normalize import released_from_iss
@@ -381,15 +387,39 @@ def _day(raw: str) -> dt.date | None:
     return day if day.isoformat() == raw else None
 
 
-# route pattern -> (param, its reader, SQL, head builder, merged-id SQL and path prefix, or None)
-_ENTITY_ROUTES: dict[
-    str, tuple[str, Callable[[str], Any], str, Callable[[dict, str, str], EntityHead],
-               tuple[str, str] | None]
-] = {
-    "/resolver/:satelliteId?": ("satelliteId", _number, _SATELLITE_SQL, satellite_head,
-                                (MERGED_SQL, "/resolver/")),
-    "/operators/:operatorId?": ("operatorId", _number, _OPERATOR_SQL, operator_head, None),
-    "/changes/:night?": ("night", _day, nights.NIGHT_SQL, nights_head.night_head, None),
+def _one(sql: str) -> Callable[[psycopg.Connection, Any], dict | None]:
+    def find(conn, entity_id):
+        with conn.cursor() as cur:
+            cur.execute(sql, (entity_id,))
+            return cur.fetchone()
+    return find
+
+
+def _satellite(conn, satellite_id: int) -> dict | Moved | None:
+    row = _one(_SATELLITE_SQL)(conn, satellite_id)
+    if row is None and (survivor := _one(MERGED_SQL)(conn, satellite_id)) is not None:
+        return Moved(f"/resolver/{_first(survivor)}")
+    return row
+
+
+@dataclass(frozen=True)
+class _Subject:
+    """What the address of an entity route names, and how its head comes about."""
+    param: str  # without it the address is the list's
+    key: Callable[[dict[str, str]], Any]  # from the address; None where that can name nothing
+    find: Callable[[psycopg.Connection, Any], dict | Moved | None]
+    head: Callable[[dict, str, str], EntityHead]
+
+
+_ENTITY_ROUTES = {
+    "/resolver/:satelliteId?": _Subject(
+        "satelliteId", lambda named: _number(named["satelliteId"]), _satellite, satellite_head),
+    "/operators/:operatorId?": _Subject(
+        "operatorId", lambda named: _number(named["operatorId"]), _one(_OPERATOR_SQL),
+        operator_head),
+    "/buses/:slug?": _Subject("slug", bus_head.key, bus_head.find, bus_head.head),
+    "/changes/:night?": _Subject(
+        "night", lambda named: _day(named["night"]), _one(nights.NIGHT_SQL), nights_head.night_head),
 }
 
 # route pattern -> page head provider: for an address without an id whose head or body carries live
@@ -428,20 +458,24 @@ def _connect() -> psycopg.Connection:
     return conn
 
 
+def named(m: Match, query_string: str | bytes = "") -> dict[str, str]:
+    """What an address says about the entity that its page is about, for ``lookup``."""
+    return {**kept_params(m, query_string), **m.params}
+
+
 def lookup(pattern: str, params: dict[str, str], origin: str, site_name: str,
            connect: Callable[[], psycopg.Connection] | None = None
            ) -> Result | None:
     """The head for an entity route's id: an EntityHead, Moved (a satellite merged into
     another; the caller redirects), NOT_FOUND, or None for "not an entity route, no id, or the
-    database could not answer" (the generic route head applies). A page with live facts and no
-    id (/starlink, /changes) gets its provider's head, or None."""
-    spec = _ENTITY_ROUTES.get(pattern)
-    raw = params.get(spec[0]) if spec else None
-    if spec is None or raw is None:
+    database could not answer" (the generic route head applies). ``params`` is what names the
+    entity: the path's parameters, and the query's where the route has some (``named``). A page
+    with live facts and no id (/starlink, /changes) gets its provider's head, or None."""
+    subject = _ENTITY_ROUTES.get(pattern)
+    if subject is None or params.get(subject.param) is None:
         page = _PAGE_ROUTES.get(pattern)
         return page(origin, site_name, connect or _connect) if page else None
-    _, read, sql, build, merged = spec
-    entity_id = read(raw)
+    entity_id = subject.key(params)
     if entity_id is None:
         return NOT_FOUND
     key = (pattern, entity_id)
@@ -456,13 +490,7 @@ def lookup(pattern: str, params: dict[str, str], origin: str, site_name: str,
     try:
         conn = (connect or _connect)()
         try:
-            with conn.cursor() as cur:
-                cur.execute(sql, (key[1],))
-                row = cur.fetchone()
-                survivor = None
-                if row is None and merged is not None:
-                    cur.execute(merged[0], (key[1],))
-                    survivor = cur.fetchone()
+            row = subject.find(conn, entity_id)
         finally:
             conn.close()
     except (psycopg.Error, OSError) as exc:
@@ -471,12 +499,12 @@ def lookup(pattern: str, params: dict[str, str], origin: str, site_name: str,
                     *key, exc)
         return None
     result: Result
-    if row is not None:
-        result = build(row, origin, site_name)
-    elif survivor is not None:
-        result = Moved(f"{merged[1]}{_first(survivor)}")
-    else:
+    if row is None:
         result = NOT_FOUND
+    elif isinstance(row, Moved):
+        result = row
+    else:
+        result = subject.head(row, origin, site_name)
     if use_cache:
         with _lock:
             _cached[key] = (now + TTL_S, result)

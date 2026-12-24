@@ -31,8 +31,8 @@ def landing(tmp_path):
 
     class Upstream(BaseHTTPRequestHandler):
         """Answers like the real SPA server (api/main.py): an unknown /api/* path keeps its 404,
-        a built bundle is served, and every other path gets the SPA shell with a 200, including
-        a bundle that is not there."""
+        a built bundle is served, an untidy path is sent to the tidy one, and every other path
+        gets the SPA shell with a 200, including a bundle that is not there."""
 
         def do_GET(self):
             if self.path.startswith("/api/"):
@@ -42,7 +42,12 @@ def landing(tmp_path):
                 status, ctype, body = 200, "text/javascript; charset=utf-8", b"export {};"
             else:
                 status, ctype, body = 200, "text/html; charset=utf-8", SHELL
+            path, _, query = self.path.partition("?")
+            if untidy := path.endswith("%2F"):
+                status, body = 308, b""
             self.send_response(status)
+            if untidy:
+                self.send_header("Location", f"{path.removesuffix('%2F')}?{query}")
             self.send_header("Content-Type", ctype)
             self.send_header("ETag", '"stub"')
             # Starlette sends none today; one it adds later must not survive on a bundle.
@@ -219,6 +224,19 @@ def test_orbital_sitemap_comes_from_the_app_and_exo_keeps_its_literal(landing):
     assert b"vibcreates.com" not in body
 
 
+def _logged(log, path):
+    """The access log's line about the request for this path, which has nothing of the place."""
+    for _ in range(100):
+        text = log.read_text() if log.exists() else ""
+        lines = [line for line in map(json.loads, text.splitlines())
+                 if line["request"]["uri"].partition("?")[0] == path]
+        if lines:
+            assert "51.48" not in text and "-0.01" not in text
+            return lines[-1]
+        time.sleep(0.05)
+    pytest.fail("the request never reached the access log")
+
+
 def test_the_log_does_not_keep_the_place_a_visitor_asked_about(landing):
     """/reachability has the visitor's place in its address, so its requests and their Referer
     carry it, and the access log holds the visitor's IP address in the same line."""
@@ -227,17 +245,19 @@ def test_the_log_does_not_keep_the_place_a_visitor_asked_about(landing):
                       headers={"Referer": orbital + "/reachability?lat=51.48&lon=-0.01&norad=25544"})
     with pytest.raises(HTTPError):  # the stub answers every /api/ path with a 404
         urlopen(request, timeout=15)
-    log = site.parent / "logs/orbital.log"
-    for _ in range(100):
-        if "/api/reachability" in (text := log.read_text() if log.exists() else ""):
-            break
-        time.sleep(0.05)
-    else:
-        pytest.fail("the request never reached the access log")
-    assert "51.48" not in text and "-0.01" not in text
-    logged = json.loads(text.splitlines()[-1])["request"]
+    logged = _logged(site.parent / "logs/orbital.log", "/api/reachability")["request"]
     assert logged["uri"] == "/api/reachability?min_elevation=10"
     assert logged["headers"]["Referer"] == [orbital + "/reachability?norad=25544"]
+
+
+def test_the_log_does_not_keep_the_place_that_a_redirect_repeats(landing):
+    """The app sends an address that ends in an encoded slash to the one without, place and all."""
+    _, site, orbital, _ = landing
+    host, asked = orbital.removeprefix("http://"), "?lat=51.48&lon=-0.01&norad=25544"
+    status, _, headers = _host_get(int(host.split(":")[1]), host, f"/reachability%2F{asked}")
+    assert (status, headers["Location"]) == (308, f"/reachability{asked}")
+    logged = _logged(site.parent / "logs/orbital.log", "/reachability%2F")
+    assert logged["resp_headers"]["Location"] == ["/reachability?norad=25544"]
 
 
 def test_only_a_real_bundle_is_cached_for_a_year(landing):
@@ -376,6 +396,15 @@ def test_the_old_subdomains_301_to_the_same_path_and_query_on_the_new_apex(moved
             status, _, headers = _host_get(moved, old, path)
             assert status == 301, (old, path)
             assert headers["Location"] == f"https://{new}{path}", (old, path)
+
+
+def test_the_log_of_the_old_subdomain_does_not_keep_the_place_either(moved, tmp_path):
+    asked = "/reachability?lat=51.48&lon=-0.01&norad=25544"
+    status, _, headers = _host_get(moved, "orbital.vibcreates.test", asked)
+    assert (status, headers["Location"]) == (301, f"https://orbitcensus.test{asked}")
+    logged = _logged(tmp_path / "logs/orbital-legacy.log", "/reachability")
+    assert logged["request"]["uri"] == "/reachability?norad=25544"
+    assert logged["resp_headers"]["Location"] == ["https://orbitcensus.test/reachability?norad=25544"]
 
 
 def test_the_indexnow_key_still_answers_on_the_old_subdomains(moved):

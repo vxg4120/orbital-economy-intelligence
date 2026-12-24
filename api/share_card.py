@@ -1,14 +1,15 @@
 """The picture a shared link previews with, drawn from the numbers of the page it leads to.
 
 Every page used to preview one screenshot of the Overview, whatever satellite was shared. The
-pages that have a head of their own (api/entity_head.py, api/starlink_head.py) now have a card of
-their own too: a satellite with its orbit and Earth drawn to one scale, an operator with its fleet
-as a hundred squares, the Starlink count with its history. Every other page previews
-``web/public/og.png``, which scripts/make_og.py draws here.
+pages that have a head of their own (api/entity_head.py, api/bus_head.py, api/starlink_head.py) now
+have a card of their own too: a satellite with its orbit and Earth drawn to one scale, an operator,
+a company that builds satellites or a satellite bus with its fleet as a hundred squares, the Starlink
+count with its history. Every other page previews ``web/public/og.png``, which scripts/make_og.py
+draws here.
 
-``satellite_card``, ``operator_card`` and ``starlink_card`` are pure and decide what a card says,
-from the same row or payload the head is made of; ``draw`` turns a card into a PNG and decides
-nothing. ``version`` changes only when a card would look different, so a link preview is fetched
+``satellite_card``, ``operator_card``, ``bus_card`` and ``starlink_card`` are pure and decide what a
+card says, from the same row or payload the head is made of; ``draw`` turns a card into a PNG and
+decides nothing. ``version`` changes only when a card would look different, so a link preview is fetched
 again when a value changes. The typefaces in ``fonts/`` are the ones the pages use.
 """
 
@@ -266,6 +267,34 @@ def operator_card(row: dict) -> Card:
         line=about,
         facts=facts, note=note, disagrees=False, catalogs=CATALOG_NAMES,
         figure=Fleet(active, max(up - active, 0), max(total - up, 0)) if total else None,
+    )
+
+
+def bus_card(what: str, figures: dict, *, full_name: str | None = None, makers: str | None = None,
+             archived: str | None = None) -> Card:
+    """The card for a company that builds satellites or for a satellite bus (``what``), from the
+    figures of its page: api/bus_head.py knows its full name, who builds the bus, and the month of
+    figures that only the archive still has."""
+    total, up, active = (int(figures[k]) for k in ("fleet_total", "fleet_on_orbit", "fleet_active"))
+    payloads = "payload" if total == 1 else "payloads"
+    days = figures.get("median_days_to_operational")
+    facts = [Fact("Cataloged", f"{total:,}", payloads, f"{total:,} cataloged {payloads}"),
+             Fact("In orbit", f"{up:,}", "today", f"{up:,} in orbit today"),
+             Fact("Active", f"{active:,}", "in the catalogs", f"{active:,} active in the catalogs")]
+    if archived:
+        facts = [Fact(f.label, f.value, f"in {archived}" if f.unit != payloads else f.unit,
+                      f.said.replace(" today", "")) for f in facts]
+        note = f"Last published in {archived}, no longer current"
+    elif days is not None:
+        # rounded as the page rounds it: 72.5 is 73, and 72 to Python
+        note = f"Operational {int(float(days) + 0.5):,} days after launch, by the median"
+    else:
+        note = "Fleet counted from one resolved record per satellite"
+    return Card(
+        title=figures["name"], status=what, status_color=SIGNAL,
+        line=makers or " · ".join(filter(None, (figures.get("manufacturer_country"), full_name))),
+        facts=tuple(facts), note=note, disagrees=False, catalogs=CATALOG_NAMES,
+        figure=Fleet(active, max(up - active, 0), max(total - up, 0)),
     )
 
 

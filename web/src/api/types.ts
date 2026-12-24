@@ -713,6 +713,8 @@ export interface BusPendingApplications {
 export interface BusDetail {
   kind: BusGroup;
   benchmark: BusRow & Record<string, unknown>;
+  /** the manufacturer's name in full, where that says more than the one in `benchmark` */
+  full_name?: string | null;
   constituents: BusConstituent[];
   orgs: BusOrgRef[];
   satellites_sample: BusSatellite[];
@@ -721,6 +723,8 @@ export interface BusDetail {
   /** Null on a retired cohort: live receipts cannot be offered for a cohort that no longer
    *  resolves, and a link that resolved to something else would be worse than none. */
   provenance: BusProvenanceSummary | null;
+  /** What else has this slug: the bus model called as a manufacturer is, or the other way round. */
+  also_exists_as?: { kind: BusGroup; slug: string; name: string; fleet_total: number } | null;
   /** Set when the requested slug retired into another cohort by a merge; names the slug asked
    *  for, while the payload is the survivor's. */
   aliased_from?: string | null;

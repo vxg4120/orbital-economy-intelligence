@@ -12,9 +12,9 @@ the first things it asks the API for. ``add`` puts all three into the page that 
   however old, and it holds a second request back while the first has no answer;
 - the drawing, which takes the place of the text that is there for readers without script
   (``api/seo.py``). It comes as a script too, so that they are spared a page that does nothing for
-  them. The page of a satellite, an operator or a night has its name in it. The app draws the same
-  when it starts, nothing moves, and what a visitor has done in the meantime is not lost
-  (``web/src/lib/takeOver.ts``);
+  them. The page of a satellite, an operator, a maker, a bus or a night has its name in it. The app
+  draws the same when it starts, nothing moves, and what a visitor has done in the meantime is not
+  lost (``web/src/lib/takeOver.ts``);
 - the page's own scripts, which the app would name only once it runs. The drawing's script asks for
   them, and it runs when the style sheet is there: asked for in the head they would share the line
   with it, and hold the drawing up.

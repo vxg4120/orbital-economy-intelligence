@@ -47,10 +47,10 @@ def test_unknown_api_path_keeps_real_404_json(client):
 
 @_needs_spa
 def test_spa_deep_link_still_serves_index_html(client):
-    # a bus cohort: a deep link whose head never needs the database. A satellite's or an
+    # a case to review: a deep link whose head never needs the database. A satellite's or an
     # operator's id is looked up for its own head, and 404s when it names nothing
     # (tests/test_entity_head.py), so its status depends on what the database holds.
-    r = client.get("/buses/starlink-v2-mini")
+    r = client.get("/review/1")
     assert r.status_code == 200
     assert r.headers["content-type"].startswith("text/html")
     assert r.text.lstrip().startswith("<")

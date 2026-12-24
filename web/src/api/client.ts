@@ -133,13 +133,10 @@ function ask(url: string, init: RequestInit): Promise<Response> {
   return sent.catch(() => fetch(url, init));
 }
 
-async function realGet<T>(path: string, params?: Record<string, string | number>): Promise<T> {
-  const qs = params
-    ? "?" +
-      new URLSearchParams(
-        Object.entries(params).map(([k, v]) => [k, String(v)]),
-      ).toString()
-    : "";
+async function realGet<T>(path: string, params: Record<string, string | number> = {}): Promise<T> {
+  const wants = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)])).toString();
+  // no lone "?": what the page has asked for ahead is found by its address
+  const qs = wants && `?${wants}`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   // the signal ends a request of this one's own, but not one that the page has sent ahead

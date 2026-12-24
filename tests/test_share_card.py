@@ -418,6 +418,10 @@ def test_the_card_is_served_as_a_picture_anyone_may_keep(serving):
     assert (again.status_code, again.content) == (304, b"")
     head = api.head("/og/resolver/7.png")
     assert (head.status_code, head.headers["etag"]) == (200, r.headers["etag"])
+    # the page of a bus that has its slug from a company says so
+    serving.asked.clear()
+    api.get("/og/buses/iceye.png?kind=bus&v=0123456789")
+    assert serving.asked == [("/buses/:slug?", {"slug": "iceye", "kind": "bus"})]
 
 
 def test_a_card_is_drawn_once_however_often_it_is_fetched(serving, monkeypatch):

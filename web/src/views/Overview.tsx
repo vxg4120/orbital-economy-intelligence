@@ -46,7 +46,7 @@ export function Overview() {
     <div className="view fadein">
       <header className="vhead">
         <div>
-          <h1 className="vhead__title">What&apos;s happening in orbit</h1>
+          <h1 className="vhead__title">What&rsquo;s happening in orbit</h1>
           {s ? (
             <>
               <p className="dispatch">{dispatch(s).join(" ")}</p>

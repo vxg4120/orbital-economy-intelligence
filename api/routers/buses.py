@@ -14,11 +14,14 @@ ingest_run_id) that asserted the attribution. Definitions are versioned; see
 docs/BUS_BENCHMARKS_METHODOLOGY.md.
 """
 
+import re
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from api.deps import get_db
 from api.operator_names import ORG_JOIN, company_names
 from identity.bus import METHODOLOGY_UPDATED, METHODOLOGY_VERSION
+from identity.normalize import norm_name
 
 router = APIRouter(prefix="/buses", tags=["buses"])
 
@@ -400,6 +403,7 @@ def _retired_payload(k: str, slug: str, benchmark: dict, meta: dict) -> dict:
     return {
         "kind": k,
         "benchmark": benchmark,
+        "full_name": None,
         "constituents": [],
         "orgs": [],
         "satellites_sample": [],
@@ -426,6 +430,45 @@ def _retired_payload(k: str, slug: str, benchmark: dict, meta: dict) -> dict:
     }
 
 
+def constituents(cur, kind: str, slug: str) -> list[dict]:
+    """A maker's bus models, or the makers of a bus model: the 15 with the largest fleets."""
+    if kind == "manufacturer":
+        cur.execute(
+            "SELECT bus_slug AS slug, bus_model AS name, count(*) AS fleet_total, "
+            "count(*) FILTER (WHERE canonical_status <> 'DECAYED') AS fleet_on_orbit "
+            "FROM v_bus_sat WHERE manufacturer_slug = %(slug)s AND bus_slug IS NOT NULL "
+            "GROUP BY 1, 2 ORDER BY fleet_total DESC, slug LIMIT 15",
+            {"slug": slug},
+        )
+    else:
+        cur.execute(
+            "SELECT manufacturer_slug AS slug, manufacturer_name AS name, "
+            "count(*) AS fleet_total, "
+            "count(*) FILTER (WHERE canonical_status <> 'DECAYED') AS fleet_on_orbit "
+            "FROM v_bus_sat WHERE bus_slug = %(slug)s AND manufacturer_slug IS NOT NULL "
+            "GROUP BY 1, 2 ORDER BY fleet_total DESC, slug LIMIT 15",
+            {"slug": slug},
+        )
+    return cur.fetchall()
+
+
+# "Boeing Company", "OHB System AG": what a company is in law, at the end of its name
+_FORM = re.compile(r"(?:[\s,]+(?:inc|corp|corporation|co|company|ltd|limited|llc|plc|gmbh|ag|se|sa|sas|spa"
+                   r"|srl|bv|nv|ab|as|oy|pty|pte)\b\.?)+\Z", re.IGNORECASE)
+
+
+def full_name(cur, benchmark: dict) -> str | None:
+    """A maker's name in full, which its page has beside the short one that the boards list: "HEC"
+    says little. None where that tells nothing more, and for a bus model."""
+    code, short = benchmark.get("manufacturer_group_code"), benchmark["name"]
+    if not code:
+        return None
+    cur.execute("SELECT org.short_name, org.name, org.e_name FROM (SELECT %s::text AS code) c "
+                f"{ORG_JOIN.format(code='c.code')}", (code,))
+    full = next(iter(company_names(short, cur.fetchone())), short)
+    return None if norm_name(_FORM.sub("", full)) == norm_name(short) else full
+
+
 def detail_payload(db, slug: str, kind: str | None = None) -> dict:
     found = _find_group(db, slug, kind)
     if found is None:
@@ -441,16 +484,10 @@ def detail_payload(db, slug: str, kind: str | None = None) -> dict:
     slug_col = _GROUPS[k]["slug_col"]
 
     with db.cursor() as cur:
+        parts = constituents(cur, k, slug)
+        in_full = full_name(cur, benchmark)
+        orgs = []
         if k == "manufacturer":
-            # Constituents: this manufacturer's bus models, then its constituent GCAT orgs.
-            cur.execute(
-                "SELECT bus_slug AS slug, bus_model AS name, count(*) AS fleet_total, "
-                "count(*) FILTER (WHERE canonical_status <> 'DECAYED') AS fleet_on_orbit "
-                "FROM v_bus_sat WHERE manufacturer_slug = %(slug)s AND bus_slug IS NOT NULL "
-                "GROUP BY 1, 2 ORDER BY fleet_total DESC, slug LIMIT 15",
-                {"slug": slug},
-            )
-            constituents = cur.fetchall()
             cur.execute(
                 "SELECT o.*, org.short_name, org.name, org.e_name FROM ("
                 "SELECT manufacturer_code AS code, manufacturer_org_name AS org_name, "
@@ -464,17 +501,6 @@ def detail_payload(db, slug: str, kind: str | None = None) -> dict:
             for org in orgs:  # "LMSC" beside the code LMSC says nothing
                 own = {key: org.pop(key) for key in ("short_name", "name", "e_name")}
                 org["org_name"] = next(iter(company_names(org["org_name"], own)), None)
-        else:
-            cur.execute(
-                "SELECT manufacturer_slug AS slug, manufacturer_name AS name, "
-                "count(*) AS fleet_total, "
-                "count(*) FILTER (WHERE canonical_status <> 'DECAYED') AS fleet_on_orbit "
-                "FROM v_bus_sat WHERE bus_slug = %(slug)s AND manufacturer_slug IS NOT NULL "
-                "GROUP BY 1, 2 ORDER BY fleet_total DESC, slug LIMIT 15",
-                {"slug": slug},
-            )
-            constituents = cur.fetchall()
-            orgs = []
 
         cur.execute(
             f"SELECT satellite_id, norad_id, cospar_id, canonical_name, canonical_status, "
@@ -584,7 +610,8 @@ def detail_payload(db, slug: str, kind: str | None = None) -> dict:
     return {
         "kind": k,
         "benchmark": benchmark,
-        "constituents": constituents,
+        "full_name": in_full,
+        "constituents": parts,
         "orgs": orgs,
         "satellites_sample": satellites_sample,
         "participation": participation,

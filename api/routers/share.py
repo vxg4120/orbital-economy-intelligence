@@ -69,12 +69,13 @@ def _missing() -> Response:
                     headers={"cache-control": "public, max-age=300"})
 
 
-def _card(page: str, if_none_match: str | None) -> Response:
+def _card(page: str, query: str, if_none_match: str | None) -> Response:
     routes = _routes()
     m = seo.match(routes, "/" + page)
     if m is None:
         return _missing()
-    entity = entity_head.lookup(m.route.pattern, m.params, routes.origin, routes.site_name)
+    entity = entity_head.lookup(m.route.pattern, entity_head.named(m, query), routes.origin,
+                                routes.site_name)
     if entity is seo.NOT_FOUND:
         return _missing()
     if isinstance(entity, seo.Moved):
@@ -102,5 +103,5 @@ async def page_card(page: str, request: Request) -> Response:
         limiter = anyio.CapacityLimiter(_THREADS)
         _limiter.set(limiter)
     return await anyio.to_thread.run_sync(
-        _card, page, request.headers.get("if-none-match"), limiter=limiter
+        _card, page, request.url.query, request.headers.get("if-none-match"), limiter=limiter
     )

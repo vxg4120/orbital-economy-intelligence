@@ -38,7 +38,8 @@ DRAWN = [
     _drawn("/", ["/api/stories"], "<h1>What’s new</h1>", ("/assets/O-1.js",)),
     _drawn("/operators", ["/api/operators?limit=100&sort=fleet"], "<h1>Operators</h1>"),
     _drawn("/operators/:operatorId", ["/api/operators/:operatorId"], "<h1>{name}</h1>"),
-    _drawn("/buses/:slug", ["/api/buses/:slug?kind=:kind"], "<h1></h1>"),
+    _drawn("/buses/:slug", ["/api/buses/:slug?kind=:kind"], "<h1>{name}</h1>"),
+    _drawn("/review/:caseId", ["/api/review/cases/:caseId"], "<h1></h1>"),
     _drawn("*", [], "<h1>Nothing here</h1><p>{name}</p>"),
 ]
 
@@ -210,7 +211,7 @@ def site(monkeypatch):
     from api.main import app
 
     def lookup(pattern, params, origin, site_name):
-        ident = next(iter(params.values()), None)
+        ident = [*params.values()][-1] if params else None  # what a query says is ahead of it
         if ident == "404":
             return seo.NOT_FOUND
         if ident == "1" or pattern.startswith("/changes"):
@@ -237,11 +238,13 @@ def test_the_built_site_draws_every_page(site):
 
 
 @pytest.mark.parametrize("path, heading, view, shows", [
-    ("/", "What's happening in orbit", "Overview", "page"),
+    ("/", "What’s happening in orbit", "Overview", "page"),
     ("/conflicts?tab=decay", "Conflicts", "Conflicts", "head"),
     ("/operators/", "Operators", "Operators", "page"),
     ("/operators/1", "SpaceX", "Operators", "page"),
     ("/resolver/1", "SpaceX", "Resolver", "page"),
+    ("/buses/1", "SpaceX", "Buses", "page"),
+    ("/buses/1?kind=manufacturer", "SpaceX", "Buses", "head"),
     ("/changes/2026-12-12", "What changed on SpaceX", "Changes", "page"),
     ("/no/such/page", "Page not found", "NotFound", "page"),
 ])
@@ -264,6 +267,7 @@ def test_the_built_site_names_the_address_that_is_unknown(site):
 @pytest.mark.parametrize("path, status, asks", [
     ("/operators/404", 404, ["/api/stats"]),
     ("/resolver/404", 404, ["/api/stats"]),
+    ("/buses/404?kind=bus", 404, ["/api/stats"]),
     # the database has not answered: the app may have more luck
     ("/operators/2", 200, ["/api/operators/2", "/api/stats"]),
 ])

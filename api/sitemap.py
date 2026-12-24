@@ -4,8 +4,9 @@ Caddy used to answer /sitemap.xml for this host with a literal that spelled the 
 domain move could leave every <loc> pointing at the old host. The app now writes it from
 ``web/public/seo-routes.json``: every indexable section of the table (a route with no required
 id and no ``noindex``, in table order, with the ``changefreq`` and ``priority`` the entry gives),
-then the entity pages worth a crawler's time: every active payload's Resolver card and every
-operator that owns at least one payload. Debris, rocket bodies and dead payloads stay out; they
+then the entity pages worth a crawler's time: every active payload's Resolver card, every
+operator that owns at least one payload, and every company and bus model with enough payloads to be
+on the leaderboards. Debris, rocket bodies and dead payloads stay out; they
 are reachable from those pages, and tens of thousands of near-empty cards would only dilute the
 crawl. So do the owners that are a country code or a placeholder and no operator.
 
@@ -13,7 +14,7 @@ A sitemap file holds at most 50,000 URLs. Past ``CHUNK`` the response becomes a 
 naming ``/sitemap-1.xml`` .. ``/sitemap-N.xml``; below it, ``/sitemap.xml`` is the one urlset and
 the numbered files 404.
 
-The entity list comes from two indexed reads, kept warm on the api.cache timer: it only moves
+The entity list comes from three reads, kept warm on the api.cache timer: it only moves
 when the nightly rebuilds the graph.
 """
 
@@ -26,6 +27,7 @@ from xml.sax.saxutils import escape
 import psycopg
 
 from api import cache
+from api.routers.buses import METHODOLOGY
 from api.seo import Routes, section_paths
 
 log = logging.getLogger(__name__)
@@ -58,6 +60,18 @@ WHERE so.role = 'owner' AND so.valid_to IS NULL AND s.object_type = 'PAYLOAD'
 ORDER BY so.operator_id
 """
 
+# The addresses of the companies and the bus models as api/bus_head.py gives them out: a bus that
+# shares its slug with a company, however small, has its kind in the address.
+_BUSES_SQL = """
+SELECT '/buses/' || manufacturer_slug
+FROM v_bus_benchmarks_manufacturer WHERE fleet_total >= %(floor)s
+UNION ALL
+SELECT '/buses/' || b.bus_slug || CASE WHEN EXISTS (
+    SELECT 1 FROM satellite_bus m WHERE m.manufacturer_slug = b.bus_slug) THEN '?kind=bus' ELSE '' END
+FROM v_bus_benchmarks_bus b WHERE b.fleet_total >= %(floor)s
+ORDER BY 1
+"""
+
 
 @dataclass(frozen=True)
 class Entry:
@@ -67,14 +81,17 @@ class Entry:
 
 
 def entity_entries(db) -> list[Entry]:
-    """The entity pages: active payloads, then operators that own a payload."""
+    """The entity pages: active payloads, operators that own a payload, then companies and buses."""
     with db.cursor() as cur:
         cur.execute(_ACTIVE_PAYLOADS_SQL)
         sats = [_first(r) for r in cur.fetchall()]
         cur.execute(_OPERATORS_SQL)
         ops = [_first(r) for r in cur.fetchall()]
+        cur.execute(_BUSES_SQL, {"floor": METHODOLOGY["cohort_minimum"]})
+        buses = [_first(r) for r in cur.fetchall()]
     return ([Entry(f"/resolver/{i}", "weekly") for i in sats]
-            + [Entry(f"/operators/{i}", "weekly") for i in ops])
+            + [Entry(f"/operators/{i}", "weekly") for i in ops]
+            + [Entry(path, "weekly") for path in buses])
 
 
 def _first(row):

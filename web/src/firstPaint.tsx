@@ -33,7 +33,7 @@ const DRAWN_AT: Readonly<Record<string, { address: string; says?: string; named?
   "/resolver/:satelliteId": { address: "/resolver/1", named: true },
   "/operators/:operatorId": { address: "/operators/1", named: true },
   "/review/:caseId": { address: "/review/1" },
-  "/buses/:slug": { address: "/buses/x" },
+  "/buses/:slug": { address: "/buses/x", named: true },
   "/changes/:night": { address: "/changes/2026-12-22", says: fullDate("2026-12-22") },
   "*": { address: "/no/such/page", says: "/no/such/page" },
 };

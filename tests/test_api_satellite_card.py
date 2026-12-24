@@ -338,6 +338,9 @@ def test_the_card_names_the_company_that_built_it_not_only_its_group(org, group,
     ("LMSC", ("LMSC", "Lockheed Missiles and Space Co", None), ["Lockheed Missiles and Space Co", "LMSC"]),
     ("OEI-B", ("OEI-B", "Рос Тест", "Roskosmos Test Org"), ["Roskosmos Test Org", "OEI-B", "Рос Тест"]),
     ("A\\'ero", ("A\\'ero", "A\\'erospatiale, ", ""), ["Aérospatiale", "Aéro"]),
+    # GCAT has the English name of many whose own is in another language
+    ("ZzK", ("ZzK", "Zz Keji Gongsi", "Zz Technology Company"),
+     ["Zz Technology Company", "Zz Keji Gongsi", "ZzK"]),
     # one that this site gives it stays
     ("ISRO Satellite Centre, Bangalore", ("ISAC", "ISRO Space Applications Centre", None),
      ["ISRO Satellite Centre, Bangalore", "ISAC", "ISRO Space Applications Centre"]),
@@ -357,6 +360,7 @@ def test_a_maker_goes_by_its_english_name_as_an_operator_does(monkeypatch):
     monkeypatch.setitem(ENGLISH_NAMES, "Zz Weixing Gongsi", "Zz Satellite Company")
     org = {"short_name": "ZzW", "name": "Zz Weixing Gongsi", "e_name": None}
     assert company_names("ZzW", org) == ["Zz Satellite Company", "Zz Weixing Gongsi", "ZzW"]
+    assert company_names("ZzW", org | {"e_name": "Zz Sat Co"})[0] == "Zz Satellite Company"
     assert company_names("Zz of Test City", org)[0] == "Zz of Test City"  # one that this site gives it
     sold = {"canonical_name": "Zz Group", "code": "ZZT3", **org}
     assert satellites.credited(sold) == "Zz Satellite Company (counted under Zz Group)"

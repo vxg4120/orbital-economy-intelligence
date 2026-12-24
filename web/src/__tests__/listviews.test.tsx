@@ -286,6 +286,8 @@ describe("the bus leaderboard", () => {
 
   it("is of the kind of the open cohort when the address names none", async () => {
     await open("/buses/spx");
+    // the title that the server wrote into the page (api/bus_head.py)
+    expect(document.title).toBe("SpaceX · Satellite manufacturer · Orbital Economy Terminal");
     const up = () => all("a").find((a) => a.className === "vhead__up")!;
     expect([up().textContent, up().getAttribute("href")]).toEqual(["Every manufacturer", "/buses"]);
     await navigate("/buses/a2100?kind=bus&sort=name");

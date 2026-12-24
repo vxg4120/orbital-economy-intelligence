@@ -18,7 +18,7 @@ import type {
 import { useApi } from "../hooks/useApi";
 import { useListParams, writeList } from "../hooks/useListParams";
 import { useSearchBox } from "../hooks/useSearchBox";
-import { SITE_NAME, useDocumentTitle } from "../seo";
+import { busTitle, useDocumentTitle } from "../seo";
 import { fmtDate, fmtInt, fmtNum, fmtPct } from "../lib/format";
 import { naturalDir } from "../lib/busSort";
 import { Panel } from "../components/Panel";
@@ -95,8 +95,7 @@ export function Buses() {
   );
   // right after a pick it is still the cohort before, for one render
   const open = detail.data?.asked === asked ? detail.data : null;
-  const cohortName = open?.benchmark.name;
-  useDocumentTitle(cohortName ? `${cohortName} · Bus benchmarks · ${SITE_NAME}` : undefined);
+  useDocumentTitle(open ? busTitle(open.benchmark.name, open.kind) : undefined);
 
   const sortSpec: SortSpec = { key: `sort:${sort}`, dir };
   const onSort = (key: string) => list.sortBy(key.replace("sort:", "") as typeof sort);
@@ -384,7 +383,7 @@ export function Buses() {
 
 /** One cohort, from its name to its monthly record. While it is on its way its frame is there
     already, with its name if anything knows it. */
-function BusPage({
+export function BusPage({
   detail,
   slug,
   name,
@@ -403,6 +402,7 @@ function BusPage({
   const its = detail?.kind ?? kind;
   const b = detail?.benchmark;
   const retired = detail?.retired;
+  const other = detail?.also_exists_as;
   return (
     <>
       <header className="vhead">
@@ -419,6 +419,7 @@ function BusPage({
             {b && detail.kind === "bus" && b.primary_manufacturer ? (
               <span className="badge">{b.primary_manufacturer}</span>
             ) : null}
+            {detail?.full_name ? <span>{detail.full_name}</span> : null}
             {detail ? (
               <span className="hint">
                 slug {slug} · methodology v
@@ -426,6 +427,12 @@ function BusPage({
               </span>
             ) : null}
           </div>
+          {other ? (
+            <p className="idhead__note">
+              The {other.kind === "bus" ? "bus model" : "manufacturer"}{" "}
+              <Link to={`/buses/${other.slug}?kind=${other.kind}`}>{other.name}</Link> has its own page.
+            </p>
+          ) : null}
         </div>
         <Link className="vhead__up" to={its === kind ? board : `/buses?kind=${its}`}>
           {its === "bus" ? "Every bus model" : "Every manufacturer"}

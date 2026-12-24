@@ -46,7 +46,6 @@ const PARTS: Record<string, string> = {
   caseId: "12",
   slug: "spx",
   night: "2026-12-12",
-  kind: "manufacturer",
 };
 const fill = (text: string) => text.replace(/:(\w+)/g, (_, part: string) => PARTS[part]);
 const at = (path: string) => (path === "*" ? "/nothing/here" : fill(path));
@@ -153,6 +152,7 @@ describe("what the build draws", () => {
     expect(named.map((p) => p.path)).toEqual([
       "/resolver/:satelliteId",
       "/operators/:operatorId",
+      "/buses/:slug",
       "/changes/:night",
       "*",
     ]);
@@ -161,6 +161,10 @@ describe("what the build draws", () => {
 
   it("tells nothing of the address it was drawn at", () => {
     for (const p of drawn) expect(p.html).not.toMatch(/2026|\/no\/such|\/buses\/x|resolver\/1"|review\/1"/);
+  });
+
+  it("gives no time, for it would be that of the build", () => {
+    for (const p of drawn) expect(p.html).toContain(">····-··-·· ··:··:··<");
   });
 
   it("brings a phone's strip of views to the open one, by itself", () => {
@@ -177,6 +181,7 @@ describe("the name of what a page is about", () => {
   it.each([
     ["/resolver/25544", "ISS (ZARYA)", ".idhead__name"],
     ["/operators/7", "SpaceX & <Co>", ".vhead__title"],
+    ["/buses/spx", "SpaceX", ".vhead__title"],
   ])("is what the server calls it, at %s", async (address, name, heading) => {
     window.history.replaceState(null, "", address);
     globalThis.firstName = name;
@@ -197,9 +202,39 @@ describe("the name of what a page is about", () => {
     );
     expect(host.querySelector(heading)!.textContent).toBe(name);
     const escaped = name.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
-    const { html } = page(address.replace("25544", ":satelliteId").replace("7", ":operatorId"));
+    const { html } = page(address.replace("25544", ":satelliteId").replace("7", ":operatorId").replace("spx", ":slug"));
     expect(looks(host.firstElementChild!)).toBe(looks(html.replace(NAME, escaped)));
     await react.act(async () => own.unmount());
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("is that of the address that was opened, and of no other", async () => {
+    window.history.replaceState(null, "", "/buses/iceye/?kind=bus&sort=name");
+    globalThis.firstName = "ICEYE bus";
+    vi.resetModules();
+    const react = await import("react");
+    const { createRoot } = await import("react-dom/client");
+    const { MemoryRouter: Router } = await import("react-router-dom");
+    const { Name } = await import("../components/Name");
+    const said = (address: string) => {
+      const own = createRoot(host.appendChild(document.createElement("div")));
+      react.act(() =>
+        own.render(
+          <Router initialEntries={[address]}>
+            <Name />
+          </Router>,
+        ),
+      );
+      const text = host.lastElementChild!.textContent;
+      react.act(() => own.unmount());
+      return text;
+    };
+    expect(said("/buses/iceye?kind=bus")).toBe("ICEYE bus");
+    expect(said("/buses/iceye?page=2&kind=bus")).toBe("ICEYE bus");
+    // the company of the same slug, and the plain address, which opens it
+    expect(said("/buses/iceye?kind=manufacturer")).toBe("");
+    expect(said("/buses/iceye")).toBe("");
+    expect(said("/buses/umbra?kind=bus")).toBe("");
     window.history.replaceState(null, "", "/");
   });
 });
@@ -225,19 +260,22 @@ describe("what the page asks for ahead", () => {
     "/filings": ["/api/filings/methodology"],
   };
 
-  it.each(Object.keys(PAGES))("is what %s asks for first", async (path) => {
-    const fetched: string[] = [];
-    vi.stubGlobal("fetch", (url: string) => {
-      fetched.push(url);
-      return never();
-    });
-    const ahead = page(path).asks.map(fill);
-    window.firstData = Object.fromEntries(ahead.map((url) => [url, never()]));
-    const query = path === "/buses/:slug" ? "?kind=manufacturer" : "";
-    await act(async () => root.render(app(at(path) + query)));
-    expect(Object.keys(window.firstData)).toEqual([]); // every answer has been taken
-    expect(fetched).toEqual(later[path] ?? []);
-  });
+  it.each([...Object.keys(PAGES).map((path) => [path, ""]), ["/buses/:slug", "?kind=bus"]])(
+    "is what %s%s asks for first",
+    async (path, query) => {
+      const fetched: string[] = [];
+      vi.stubGlobal("fetch", (url: string) => {
+        fetched.push(url);
+        return never();
+      });
+      // the address's own parameters go along, where it has them (api/first_paint.py, _urls)
+      const ahead = page(path).asks.map((ask) => fill(ask.replace("?kind=:kind", query)));
+      window.firstData = Object.fromEntries(ahead.map((url) => [url, never()]));
+      await act(async () => root.render(app(at(path) + query)));
+      expect(Object.keys(window.firstData)).toEqual([]); // every answer has been taken
+      expect(fetched).toEqual((later[path] ?? []).map((url) => (query ? url.replace("manufacturer", "bus") : url)));
+    },
+  );
 });
 
 describe("the frame around every page", () => {
