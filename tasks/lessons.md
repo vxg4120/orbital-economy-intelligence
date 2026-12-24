@@ -65,3 +65,21 @@ code, but the push happened before I knew that.)
   into a test against a database is cleaned up after, or the next test fails for it.
 - A rehearsal has to say which version it runs and at what hour. One was refused because the nightly was near, and
   that was right.
+
+
+## 2026-12-24: what pages that others change taught
+- A comparison that finds no difference has to show as well that what it compared was there. Two walks agreed in every
+  state while the app was gone from both pages.
+- A random walk tests only what it gets to. Ours showed each change in the untranslated twin first, and that alone made
+  the page listen in time. Count how often the case that a walk is for comes up in it, and give it a page that is wrong.
+- What is read after every single change of a list costs the square of its length. Read it once at the end, and measure
+  with a list ten times as long as today's: 100 rows show nothing, 5,000 took three seconds.
+- Who calls a function that others call too is better read from the caller's own books than guessed from the call. React
+  flags what it puts in and lists what it takes out before it does either.
+- Where we answer to what others do and they answer to what we do, a write that changes nothing has to count for
+  nothing, or the two go on for ever. Translators and annotation tools had all passed; the three lines with which
+  people replace a word for themselves stopped every page. Try the crudest tool on every page as well.
+- Who undoes what somebody else has done waits until they are through. Done inside one of their calls, it took the
+  nodes away that they were just working with, and they put their words beside ours.
+- What a browser's engine does on paper is not what it does on the screen: Safari's asks the window how wide the sheet
+  is, Firefox moves a grid on as a whole. Print each page in each engine and look for words that lie over others.
