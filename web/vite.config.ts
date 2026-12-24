@@ -80,7 +80,8 @@ export default defineConfig({
   plugins: [react(), firstPaint()],
   // A test that mounts a whole page takes a second on a free machine and can pass the default limit
   // of five on a busy one, where the next test then trips over what it had left behind.
-  test: { testTimeout: 20_000 },
+  // A style sheet is empty for a test, unless that asks for its text.
+  test: { testTimeout: 20_000, css: { include: /\.css\?raw$/ } },
   server: {
     port: 5173,
     proxy: {

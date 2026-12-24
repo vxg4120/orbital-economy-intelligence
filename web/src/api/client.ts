@@ -135,7 +135,10 @@ function ask(url: string, init: RequestInit): Promise<Response> {
 }
 
 const realGet = <T,>(path: string, params?: Record<string, string | number>): Promise<T> =>
-  whileHere(() => getOnce<T>(path, params));
+  whileHere(
+    () => getOnce<T>(path, params),
+    (error) => error instanceof ApiError && error.status >= 400,
+  );
 
 async function getOnce<T>(path: string, params: Record<string, string | number> = {}): Promise<T> {
   const wants = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)])).toString();

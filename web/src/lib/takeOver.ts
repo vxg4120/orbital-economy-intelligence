@@ -34,8 +34,9 @@ export function watch(root: HTMLElement): void {
 
 /** `then` waits for what the change would break. A click that has begun in the drawing comes to nothing
     when that goes away under it, so its end is waited for: two seconds at most, for a browser may miss
-    it. And a number that is being typed can end in "-" or ".", which no script gets to see, so there it
-    is the next pause. */
+    it. A number that is being typed can end in ".", which no script gets to see, so there it is the
+    next pause. And one that has only begun, with "-", cannot be handed over at all: it gets ten
+    seconds to become one. */
 export function whenAtRest(root: HTMLElement, then: () => void): void {
   const since = performance.now();
   let typed = since;
@@ -43,7 +44,8 @@ export function whenAtRest(root: HTMLElement, then: () => void): void {
   const look = () => {
     const now = performance.now();
     const pressing = now - since < 2000 && root.querySelector(":active");
-    const typing = now - typed < 700 && root.querySelector("[type=number]:focus");
+    const number = root.querySelector<HTMLInputElement>("[type=number]:focus");
+    const typing = number && now - typed < (number.validity.badInput ? 10_000 : 700);
     if (pressing || typing) setTimeout(look, 50);
     else then();
   };

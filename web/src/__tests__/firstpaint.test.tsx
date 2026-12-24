@@ -12,6 +12,7 @@ import { fmtInt } from "../lib/format";
 import { lazyView } from "../lib/lazyView";
 import { takeOver, watch } from "../lib/takeOver";
 import { PAGES } from "../pages";
+import theme from "../theme.css?raw";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -183,6 +184,18 @@ describe("what the build draws", () => {
       return host.querySelectorAll(main).length === 1 && host.querySelector(more) !== null;
     });
     expect(pages.map((p) => p.path)).toEqual(["/", "/operators/:operatorId", "/buses/:slug"]);
+  });
+
+  it("has room for it, and nothing after it, or the browser holds on to that and takes the reader along", () => {
+    const rules = Object.assign(document.createElement("style"), { textContent: theme });
+    document.head.append(rules);
+    host.innerHTML = page("/").html;
+    const main = host.querySelector(".view > .ahead")!;
+    expect(parseFloat(getComputedStyle(main).minHeight)).toBe(2 * window.innerHeight);
+    const shown = [...main.parentElement!.children].filter((el) => getComputedStyle(el).display !== "none");
+    expect(shown[shown.length - 1]).toBe(main);
+    expect(shown.length).toBeGreaterThan(1);
+    rules.remove();
   });
 
   it("brings a phone's strip of views to the open one, by itself", () => {
@@ -408,6 +421,14 @@ describe("an answer that the page has asked for ahead", () => {
     const asked = ask().catch((e: Error) => e.message);
     await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
     expect(await asked).toBe("No answer from the API within 30s for /audit/summary");
+  });
+
+  it.each([404, 503])("tells a %d at once to a reader who seems to be leaving: the link was a file", async (status) => {
+    vi.stubGlobal("fetch", async () => (fetched++, new Response("", { status })));
+    window.dispatchEvent(new Event("beforeunload"));
+    await expect(ask()).rejects.toThrow(String(status));
+    expect(fetched).toBe(1);
+    window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
   });
 
   it("is no fault when the reader has set out for another page, and is asked for when they are back", async () => {

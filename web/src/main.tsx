@@ -4,7 +4,6 @@ import { BrowserRouter } from "react-router-dom";
 import App from "./App";
 import { fetchAhead } from "./lib/fetchAhead";
 import { leaveSearchOnEnter, reachScrollers } from "./lib/keyboard";
-import { reloading } from "./lib/newVersion";
 import { ignoreSecondClick } from "./lib/secondClick";
 import { takeOver, whenAtRest } from "./lib/takeOver";
 import { outliveTranslation } from "./lib/translated";
@@ -27,7 +26,6 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | 
   }
 
   render() {
-    if (this.state.error && reloading) return null;
     if (this.state.error) {
       return (
         <div className="fault" role="alert">

@@ -14,7 +14,7 @@ function Plot() {
 
 /** What the browser says of the element: 500 px wide at first, then whatever `resize` tells it. */
 function stubSize() {
-  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(500);
+  const measured = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(500);
   const watching = new Set<(w: number) => void>();
   vi.stubGlobal(
     "ResizeObserver",
@@ -27,7 +27,7 @@ function stubSize() {
       disconnect = () => watching.delete(this.tell);
     },
   );
-  return { watching, resize: (w: number) => act(() => watching.forEach((tell) => tell(w))) };
+  return { watching, measured, resize: (w: number) => act(() => watching.forEach((tell) => tell(w))) };
 }
 
 /** As a browser does it, without React's help for tests: it lays the page out right after the event,
@@ -72,5 +72,29 @@ describe("useWidth", () => {
     act(() => void window.dispatchEvent(new Event("afterprint")));
     expect(box.textContent).toBe("500"); // what the element measures now
     act(() => root.unmount());
+  });
+
+  it("has its width back once the paper's rules are gone, which Firefox tells later than the end of the print", () => {
+    const rules = new Set<(e: { matches: boolean }) => void>();
+    const media = {
+      addEventListener: (_: string, tell: (e: { matches: boolean }) => void) => rules.add(tell),
+      removeEventListener: (_: string, tell: (e: { matches: boolean }) => void) => rules.delete(tell),
+    };
+    vi.stubGlobal("matchMedia", (what: string) => what === "print" && media);
+    const paper = (matches: boolean) => act(() => rules.forEach((tell) => tell({ matches })));
+    const { measured } = stubSize();
+    const box = document.createElement("div");
+    const root = createRoot(box);
+    act(() => root.render(<Plot />));
+    print();
+    measured.mockReturnValue(1_250); // as it stands on the sheet
+    paper(true);
+    expect(box.textContent).toBe("500");
+    act(() => void window.dispatchEvent(new Event("afterprint")));
+    measured.mockReturnValue(500);
+    paper(false);
+    expect(box.textContent).toBe("500");
+    act(() => root.unmount());
+    expect(rules.size).toBe(0);
   });
 });

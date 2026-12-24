@@ -6,17 +6,11 @@ import shell from "../../index.html?raw";
 const app = vi.hoisted(() => ({
   view: () => "the app" as string,
   load: async (): Promise<unknown> => undefined,
-  reloading: false,
   ahead: 0,
 }));
 vi.mock("../App", () => ({ default: () => <p>{app.view()}<input /></p> }));
 vi.mock("../pages", () => ({ pageAt: () => ({ View: { load: () => app.load() } }) }));
 vi.mock("../lib/fetchAhead", () => ({ fetchAhead: () => app.ahead++ }));
-vi.mock("../lib/newVersion", () => ({
-  get reloading() {
-    return app.reloading;
-  },
-}));
 
 let host: HTMLElement;
 let listening: [string, EventListener, AddEventListenerOptions][];
@@ -48,7 +42,7 @@ beforeEach(() => {
     listening.push([type, listener as EventListener, options as AddEventListenerOptions]);
     listen(type, listener as EventListener, options as AddEventListenerOptions);
   });
-  Object.assign(app, { view: () => "the app", load: async () => undefined, reloading: false, ahead: 0 });
+  Object.assign(app, { view: () => "the app", load: async () => undefined, ahead: 0 });
 });
 afterEach(() => {
   for (const listener of listening) window.removeEventListener(...listener);
@@ -103,7 +97,7 @@ describe("the start of the app", () => {
     await vi.advanceTimersByTimeAsync(0);
   };
 
-  it("waits for a pause while a number is typed: no script gets to see a \"-\" or a \".\" at its end", async () => {
+  it("waits for a pause while a number is typed: no script gets to see a \".\" at its end", async () => {
     const field = host.querySelector("input")!;
     field.type = "number";
     field.focus();
@@ -113,6 +107,25 @@ describe("the start of the app", () => {
       field.dispatchEvent(new Event("input", { bubbles: true }));
     }
     await vi.advanceTimersByTimeAsync(600);
+    expect(host.textContent).toBe("the drawing");
+    await vi.advanceTimersByTimeAsync(200);
+    expect(host.textContent).toBe("the app");
+  });
+
+  it.each([
+    ["goes on", 800],
+    ["does not go on", 10_100],
+  ])("waits longer for a number that has only begun, with a \"-\", until its reader %s", async (how, then) => {
+    const field = host.querySelector("input")!;
+    field.type = "number";
+    field.focus();
+    // jsdom does not know of it
+    const validity = vi.spyOn(field, "validity", "get").mockReturnValue({ badInput: true } as ValidityState);
+    await startOnClock();
+    await vi.advanceTimersByTimeAsync(9_900);
+    if (how === "goes on") validity.mockReturnValue({ badInput: false } as ValidityState);
+    field.dispatchEvent(new Event("input", { bubbles: true })); // "-3", or "-."
+    await vi.advanceTimersByTimeAsync(then - 200);
     expect(host.textContent).toBe("the drawing");
     await vi.advanceTimersByTimeAsync(200);
     expect(host.textContent).toBe("the app");
@@ -156,24 +169,14 @@ describe("the start of the app", () => {
 });
 
 describe("a fault that nothing in the app has caught", () => {
-  const fail = async (reloading: boolean) => {
+  it("is shown in place of an empty page, with a way out", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     app.view = () => {
-      throw new Error("no such file");
+      throw new Error("x is not a function");
     };
-    app.reloading = reloading;
     await start();
-  };
-
-  it("is shown in place of an empty page, with a way out", async () => {
-    await fail(false);
-    await vi.waitFor(() => expect(host.querySelector("[role=alert]")!.textContent).toContain("no such file"));
+    await vi.waitFor(() => expect(host.querySelector("[role=alert]")!.textContent).toContain("x is not a function"));
     expect(host.querySelector("button")!.textContent).toContain("Reload");
-  });
-
-  it("is not shown while the page is loaded anew because of it", async () => {
-    await fail(true);
-    await shows("");
   });
 });
 
@@ -261,6 +264,20 @@ describe("a page whose app does not come", () => {
     expect(text().textContent).toContain("Operators");
     expect(reload).not.toHaveBeenCalled();
     vi.useRealTimers();
+  });
+
+  it("is loaded anew for a reader who comes back to it: Safari does not go on with what it has stopped", () => {
+    const shown = (persisted: boolean) =>
+      window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted }));
+    open();
+    shown(false);
+    expect(reload).not.toHaveBeenCalled();
+    shown(true);
+    shown(true); // each time, for nobody comes back without having left
+    expect(reload).toHaveBeenCalledTimes(2);
+    delete document.getElementById("root")!.dataset.drawn; // the app is there
+    shown(true);
+    expect(reload).toHaveBeenCalledTimes(2);
   });
 
   it("waits for the text when the script was lost before that was there", () => {

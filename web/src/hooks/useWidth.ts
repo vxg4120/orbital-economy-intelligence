@@ -23,6 +23,10 @@ export function useWidth<T extends HTMLElement>() {
     const toPaper = () => flushSync(() => setWidth((w) => Math.min(w, PAPER_W)));
     window.addEventListener("beforeprint", toPaper);
     window.addEventListener("afterprint", measure);
+    // Firefox says `afterprint` while the page is still laid out for the paper
+    const print = window.matchMedia?.("print");
+    const toScreen = (e: MediaQueryListEvent) => void (e.matches || measure());
+    print?.addEventListener("change", toScreen);
     const ro =
       typeof ResizeObserver === "undefined"
         ? null
@@ -35,6 +39,7 @@ export function useWidth<T extends HTMLElement>() {
       ro?.disconnect();
       window.removeEventListener("beforeprint", toPaper);
       window.removeEventListener("afterprint", measure);
+      print?.removeEventListener("change", toScreen);
     };
   }, []);
   return [ref, width] as const;

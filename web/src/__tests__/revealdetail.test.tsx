@@ -219,6 +219,17 @@ describe("useRevealDetail", () => {
     expect(scrolls).toHaveLength(1);
   });
 
+  it.each([
+    ["50 px are a step of the reader's", 50, 0],
+    ["5 px are not: a browser moves a page by that much itself when something above gets another height", 5, 1],
+  ])("knows who has moved the window: %s", async (_what, by, shown) => {
+    await open("/resolver/1?q=x");
+    window.scrollTo(0, by);
+    await answer("list");
+    await answer("detail 1");
+    expect(scrolls).toHaveLength(shown);
+  });
+
   it("does not either where they had scrolled before the app was there", async () => {
     window.scrollTo(0, 400);
     await open("/resolver/1?q=x");

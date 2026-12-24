@@ -142,6 +142,11 @@
     // An extension can put a script of its own into the page, and losing that one means nothing.
     var leaving = false;
     addEventListener("beforeunload", function () { leaving = true; });
+    // Safari keeps a page as its reader has left it. If the app was still on its way then, it never
+    // comes: the way back would lead to a drawing for good.
+    addEventListener("pageshow", function (event) {
+      if (event.persisted && document.querySelector("#root[data-drawn]")) location.reload();
+    });
     addEventListener("error", function (event) {
       if (event.target.type !== "module" || !/^\/assets\//.test(event.target.getAttribute("src"))) return;
       var show = function () {

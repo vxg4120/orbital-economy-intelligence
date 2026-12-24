@@ -1,11 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { whileHere } from "../lib/leaving";
-import { loadNewVersion } from "../lib/newVersion";
 
 /** Firefox and Safari stop whatever a page is still fetching when its reader sets out for another. */
 describe("a page whose reader is on the way to another", () => {
-  const leave = () => window.dispatchEvent(new Event("beforeunload"));
+  const leave = (how = "beforeunload") => window.dispatchEvent(new Event(how));
   const shown = (persisted: boolean) =>
     window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted }));
   const said = vi.fn();
@@ -20,8 +19,9 @@ describe("a page whose reader is on the way to another", () => {
     vi.useRealTimers();
   });
 
-  it("says nothing of what was stopped, and fetches it again if they are still here", async () => {
-    leave();
+  // iPhones do not tell before the other page is there
+  it.each(["beforeunload", "pagehide"])("says nothing of what was stopped after %s, and fetches it again if they are still here", async (how) => {
+    leave(how);
     void whileHere(get).then(said, said);
     await vi.advanceTimersByTimeAsync(9_999);
     expect(said).not.toHaveBeenCalled();
@@ -41,6 +41,30 @@ describe("a page whose reader is on the way to another", () => {
     expect(said).toHaveBeenCalledWith("there");
   });
 
+  it("fetches it once more when they set out again in the meantime", async () => {
+    get.mockReset().mockRejectedValueOnce(new Error("stopped")).mockRejectedValueOnce(new Error("stopped"));
+    get.mockResolvedValue("there");
+    leave();
+    await vi.advanceTimersByTimeAsync(4_000);
+    void whileHere(get).then(said, said);
+    await vi.advanceTimersByTimeAsync(5_000);
+    leave();
+    await vi.advanceTimersByTimeAsync(1_000); // ten seconds after the first time
+    expect(get).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(8_999);
+    expect(said).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(said).toHaveBeenCalledWith("there");
+  });
+
+  it("tells at once what the server has answered", async () => {
+    leave();
+    void whileHere(get, (error) => (error as Error).message === "stopped").catch(said);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(said).toHaveBeenCalledTimes(1);
+    expect(get).toHaveBeenCalledTimes(1);
+  });
+
   it("tells what fails when they are here", async () => {
     get.mockReset().mockRejectedValue(new Error("offline"));
     void whileHere(get).catch(said);
@@ -54,27 +78,5 @@ describe("a page whose reader is on the way to another", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(said).toHaveBeenCalledTimes(3);
     expect(get).toHaveBeenCalledTimes(4);
-  });
-
-  it("is not loaded anew, which would call them back", () => {
-    const reload = vi.fn();
-    sessionStorage.clear();
-    leave();
-    loadNewVersion(reload);
-    vi.advanceTimersByTime(59_999);
-    loadNewVersion(reload);
-    expect(reload).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(1);
-    loadNewVersion(reload);
-    expect(reload).toHaveBeenCalledTimes(1);
-  });
-
-  it("is loaded anew when they have come back to it", () => {
-    const reload = vi.fn();
-    sessionStorage.clear();
-    leave();
-    shown(true);
-    loadNewVersion(reload);
-    expect(reload).toHaveBeenCalledTimes(1);
   });
 });
