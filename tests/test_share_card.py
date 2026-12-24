@@ -46,9 +46,9 @@ SPACEX = {"operator_id": 3, "canonical_name": "SpaceX", "country": "US",
 STARLINK = json.loads((_ROOT / "web/src/api/fixtures/starlink.json").read_text(encoding="utf-8"))
 
 
-def _sat(conflicts=(), owner="NASA", how="reentered", known="day", **over):
+def _sat(conflicts=(), owner="NASA", how="reentered", known="day", doubt=None, **over):
     return share_card.satellite_card({**ISS, **over}, list(conflicts), owner=owner, how=how,
-                                     known=known, today=TODAY)
+                                     known=known, doubt=doubt, today=TODAY)
 
 
 def _op(**over):
@@ -111,6 +111,18 @@ def test_a_card_says_what_became_of_it_no_more_exactly_than_it_is_known(
     assert said in alt(card)
 
 
+def test_a_doubt_about_the_end_stands_where_the_catalogs_do_not_contradict_each_other():
+    gone = {"canonical_status": "DECAYED", "decay_date": dt.date(1986, 11, 13),
+            "how": "broke up in orbit", "doubt": "SATCAT still lists it in orbit"}
+    card = _sat(**gone)
+    assert (card.note, card.disagrees) == ("SATCAT still lists it in orbit", True)
+    assert alt(card).endswith("; broke up on Nov 13, 1986. SATCAT still lists it in orbit.")
+    # it comes first, and what else is in dispute stands behind it where the line has room for all
+    assert _sat(["name"], **gone).note == (
+        "SATCAT still lists it in orbit, and the catalogs disagree on its name")
+    assert _sat(["name", "owner"], **gone).note == "SATCAT still lists it in orbit"
+
+
 def test_a_satellite_gone_without_a_date_is_no_longer_in_orbit():
     card = _sat(canonical_status="DECAYED", how=None, known=None)
     assert (card.status, [f.label for f in card.facts]) == (
@@ -144,6 +156,14 @@ def test_a_satellite_without_a_norad_id_says_so():
     assert [f.label for f in _sat(norad_id=None, cospar_id=None).facts][0] == "Launched"
 
 
+@pytest.mark.parametrize("country", ["United States", "United Kingdom"])
+def test_an_operators_country_and_kind_stay_together(layout, country):
+    """On the card of SpaceX "commercial" stood alone under "United States": the two were 4 px too
+    long for their place beside the status."""
+    drawn = [t for *_, t in layout(_op(country=country, operator_class="commercial"))]
+    assert f"{country} · commercial" in drawn
+
+
 def test_an_owner_too_long_to_stand_beside_the_status_gets_a_line_of_its_own(layout):
     """It was left out: the card of the James Webb Space Telescope named no owner at all."""
     def texts(owner, **over):
@@ -167,7 +187,8 @@ def test_a_note_names_as_much_as_fits_on_its_line():
     assert _sat(["some_new_thing"]).note == "The catalogs disagree on its some new thing"
     for n in range(1, 8):
         for some in itertools.combinations(share_card._NOTE_WORD, n):
-            assert len(_sat(some).note) <= share_card._NOTE_CHARS
+            for doubt in (None, "SATCAT still lists it in orbit", "Its end is uncertain in GCAT"):
+                assert len(_sat(some, doubt=doubt).note) <= share_card._NOTE_CHARS
 
 
 def test_an_operators_card_counts_its_fleet():
@@ -309,6 +330,12 @@ _AWKWARD = {
 @pytest.mark.parametrize("card", _AWKWARD.values(), ids=_AWKWARD.keys())
 def test_no_text_leaves_the_card_or_covers_another(layout, card):
     assert _collisions(layout(card())) == []
+
+
+def test_a_name_cut_after_an_abbreviation_does_not_end_in_four_dots(layout):
+    name = "Nizhegorodskiy natsional'niy issledovatel'skiy gos. univ. im. N.I. Lobacheskovo"
+    drawn = [text for *_, text in layout(_op(canonical_name=name))]
+    assert "issledovatel'skiy gos. univ. im…" in drawn
 
 
 def test_the_facts_of_a_row_are_written_in_one_size(layout):

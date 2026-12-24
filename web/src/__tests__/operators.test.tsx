@@ -5,7 +5,7 @@ import {
   OperatorDetailPanel,
   Operators,
   congestionSentences,
-  leagueMeta,
+  leagueCount,
   namedNeighbours,
 } from "../views/Operators";
 import type { OperatorDetail, OperatorsResponse } from "../api/types";
@@ -18,27 +18,25 @@ const league = (extra: Partial<OperatorsResponse>): OperatorsResponse => ({
 
 /** Audit 2026-11-13: "1,392 of 1,444 operators hold a current fleet" counted 413 operators
     with nothing left in orbit, because a fleet includes reentered objects. */
-describe("leagueMeta", () => {
+describe("leagueCount", () => {
   it("says how many operators own a cataloged object and how many still have one up", () => {
-    expect(leagueMeta("fleet", league({ with_fleet: 1392, with_on_orbit: 979 }))).toBe(
-      "sorted by fleet · 1,392 of 1,444 operators own at least one cataloged object, and 979 of them still have one in orbit.",
+    expect(leagueCount(league({ with_fleet: 1392, with_on_orbit: 979 }))).toBe(
+      "1,392 of 1,444 operators own at least one cataloged object, and 979 of them still have one in orbit.",
     );
   });
-  it("drops the in-orbit clause when an older API does not send it", () => {
-    expect(leagueMeta("active", league({ with_fleet: 1392 }))).toBe(
-      "sorted by active · 1,392 of 1,444 operators own at least one cataloged object.",
+  it("drops the in-orbit clause when an older API does not send it, and all of it before that", () => {
+    expect(leagueCount(league({ with_fleet: 1392 }))).toBe(
+      "1,392 of 1,444 operators own at least one cataloged object.",
     );
+    expect(leagueCount(league({}))).toBeNull();
   });
   it("never claims a current fleet", () => {
-    expect(leagueMeta("fleet", league({ with_fleet: 1392, with_on_orbit: 979 }))).not.toContain(
-      "current fleet",
-    );
-    expect(leagueMeta("name", null)).toBe("sorted by name");
+    expect(leagueCount(league({ with_fleet: 1392, with_on_orbit: 979 }))).not.toContain("current fleet");
   });
   it("counts what a search found, not the league", () => {
     const found = league({ total: 3, with_fleet: 2, with_on_orbit: 1 });
-    expect(leagueMeta("fleet", found, "hughes")).toBe("sorted by fleet · 3 operators match the search.");
-    expect(leagueMeta("fleet", { ...found, total: 1 }, "hughes")).toBe("sorted by fleet · 1 operator matches the search.");
+    expect(leagueCount(found, "hughes")).toBe("3 operators match the search.");
+    expect(leagueCount({ ...found, total: 1 }, "hughes")).toBe("1 operator matches the search.");
   });
 });
 
@@ -95,20 +93,20 @@ describe("the numbers of a fleet", () => {
       fleet_total: 13675, fleet_on_orbit: 11219, fleet_active: 10851,
     },
     fleet_by_status: { ACTIVE: 10851, DECAYED: 2456, PARTIAL: 290, UNKNOWN: 76, INACTIVE: 2 },
-    fleet_by_regime: { NO_ELEMENTS: 590, HEO: 29, LEO: 10600 },
+    fleet_by_regime: { NO_ELEMENTS: 588, AWAY: 2, HEO: 29, LEO: 10600 },
   });
   const text = renderDetail(spacex).replace(/<[^>]+>/g, " ");
 
   it("are printed in full: all of it, what is in orbit and what is active", () => {
     for (const n of ["13,675", "11,219", "10,851"]) expect(text).toContain(n);
-    expect(text).toContain("2,456 no longer in orbit");
+    expect(text).toContain("2,456 counted as decayed");
   });
 
   it("are read out with each chart", () => {
     const names = [...renderDetail(spacex).matchAll(/role="img" aria-label="([^"]+)"/g)].map((m) => m[1]);
     expect(names).toEqual([
       "Fleet by status: Active 10,851, Decayed 2,456, Partial 290, Unknown 76, Inactive 2.",
-      "Fleet by regime: LEO 10,600, HEO 29, No element set 590.",
+      "Fleet by regime: LEO 10,600, HEO 29, Not around Earth 2, No element set 588.",
     ]);
   });
 
@@ -216,11 +214,16 @@ describe("an operator with a transliterated name", () => {
 
 /** Audit 2026-12-22: "To Be Determined" and "United States" were presented as companies. */
 describe("an owner code", () => {
+  it("is not said to be no organization, for some of them name one", () => {
+    const code = detail({ operator: { ...detail({}).operator, canonical_name: "Asia Satellite Telecommunications Company (ASIASAT)", country: null, operator_class: null } });
+    expect(renderDetail(code)).toContain("which usually stands for a country");
+    expect(renderDetail(code)).not.toContain("not an organization");
+  });
   it("is named as one, and an organization is not", () => {
     const code = detail({ operator: { ...detail({}).operator, canonical_name: "To Be Determined", country: null, operator_class: null } });
-    expect(renderDetail(code)).toContain("not an organization");
+    expect(renderDetail(code)).toContain("This is an owner code from SATCAT");
     expect(renderDetail(code)).toContain("cataloged objects under this code");
-    expect(renderDetail(detail({}))).not.toContain("not an organization");
+    expect(renderDetail(detail({}))).not.toContain("owner code");
   });
 });
 
@@ -233,6 +236,18 @@ describe("Operators view", () => {
     );
     expect(html).toContain("Each shell counts the objects that have not reentered");
     expect(html).toContain("Debris and spent rocket bodies are almost entirely missing");
+  });
+
+  it("holds room for the league while it loads, and for less of it under a search", () => {
+    const lines = (at: string) =>
+      renderToStaticMarkup(
+        <StaticRouter location={at}>
+          <Operators />
+        </StaticRouter>,
+      ).split('class="skeleton"').length - 1;
+    expect(lines("/operators")).toBe(40);
+    // one hit in the room of forty lines pulled the rest of the page up by 800 px
+    expect(lines("/operators?q=spacex")).toBe(10);
   });
 });
 

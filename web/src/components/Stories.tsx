@@ -24,6 +24,7 @@ import {
   plural,
   shortDate,
   stormSentence,
+  vagueDate,
 } from "../lib/stories";
 import { countedFrom, coveredThrough, HOW_SURE } from "../lib/reentries";
 import { statusMeta } from "../lib/status";
@@ -293,7 +294,7 @@ export function LatestLaunches({ s }: { s: StoriesResponse }) {
         {pending === rows.length
           ? allPending
           : pending > 0
-            ? ` ${fmtInt(pending)} of those launches ${pending === 1 ? "is" : "are"} still cataloged mainly under a country or placeholder owner rather than a company.`
+            ? ` Of those launches, ${fmtInt(pending)} ${pending === 1 ? "is" : "are"} still cataloged mainly under a country or placeholder owner rather than a company.`
             : ""}
       </p>
       <ol className="launches">
@@ -349,6 +350,7 @@ function upFor(since: string, down: string): string {
     1998 launch date, so those rows count from GCAT's release date, or say where they came
     from when GCAT has none. */
 function lifetime(n: StoriesReentry): string | null {
+  if (vagueDate(n.date, n.decay_precision)) return null; // up to a year more or less
   if (n.deployed_from_iss) return n.released ? upFor(n.released, n.date) : "deployed from the ISS";
   return n.launched ? upFor(n.launched, n.date) : null;
 }
@@ -412,7 +414,7 @@ export function ComingDown({ s }: { s: StoriesResponse }) {
                     <span className="downlist__owner">{operatorName(n.owner)}</span>
                   </span>
                   <span className="downlist__when num">
-                    {shortDate(n.date)}
+                    {vagueDate(n.date, n.decay_precision) ?? shortDate(n.date)}
                     {up ? <span className="downlist__up">{up}</span> : null}
                   </span>
                 </li>
@@ -581,13 +583,17 @@ export function changedLead(c: ChangesResponse): string {
     c.cataloged.total > 0 ? plural(c.cataloged.total, "new object") : "",
     c.renamed.total > 0 ? plural(c.renamed.total, "new name") : "",
     c.status.total > 0 ? plural(c.status.total, "change of status", "changes of status") : "",
-    c.reentered.total > 0 ? plural(c.reentered.total, "object that came down", "objects that came down") : "",
+    c.reentered.total > 0
+      ? `word of ${plural(c.reentered.total, "object")} that came down or broke up`
+      : "",
   ].filter(Boolean);
   const told = c.feeds.filter((f) => !f.left_out).map((f) => FEED_NAMES[f.source]);
   const out: string[] = [];
   if (parts.length > 0) out.push(`The catalogs read on ${day} brought ${andList(parts)}.`);
   else if (told.length > 0)
-    out.push(`${andList(told)} brought no new object, name or status on ${day}, and nothing that came down.`);
+    out.push(
+      `${andList(told)} brought no new object, name or status on ${day}, and nothing came down or broke up.`,
+    );
   for (const f of c.feeds) {
     const name = FEED_NAMES[f.source];
     if (f.left_out === "bulk")
@@ -716,7 +722,14 @@ export function WhatChanged({
           note={(r) => (r.was ? `was ${statusMeta(r.was).label.toLowerCase()}` : "no status before")}
           side={(r) => <StatusBadge status={r.status} />}
         />
-        <ChangeList title="Came down" group={c.reentered} note={pieceOf} side={(r) => day(r.date)} />
+        {/* not "Reentered": some landed on the Moon. Nor "No longer in orbit": what is left of one
+            that broke up mostly still is. Its own page says which it was */}
+        <ChangeList
+          title="Came down or broke up"
+          group={c.reentered}
+          note={pieceOf}
+          side={(r) => vagueDate(r.date, r.decay_precision) ?? day(r.date)}
+        />
       </div>
       <p className="hint story__hint">
         {compared

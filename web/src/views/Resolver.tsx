@@ -1,8 +1,10 @@
 import { Fragment, useMemo, type RefObject } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { MOCK, getSatellite, getSatelliteTrack, searchSatellites } from "../api/client";
 import type {
   Assertion,
+  Built,
+  DockedCraft,
   Identifier,
   OwnershipSegment,
   SatelliteDetail,
@@ -16,7 +18,7 @@ import { useRevealDetail } from "../hooks/useRevealDetail";
 import { useSearchBox } from "../hooks/useSearchBox";
 import { satelliteTitle, useDocumentTitle } from "../seo";
 import { fmtDate, fmtDateTime, fmtNum, fmtYear } from "../lib/format";
-import { longDate, monthYear, operatorName, plural } from "../lib/stories";
+import { decayDate, longDate, operatorName, plural } from "../lib/stories";
 import { Panel } from "../components/Panel";
 import { StatusBadge } from "../components/StatusBadge";
 import { SourceBadge } from "../components/SourceBadge";
@@ -48,12 +50,6 @@ export function hitsLabel(found: SearchResponse | null): string {
     give it that date (released_from_iss in identity/normalize.py). */
 export function releasedFromIss(cospar: string | null): boolean {
   return (cospar ?? "").startsWith("1998-067") && cospar !== "1998-067A";
-}
-
-/** A decay date as exactly as a catalog gives it: "June 1966", "2023". */
-export function decayDate(s: Pick<SatelliteSummary, "decay_date" | "decay_precision">): string {
-  if (s.decay_date && s.decay_precision === "month") return monthYear(s.decay_date);
-  return s.decay_precision === "year" ? fmtYear(s.decay_date) : fmtDate(s.decay_date);
 }
 
 /** When Space-Track expects the object down, and how old that prediction is, in the words of the
@@ -107,7 +103,6 @@ function groupByAttribute(items: Assertion[]): [string, Assertion[]][] {
 
 export function Resolver() {
   const { satelliteId } = useParams<{ satelliteId: string }>();
-  const navigate = useNavigate();
 
   const list = useListParams(HITS);
   const box = useSearchBox(list.q, list.search, 180);
@@ -155,6 +150,7 @@ export function Resolver() {
         <input
           ref={box.ref}
           type="search"
+          enterKeyHint="search"
           value={box.draft}
           onChange={(e) => box.setDraft(e.target.value)}
           placeholder="Search by name, NORAD id, or COSPAR (e.g. Starlink, 25544, 1998-067A)"
@@ -173,7 +169,7 @@ export function Resolver() {
             reload={search.reload}
             results={search.data?.results ?? []}
             activeId={idNum}
-            onPick={(id) => navigate(list.href(`/resolver/${id}`))}
+            to={(id) => list.href(`/resolver/${id}`)}
           />
         </Panel>
 
@@ -225,7 +221,7 @@ export function ResultsList({
   reload,
   results,
   activeId,
-  onPick,
+  to,
 }: {
   debounced: string;
   loading: boolean;
@@ -233,7 +229,8 @@ export function ResultsList({
   reload: () => void;
   results: SatelliteSummary[];
   activeId: number | null;
-  onPick: (id: number) => void;
+  /** where a result leads: its card, with the search kept beside it */
+  to: (id: number) => string;
 }) {
   if (!debounced.trim()) return <Examples />;
   // retyping the same query does not re-run the search, so a failure needs its Retry
@@ -262,11 +259,10 @@ export function ResultsList({
     <ul className="results">
       {results.map((r) => (
         <li key={r.satellite_id}>
-          <button
-            type="button"
+          <Link
             className={`result-row${activeId === r.satellite_id ? " is-active" : ""}`}
             aria-current={activeId === r.satellite_id ? "true" : undefined}
-            onClick={() => onPick(r.satellite_id)}
+            to={to(r.satellite_id)}
           >
             <span className="result-row__name">{r.canonical_name}</span>
             <span className="result-row__meta">
@@ -277,7 +273,7 @@ export function ResultsList({
               <span className="muted"> · {r.operator_name ? operatorName(r.operator_name) : "unattributed"}</span>
             </span>
             <StatusBadge status={r.canonical_status} />
-          </button>
+          </Link>
         </li>
       ))}
     </ul>
@@ -294,6 +290,7 @@ export function AssertionLine({ a }: { a: Assertion }) {
       <SourceBadge source={a.source} />
       <span className="assert-val">
         {a.value}
+        {a.meaning ? <span className="assert-mean">{a.meaning}</span> : null}
         {a.phase_end ? <span className="assert-note">end of a phase, not a decay</span> : null}
         {a.tracked_after ? <span className="assert-note">not used: tracked in orbit after this date</span> : null}
       </span>
@@ -340,6 +337,59 @@ export function Holders({
   );
 }
 
+/** Who built it, and on which bus: each leads to its page among the bus benchmarks. */
+export function BuiltBy({ built }: { built: Built }) {
+  const link = (slug: string | null, kind: string, name: string | null) =>
+    slug ? <Link to={`/buses/${slug}?kind=${kind}`}>{name}</Link> : name;
+  const doubt = (uncertain: boolean) => (uncertain ? ", uncertain in GCAT" : "");
+  return (
+    <>
+      {built.maker_unit ? (
+        <>
+          {built.maker_unit}
+          {doubt(built.maker_uncertain)}
+          <span className="kv__more">
+            counted under {link(built.maker_slug, "manufacturer", built.maker)}
+          </span>
+        </>
+      ) : built.maker ? (
+        <>
+          {link(built.maker_slug, "manufacturer", built.maker)}
+          {doubt(built.maker_uncertain)}
+        </>
+      ) : null}
+      {built.bus ? (
+        <span className={built.maker ? "kv__more" : undefined}>
+          {built.maker ? "on " : null}
+          {link(built.bus_slug, "bus", built.bus)}
+          {doubt(built.bus_uncertain)}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
+/** A station and what is docked to it, each with a link to the other's page. */
+function Docked({ to, here }: { to?: DockedCraft | null; here?: DockedCraft[] }) {
+  const link = (craft: DockedCraft) => <Link to={`/resolver/${craft.satellite_id}`}>{craft.name}</Link>;
+  return (
+    <>
+      {to ? <p className="idhead__note">According to SATCAT, it is docked to {link(to)}.</p> : null}
+      {here && here.length > 0 ? (
+        <p className="idhead__note idhead__note--list">
+          Docked to it, according to SATCAT:{" "}
+          {here.map((craft, i) => (
+            <Fragment key={craft.satellite_id}>
+              {i === 0 ? null : ", "}
+              {link(craft)}
+            </Fragment>
+          ))}
+        </p>
+      ) : null}
+    </>
+  );
+}
+
 function IdentityCard({
   detail,
   heading,
@@ -352,8 +402,15 @@ function IdentityCard({
   const conflicts = new Set(detail.conflicts);
   const names = detail.other_names ?? [];
   const prediction = reentryPrediction(detail.reentry_prediction);
-  // passes are computed from an element set: most debris has none, and Voyager 1 passes over nobody
-  const passes = s.canonical_status !== "DECAYED" && s.decay_date === null && detail.latest_elements !== null;
+  // passes are computed from an element set: most debris has none, and Voyager 1 passes over nobody.
+  // One that went to the Moon has left its last one behind.
+  const passes =
+    s.canonical_status !== "DECAYED" && s.decay_date === null && !s.place && detail.latest_elements !== null;
+  // the graph leaves the last owner's range open, and nobody has owned what burned up in 1988 since
+  const gone =
+    s.canonical_status === "DECAYED"
+      ? { date: s.decay_date, said: s.decay_date === null ? "day unknown" : decayDate(s) }
+      : null;
   const crosswalk = useMemo(() => groupBySource<Identifier>(detail.identifiers), [detail.identifiers]);
   const assertionGroups = useMemo(() => groupByAttribute(detail.assertions), [detail.assertions]);
 
@@ -378,6 +435,12 @@ function IdentityCard({
             ) : null}
           </div>
           {prediction ? <p className="idhead__note">{prediction}</p> : null}
+          {s.ending ? (
+            <p className="idhead__note">{s.ending}</p>
+          ) : s.place ? (
+            <p className="idhead__note">According to SATCAT, it {s.place}.</p>
+          ) : null}
+          <Docked to={detail.docked_to} here={detail.docked} />
           {passes && s.norad_id !== null ? (
             <p className="idhead__note">
               <Link to={`/reachability?norad=${s.norad_id}`}>See when it passes over you</Link>
@@ -412,16 +475,20 @@ function IdentityCard({
             <span className="kv__k">Decay</span>
             <span className="kv__v">{decayDate(s)}</span>
           </div>
-          <div className="kv__item">
-            <span className="kv__k">Object id</span>
-            <span className="kv__v">{s.satellite_id}</span>
-          </div>
+          {detail.built ? (
+            <div className="kv__item">
+              <span className="kv__k">Built by</span>
+              <span className="kv__v">
+                <BuiltBy built={detail.built} />
+              </span>
+            </div>
+          ) : null}
         </div>
       </div>
 
       <Panel
         title="Identifier crosswalk"
-        meta={`${detail.identifiers.length === 1 ? "1 id" : `${detail.identifiers.length} ids`} · by source`}
+        meta={`object ${s.satellite_id} · ${detail.identifiers.length === 1 ? "1 id" : `${detail.identifiers.length} ids`} · by source`}
         flush
       >
         {crosswalk.length === 0 ? (
@@ -447,8 +514,17 @@ function IdentityCard({
         )}
       </Panel>
 
-      <Panel title="Ownership timeline" meta="who has owned it, and since when">
-        <OwnershipTimeline segments={detail.ownership} />
+      <Panel
+        title="Ownership timeline"
+        meta={gone ? "the owner on record, up to its decay date" : "the owner on record, and since when"}
+      >
+        <OwnershipTimeline segments={detail.ownership} gone={gone} />
+        {detail.ownership.length > 0 ? (
+          <p className="hint">
+            This shows a change of owner only where the site knows its date, so an earlier or a later owner can be
+            missing.
+          </p>
+        ) : null}
       </Panel>
 
       <Panel title="Life track" meta="its altitude, day by day">
@@ -466,7 +542,7 @@ function IdentityCard({
                 return (
                   <div className={`assert-group${isConflict ? " is-conflict" : ""}`} key={attr}>
                     <div className="assert-group__head">
-                      <span className="assert-attr">{attr}</span>
+                      <span className="assert-attr">{attr.replace("_", " ")}</span>
                       {isConflict ? (
                         <span className="badge badge--conflict">
                           <span className="badge__glyph" aria-hidden="true" />
@@ -505,7 +581,7 @@ function IdentityCard({
       </div>
 
       <Panel
-        title="Latest orbit"
+        title={s.place && detail.latest_elements ? "Last orbit around Earth" : "Latest orbit"}
         meta={
           detail.latest_elements
             ? `element set of ${fmtDateTime(detail.latest_elements.epoch)}`
@@ -525,7 +601,11 @@ function IdentityCard({
         ) : (
           <EmptyState
             title="No element set"
-            message="No GP elements on record. Element sets come from CelesTrak's list of active satellites and from Space-Track history since mid-2025 for eight operator fleets, so debris, rocket bodies, most inactive or reentered satellites, spacecraft that have left Earth orbit and classified objects whose elements are not published have none."
+            message={
+              s.place
+                ? `An element set describes an orbit around Earth. According to SATCAT, this craft ${s.place}.`
+                : "No GP elements on record. Element sets come from CelesTrak's list of active satellites and from Space-Track history since mid-2025 for eight operator fleets, so debris, rocket bodies, most inactive or reentered satellites, spacecraft that have left Earth orbit and classified objects whose elements are not published have none."
+            }
           />
         )}
       </Panel>

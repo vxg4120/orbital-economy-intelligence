@@ -17,6 +17,7 @@ docs/BUS_BENCHMARKS_METHODOLOGY.md.
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from api.deps import get_db
+from api.operator_names import ORG_JOIN, company_names
 from identity.bus import METHODOLOGY_UPDATED, METHODOLOGY_VERSION
 
 router = APIRouter(prefix="/buses", tags=["buses"])
@@ -451,13 +452,18 @@ def detail_payload(db, slug: str, kind: str | None = None) -> dict:
             )
             constituents = cur.fetchall()
             cur.execute(
+                "SELECT o.*, org.short_name, org.name, org.e_name FROM ("
                 "SELECT manufacturer_code AS code, manufacturer_org_name AS org_name, "
                 "       rollup_source, count(*) AS fleet_total "
                 "FROM v_bus_sat WHERE manufacturer_slug = %(slug)s "
-                "GROUP BY 1, 2, 3 ORDER BY fleet_total DESC, code LIMIT 15",
+                "GROUP BY 1, 2, 3 ORDER BY fleet_total DESC, code LIMIT 15) o "
+                f"{ORG_JOIN.format(code='o.code')} ORDER BY o.fleet_total DESC, o.code",
                 {"slug": slug},
             )
             orgs = cur.fetchall()
+            for org in orgs:  # "LMSC" beside the code LMSC says nothing
+                own = {key: org.pop(key) for key in ("short_name", "name", "e_name")}
+                org["org_name"] = next(iter(company_names(org["org_name"], own)), None)
         else:
             cur.execute(
                 "SELECT manufacturer_slug AS slug, manufacturer_name AS name, "

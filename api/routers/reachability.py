@@ -31,6 +31,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sgp4.api import WGS72, Satrec, SatrecArray, jday
 
 from api.deps import get_db
+from api.routers.satellites import decay_day, with_precision
 
 router = APIRouter(prefix="/reachability", tags=["reachability"])
 
@@ -94,7 +95,7 @@ WHERE ((NOT %(rf_only)s) OR tx.n > 0 OR fcc.n > 0)
 # comes first, so the answer can tell an object that has come down from one that nobody publishes
 # elements for. The decay rule is the sweep's own.
 _ONE_SATELLITE_SQL = """
-SELECT s.canonical_name, s.decay_date, s.decay_date <= current_date AS down,
+SELECT s.satellite_id, s.canonical_name, s.decay_date, s.decay_date <= current_date AS down,
        g.norad_id, g.epoch, g.mean_motion, g.eccentricity, g.inclination,
        g.ra_of_asc_node, g.arg_of_pericenter, g.mean_anomaly, g.bstar
 FROM satellite s
@@ -423,14 +424,18 @@ def passes(
     with db.cursor() as cur:
         cur.execute(_ONE_SATELLITE_SQL, {"norad": norad, "age_days": MAX_ELEMENT_AGE_DAYS})
         row = cur.fetchone()
+        if row and row["down"]:
+            with_precision(cur, [row])
     if row is None:
         raise HTTPException(status_code=404, detail="no satellite with that norad id")
     if row["down"]:
-        # Not "reentered": a decay date also stands for a landing on the Moon or a breakup in orbit
+        # Not "reentered" or "no longer in orbit": a decay date also stands for a landing on the Moon,
+        # and for a breakup whose wreck is still up. Nor "decayed": after a message of Space-Track the
+        # status stays for days what it was. web/src/lib/reach.ts reads these words.
         raise HTTPException(
             status_code=404,
-            detail=f"{row['canonical_name']} is no longer in orbit "
-                   f"({row['decay_date']} in the catalogs)",
+            detail=f"{row['canonical_name']} has a decay date in the catalogs "
+                   f"({decay_day(row['decay_date'], row['decay_precision'])})",
         )
     if row["epoch"] is None:
         raise HTTPException(status_code=404, detail="no fresh elements for that norad id")

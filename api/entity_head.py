@@ -47,20 +47,23 @@ from psycopg.rows import dict_row
 
 from api import cache, share_card, starlink_head
 from api.operator_names import display_name
+from api.place import HOST_JOIN, PLACE_JOIN, place
 from api.routers.satellites import (
     JOINT_NOTE,
     PREDICTION_JOIN,
     _comparable_claims,
     _conflict_attributes,
     decay_precision,
-    gcat_phase,
+    ending,
+    gcat_alone,
+    how_it_ended,
     other_names,
     owner_note,
 )
 from api.seo import NOT_FOUND, EntityHead, Moved, _NotFound, jsonld_script
 from common.db import get_conn
 from identity.decay_claims import GCAT_DECAY_KEYS_SQL
-from identity.normalize import dates_disagree, released_from_iss
+from identity.normalize import released_from_iss
 
 log = logging.getLogger(__name__)
 
@@ -81,6 +84,7 @@ __all__ = ["NOT_FOUND", "EntityHead", "Moved", "jsonld_script", "lookup"]
 _SATELLITE_SQL = f"""
 SELECT s.satellite_id, s.norad_id, s.cospar_id, s.canonical_name, s.object_type,
        s.launch_date, s.decay_date, pr.predicted_date, pr.msg_epoch, op.operator_class,
+       sc.orbit_center, sc.orbit_type, host.canonical_name AS docked_to,
        op.operator_id, op.operator_name,
        (SELECT coalesce(array_agg(o.canonical_name ORDER BY o.canonical_name), '{{}}')
           FROM satellite_operator so JOIN operator o ON o.operator_id = so.operator_id
@@ -100,7 +104,7 @@ SELECT s.satellite_id, s.norad_id, s.cospar_id, s.canonical_name, s.object_type,
        (SELECT coalesce(json_agg(json_build_array(source, source_value, canonical_status)),
                         '[]'::json)
           FROM status_mapping) AS status_map
-FROM satellite s {PREDICTION_JOIN}
+FROM satellite s {PREDICTION_JOIN} {PLACE_JOIN} {HOST_JOIN}
 LEFT JOIN LATERAL (
     SELECT so.operator_id, o.canonical_name AS operator_name, o.operator_class
     FROM satellite_operator so JOIN operator o ON o.operator_id = so.operator_id
@@ -173,37 +177,6 @@ def _owner(row: dict, owned_by: str = "owned by ", short: bool = False) -> str |
     return None if name in _NO_OWNER else f"cataloged under {name}"
 
 
-# What became of an object that is no longer in orbit, by GCAT's status for it (its "phases"
-# page). SATCAT's D and our DECAYED stand for all of it: a satellite that burned up, a capsule
-# that landed, a rover on Mars.
-_BROKE_UP = "broke up in orbit"
-_ENDINGS = {**dict.fromkeys(("R", "D", "S", "AS", "AR", "AR IN"), "reentered"),
-            **dict.fromkeys(("L", "AL", "AL IN"), "landed"),
-            **dict.fromkeys(("C", "E"), _BROKE_UP)}
-
-
-def _how_it_ended(row: dict) -> str | None:
-    """What became of a satellite that is no longer in orbit, as far as GCAT's status tells."""
-    gcat = {c["attribute"]: c["value"] for c in row.get("claims") or [] if c["source"] == "gcat"}
-    how = _ENDINGS.get(gcat_phase(gcat.get("status") or ""))
-    # GCAT dates the breakup itself, and what was left can have come down years later
-    if how == _BROKE_UP and dates_disagree([row.get("decay_date"), gcat.get("decay_date")]):
-        return None
-    return how
-
-
-def _ending(row: dict) -> str:
-    """How a satellite's time in orbit ended, no more exactly than a catalog gives the date."""
-    how, day = _how_it_ended(row), row.get("decay_date")
-    if day is None:
-        return f"It {how or 'is no longer in orbit'}."
-    known = decay_precision(day, row.get("claims") or [])
-    when = {"day": f"{day:%Y-%m-%d}", "month": f"{day:%B %Y}", "year": f"{day:%Y}"}[known]
-    if how is None:
-        return f"It is no longer in orbit ({when} in the catalogs)."
-    return f"It {how} {'on' if known == 'day' else 'in'} {when}."
-
-
 def _prediction(row: dict) -> str | None:
     """web/src/views/Resolver.tsx reentryPrediction writes the same sentence on the card."""
     day, issued = row.get("predicted_date"), row.get("msg_epoch")
@@ -248,11 +221,18 @@ def satellite_description(row: dict, conflicts: list[str], names: list[str]) -> 
         conflicts = [a for a in conflicts if a != "name"]
     status = (row.get("canonical_status") or "").upper()
     if status == "DECAYED":
-        sentences.append(_ending(row))
+        sentences.append(ending(row))
+        if gcat_alone(row)[1]:  # said better than "The catalogs disagree on its status."
+            conflicts = [a for a in conflicts if a != "status"]
     else:
         if status and status != "UNKNOWN":
             sentences.append(f"Status: {status.lower()}.")
         sentences.append(_prediction(row))
+        where = place(row.get("orbit_center"), row.get("orbit_type"))
+        if row.get("docked_to"):
+            where = f"is docked to {row['docked_to']}"
+        if where:
+            sentences.append(f"According to SATCAT, it {where}.")
     if conflicts:
         words = [_ATTR_WORDS.get(a, a.replace("_", " ")) for a in conflicts]
         sentences.append(f"The catalogs disagree on its {_join(words)}.")
@@ -295,9 +275,15 @@ def satellite_head(row: dict, origin: str, site_name: str) -> EntityHead:
     if row.get("operator_class") and row.get("operator_name"):
         ld["mentions"] = {"@type": "Organization", "name": display_name(row["operator_name"]),
                           "url": f"{origin}/operators/{row['operator_id']}"}
+    unsure, listed = gcat_alone(row) if row.get("canonical_status") == "DECAYED" else (False, False)
+    if listed:  # which says it better, as in the description
+        conflicts = [a for a in conflicts if a != "status"]
     card = share_card.satellite_card(
-        row, conflicts, owner=_owner(row, owned_by="", short=True), how=_how_it_ended(row),
-        known=decay_precision(row.get("decay_date"), claims))
+        row, conflicts, owner=_owner(row, owned_by="", short=True), how=how_it_ended(row),
+        known=decay_precision(row.get("decay_date"), claims),
+        doubt=("SATCAT still lists it in orbit" if listed else
+               "Its end is uncertain in GCAT" if unsure else None),
+        where=place(row.get("orbit_center"), row.get("orbit_type")))
     return EntityHead(title, description, path, ld, card=card)
 
 

@@ -153,7 +153,8 @@ def test_total_is_stable_past_last_row(client):
 # ---- planted graphs ------------------------------------------------------------------------
 
 _PLANTED_TABLES = ("operator", "operator_alias", "operator_relationship", "satellite",
-                   "satellite_operator", "mv_latest_satellite_status", "mv_latest_gp_element")
+                   "satellite_operator", "mv_latest_satellite_status", "mv_latest_gp_element",
+                   "raw_satcat", "v_current_claim")
 
 ALPHA, BETA, EMPTY = 1, 2, 3
 
@@ -332,8 +333,27 @@ def test_the_whole_fleet_is_listed_newest_launch_first(planted):
     assert body["rows"][0] == {
         "satellite_id": 4, "norad_id": 990000004, "cospar_id": None, "canonical_name": "SAT 4",
         "object_type": "PAYLOAD", "launch_date": "2026-11-30", "decay_date": None,
-        "canonical_status": "INACTIVE"}
+        "decay_precision": None, "canonical_status": "INACTIVE"}
     assert body["rows"][-1]["canonical_status"] == "UNKNOWN", "no status on record"
+
+
+@pytest.mark.db
+def test_a_fleet_says_how_exactly_each_decay_date_is_known(planted):
+    """GCAT gives HETE 2 the year 2025 and no more, and the list said "decay date 2025-01-01"."""
+    db, client = planted
+    with db.cursor() as cur:
+        _fleet(cur)
+        for n, day, claims in ((1, "2025-01-01", {"gcat": "2025?"}),
+                               (2, "2022-04-01", {"gcat": "2022 Apr?"}),
+                               (3, "2022-04-01", {"gcat": "2022 Apr", "satcat": "2022-04-01"}),
+                               (5, "2022-04-02", {"gcat": "2022 Apr  2"})):
+            cur.execute("UPDATE satellite SET decay_date = %s WHERE satellite_id = %s", (day, n))
+            for source, value in claims.items():
+                cur.execute("INSERT INTO v_current_claim (satellite_id, source, attribute, value) "
+                            "VALUES (%s, %s, 'decay_date', %s)", (n, source, value))
+    rows = client.get(f"/api/operators/{ALPHA}/satellites").json()["rows"]
+    assert {r["satellite_id"]: r["decay_precision"] for r in rows} == {
+        1: "year", 2: "month", 3: "day", 5: "day", 4: None, 7: None}
 
 
 @pytest.mark.db

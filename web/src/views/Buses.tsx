@@ -274,6 +274,7 @@ export function Buses() {
             </span>
             <input
               type="search"
+              enterKeyHint="search"
               ref={box.ref}
               value={box.draft}
               onChange={(e) => box.setDraft(e.target.value)}
@@ -335,6 +336,7 @@ export function Buses() {
                   rows={data.rows}
                   rowKey={(r) => r.slug}
                   onRowClick={(r) => navigate(list.href(`/buses/${r.slug}`, { kind: data.group }))}
+                  rowTo={(r) => list.href(`/buses/${r.slug}`, { kind: data.group })}
                   sort={sortSpec}
                   onSort={onSort}
                   zebra
@@ -555,20 +557,20 @@ function BusDetailPanel({
           {detail.pending_applications ? (
             <div className="panel__body" style={{ borderBottom: "1px solid var(--rule)" }}>
               <span className="label" title={detail.pending_applications.note}>
-                Pending FCC applications ·{" "}
+                <Link to={`/filings?applicant_slug=${detail.benchmark.slug}`}>Pending FCC applications</Link> ·{" "}
                 <span className="num">{fmtInt(detail.pending_applications.pending_n)}</span>
               </span>
               <ul className="results" style={{ marginTop: 6 }}>
                 {detail.pending_applications.sample.map((p) => (
                   <li key={p.file_number}>
-                    <span className="result-row">
+                    <Link className="result-row" to={`/filings?q=${encodeURIComponent(p.file_number)}`}>
                       <span className="result-row__name mono-hi" title={p.description ?? undefined}>
                         {p.satellite_name ?? p.file_number}
                       </span>
                       <span className="result-row__meta">
                         <span className="num">{p.date_filed ?? "undated"}</span>
                       </span>
-                    </span>
+                    </Link>
                   </li>
                 ))}
               </ul>

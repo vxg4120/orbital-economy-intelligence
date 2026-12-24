@@ -170,6 +170,32 @@ it("a filing says where the link beside its applicant leads", async () => {
   expect(links.map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["bus benchmarks", "/buses/ffly"]]);
 });
 
+/** The chip that names a filter goes with it, and with the keyboard on it the focus fell to the body. */
+describe("a chip that clears a filter", () => {
+  const clear = async () => {
+    const chip = host.querySelector<HTMLButtonElement>(".searchbar .chip--clear, .review-filters .chip--clear")!;
+    chip.focus();
+    await act(async () => chip.click());
+    expect(chip.isConnected).toBe(false);
+    return document.activeElement!;
+  };
+  it("hands the focus to the search box beside it", async () => {
+    await open("/filings?applicant_slug=ffly");
+    expect((await clear()).getAttribute("aria-label")).toBe("Search pending applications");
+    expect(address).toBe("/filings");
+  });
+  it("hands the focus to the words that take its place where there is no box", async () => {
+    await open("/review?type=status_conflict");
+    expect((await clear()).textContent).toBe("All kinds");
+    expect(address).toBe("/review");
+  });
+  it("leaves the focus alone when the filter goes by another way", async () => {
+    await open("/review?type=status_conflict");
+    await navigate("/review");
+    expect(document.activeElement).toBe(document.body);
+  });
+});
+
 /** Each conflict tab goes back to the page it was left on. */
 it("the conflict tabs say what they hold in words a visitor knows", async () => {
   await open("/conflicts?tab=stale");
@@ -240,6 +266,15 @@ describe("the bus leaderboard", () => {
     expect(asked.details).toContainEqual(["cohort-51", "manufacturer"]);
     expect(range()).toBe("51–100 of 382");
     expect(document.activeElement).toBe(host.querySelector(".idhead__name"));
+  });
+
+  it("has an address for every row, and one for every pending application of a cohort", async () => {
+    await open("/buses/spx?kind=manufacturer&page=2");
+    expect(host.querySelector("tr.is-link a")!.getAttribute("href")).toBe("/buses/cohort-51?page=2&kind=manufacturer");
+    expect([...host.querySelectorAll("a[href^='/filings']")].map((a) => a.getAttribute("href"))).toEqual([
+      "/filings?applicant_slug=spx",
+      "/filings?q=SATMOD2025061100144",
+    ]);
   });
 
   it("shows the word that a cohort was not found, which stands under the whole board", async () => {

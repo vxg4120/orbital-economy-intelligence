@@ -163,6 +163,9 @@ CREATE TEMP TABLE satellite (
     satellite_id bigint, norad_id bigint, cospar_id text, canonical_name text,
     object_type text, launch_date date, decay_date date);
 CREATE TEMP TABLE mv_latest_satellite_status (satellite_id bigint, canonical_status text);
+CREATE TEMP TABLE v_current_claim (
+    satellite_id bigint, source text, attribute text, value text);
+INSERT INTO v_current_claim VALUES (2, 'gcat', 'decay_date', '2026 Dec?');
 CREATE TEMP TABLE ingest_run (
     source text, endpoint text, status text, finished_at timestamptz);
 INSERT INTO ingest_run VALUES
@@ -228,13 +231,13 @@ EXPECTED = {
     ],
     "recent_reentries": [
         {"satellite_id": 2, "name": "Starlink-1008", "norad_id": 44714, "date": "2026-12-01",
-         "launched": "2019-11-11"},
+         "decay_precision": "month", "launched": "2019-11-11"},
         {"satellite_id": 12, "name": "STARLINK-2001", "norad_id": 47002,
-         "date": "2026-11-16", "launched": "2021-01-20"},
+         "date": "2026-11-16", "decay_precision": "day", "launched": "2021-01-20"},
         {"satellite_id": 11, "name": "STARLINK-2000", "norad_id": 47001,
-         "date": "2026-11-15", "launched": "2021-01-20"},
+         "date": "2026-11-15", "decay_precision": "day", "launched": "2021-01-20"},
         {"satellite_id": 10, "name": "STARLINK-30000", "norad_id": 67001,
-         "date": "2026-11-10", "launched": "2026-01-05"},
+         "date": "2026-11-10", "decay_precision": "day", "launched": "2026-01-05"},
     ],
 }
 

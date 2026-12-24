@@ -59,6 +59,9 @@ export interface Stats {
   ingest_runs: IngestRun[];
 }
 
+/** How exactly a decay date is known: GCAT's "2023?" is kept as 2023-01-01. */
+export type DecayPrecision = "day" | "month" | "year" | null;
+
 /* ---- GET /api/satellites/search ---- */
 export interface SatelliteSummary {
   satellite_id: number;
@@ -73,11 +76,16 @@ export interface SatelliteSummary {
   /** On a search row: the name that matched, when it is not the one shown; absent from an older
       API. */
   matched_name?: string | null;
-  /** On the card: how exactly decay_date is known (GCAT's "2023?" is kept as 2023-01-01); absent
-      from an older API. */
-  decay_precision?: "day" | "month" | "year" | null;
+  /** How exactly decay_date is known; absent from an older API. */
+  decay_precision?: DecayPrecision;
   /** On the card: what GCAT leaves open about the owner it names; absent from an older API. */
   owner_note?: string | null;
+  /** On the card: what SATCAT has a craft doing that is not around Earth, to complete "it ..." ("is
+      at Earth's L2 point", "landed on the Moon"); absent from an older API. */
+  place?: string | null;
+  /** On the card of one that counts as decayed: the sentence about how its time in orbit ended ("It
+      reentered on 2026-10-16."), null when no catalog says it; absent from an older API. */
+  ending?: string | null;
 }
 
 export interface SearchResponse {
@@ -117,6 +125,8 @@ export interface Assertion {
   value: string;
   source: string;
   observed_at: string;
+  /** What the value stands for when it is a code: "in orbit" for GCAT's O, "SpaceX" for SPXS. */
+  meaning?: string | null;
   /** Present and true on a GCAT decay_date claim whose phase ended in something other than a
       decay (a docking, a transfer, a departure to deep space). The date is not a decay date. */
   phase_end?: boolean;
@@ -147,8 +157,33 @@ export interface ReentryPrediction {
   msg_epoch: string | null; // when Space-Track issued it
 }
 
+/** Who built a satellite and on which bus, as GCAT has it. The slugs lead to /buses. */
+export interface Built {
+  maker: string | null;
+  /** the company GCAT names, where the bus pages count it under another one (`maker`); absent from
+      an older API */
+  maker_unit?: string | null;
+  maker_slug: string | null;
+  maker_uncertain: boolean;
+  bus: string | null;
+  bus_slug: string | null;
+  bus_uncertain: boolean;
+}
+
+export interface DockedCraft {
+  satellite_id: number;
+  name: string;
+}
+
 export interface SatelliteDetail {
   satellite: SatelliteSummary;
+  /** the station SATCAT has it docked to, and what SATCAT has docked to it, in the order of
+      launch; both absent from an older API */
+  docked_to?: DockedCraft | null;
+  docked?: DockedCraft[];
+  /** null for debris, rocket stages and satellites that GCAT names no maker for; absent from an
+      older API */
+  built?: Built | null;
   /** the names SATCAT and GCAT have for it besides the one shown; absent from an older API */
   other_names?: string[];
   /** null for an object that is down, or that nobody expects down; absent from an older API */
@@ -253,7 +288,8 @@ export interface OperatorDetail {
   children: OperatorRef[];
   /** The whole fleet, reentered objects included: adds up to fleet_total. */
   fleet_by_status: Record<string, number>;
-  /** Only what is still in orbit: LEO, MEO, GEO, HEO and NO_ELEMENTS add up to fleet_on_orbit. */
+  /** Only what is still in orbit: LEO, MEO, GEO, HEO, AWAY (not around Earth) and NO_ELEMENTS add up
+      to fleet_on_orbit. */
   fleet_by_regime: Record<string, number>;
   acquisitions: Acquisition[];
   /** Twenty objects, for a page loaded before the fleet had its own endpoint. */
@@ -1067,6 +1103,7 @@ export interface StoriesReentry {
   satellite_id: number;
   name: string;
   date: string;
+  decay_precision?: DecayPrecision; // of the date; absent from an older API
   launched: string | null; // as cataloged: Zarya's 1998-11-20 for every ISS-deployed satellite
   owner: string | null;
   // COSPAR 1998-067 other than A; optional while an older API is deployed
@@ -1163,7 +1200,10 @@ export interface ChangesGroup<T extends ChangedObject> {
 export type CatalogedObject = ChangedObject & { launched: string | null };
 export type RenamedObject = ChangedObject & { was: string };
 export type StatusChange = ChangedObject & { status: string; was: string | null };
-export type ReenteredObject = ChangedObject & { date: string };
+export type ReenteredObject = ChangedObject & {
+  date: string;
+  decay_precision?: DecayPrecision; // of the date; absent from an older API
+};
 
 export interface ChangesResponse {
   as_of: string | null; // null before the first catalog read
@@ -1198,6 +1238,7 @@ export interface StarlinkReentry {
   name: string;
   norad_id: number | null;
   date: string;
+  decay_precision?: DecayPrecision; // of the date; absent from an older API
   launched: string | null;
 }
 

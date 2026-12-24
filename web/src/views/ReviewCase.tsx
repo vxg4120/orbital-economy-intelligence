@@ -172,6 +172,9 @@ export function ReviewCase() {
               </h1>
               {d.verdict !== null ? <VerdictBadge verdict={d.verdict} /> : null}
             </>
+          ) : detail.error ? (
+            // no kind or subject to name it by, but nothing is loading any more either
+            <h1 className="rc-head__title">Case {id}</h1>
           ) : (
             <span className="skeleton" style={{ width: 220 }} aria-hidden="true" />
           )}

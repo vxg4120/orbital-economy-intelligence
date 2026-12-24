@@ -119,7 +119,8 @@ type Change<S extends ListSpec> = Partial<Omit<ListState<S>, "filters">> & {
  *     onSort={(key) => list.sortBy(key)}                          a column
  *     onOffset={list.setOffset}                                   the Pager
  *     onClick={() => list.set({ filters: { kind: "bus" } })}      a tab
- *     onRowClick={(r) => navigate(list.href(`/buses/${r.slug}`))} a row
+ *     onRowClick={(r) => navigate(list.href(`/buses/${r.slug}`))} a row,
+ *     rowTo={(r) => list.href(`/buses/${r.slug}`)}                which is a link as well
  *
  * Any change but a page turn goes back to page one in the same step, so the new list is never
  * asked for the old page. Each change is a history entry, so Back undoes it. `{ replace: true }` is

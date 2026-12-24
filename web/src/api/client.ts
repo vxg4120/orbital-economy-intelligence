@@ -209,7 +209,7 @@ function namesOf(row: SatelliteSummary): string[] {
 
 /** An exact name first, then the start of one, then the rest; payloads before the other types. A
     row says which name matched when it is not the one shown. */
-function mockNameSearch(q: string): SatelliteSummary[] {
+function mockNameSearch(q: string, inOrbitFirst: boolean): SatelliteSummary[] {
   const key = nameKey(q);
   if (!key) return [];
   const rank = (name: string) => {
@@ -219,12 +219,15 @@ function mockNameSearch(q: string): SatelliteSummary[] {
   return searchRows
     .map((row) => {
       const best = namesOf(row).reduce((a, b) => (rank(b) < rank(a) ? b : a));
-      return { rank: rank(best), row: { ...row, matched_name: best === row.canonical_name ? null : best } };
+      const down = inOrbitFirst && row.decay_date !== null;
+      return { rank: rank(best), down, row: { ...row, matched_name: best === row.canonical_name ? null : best } };
     })
     .filter((hit) => hit.rank < 3)
     .sort(
       (a, b) =>
+        Number(a.down && a.rank > 0) - Number(b.down && b.rank > 0) ||
         a.rank - b.rank ||
+        Number(a.down) - Number(b.down) ||
         SEARCH_TYPES.indexOf(a.row.object_type) - SEARCH_TYPES.indexOf(b.row.object_type) ||
         a.row.canonical_name.localeCompare(b.row.canonical_name) ||
         a.row.satellite_id - b.row.satellite_id,
@@ -232,7 +235,7 @@ function mockNameSearch(q: string): SatelliteSummary[] {
     .map((hit) => hit.row);
 }
 
-function mockSearch(q: string): SearchResponse {
+function mockSearch(q: string, inOrbitFirst: boolean): SearchResponse {
   const query = q.trim();
   let hits: SatelliteSummary[];
   if (/^\d+$/.test(query)) {
@@ -240,7 +243,7 @@ function mockSearch(q: string): SearchResponse {
   } else if (COSPAR_RE.test(query)) {
     hits = searchRows.filter((r) => (r.cospar_id ?? "").toLowerCase() === query.toLowerCase());
   } else {
-    hits = mockNameSearch(query);
+    hits = mockNameSearch(query, inOrbitFirst);
   }
   return {
     results: hits.slice(0, SEARCH_LIMIT).map((r) => ({ matched_name: null, ...r })),
@@ -590,9 +593,11 @@ export function getStats(): Promise<Stats> {
   return statsInFlight;
 }
 
-export function searchSatellites(q: string): Promise<SearchResponse> {
-  if (MOCK) return delay(mockSearch(q));
-  return realGet<SearchResponse>("/satellites/search", { q });
+/** `inOrbitFirst`: what has a past decay date comes behind every other match, except where `q` is
+    its full name. */
+export function searchSatellites(q: string, inOrbitFirst = false): Promise<SearchResponse> {
+  if (MOCK) return delay(mockSearch(q, inOrbitFirst));
+  return realGet<SearchResponse>("/satellites/search", inOrbitFirst ? { q, in_orbit_first: "true" } : { q });
 }
 
 export function getSatellite(id: number): Promise<SatelliteDetail> {
@@ -902,7 +907,7 @@ function mockReachabilityPasses(
   const up = reachabilityMock.visible.find((v) => v.norad_id === norad);
   // worded as realGet words the API's 404s
   const none = (why: string) => new ApiError(`404 ${why} for /reachability/passes`, 404);
-  if (known?.decay_date) throw none(`${known.canonical_name} is no longer in orbit (${known.decay_date} in the catalogs)`);
+  if (known?.decay_date) throw none(`${known.canonical_name} has a decay date in the catalogs (${known.decay_date})`);
   if (!known && !up) throw none("no satellite with that norad id");
 
   const minElev = opts.minElev ?? 10;

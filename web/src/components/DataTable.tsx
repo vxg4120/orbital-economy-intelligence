@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Link } from "react-router-dom";
 import { fmtInt } from "../lib/format";
 
 export interface Column<Row> {
@@ -28,6 +29,10 @@ interface DataTableProps<Row> {
   rows: Row[];
   rowKey: (row: Row) => string | number;
   onRowClick?: (row: Row) => void;
+  /** The address that onRowClick opens. The row's name, its first cell that holds no number, is
+      then a real link to it, for a new tab and for copying the address. The row stays the
+      keyboard's one stop. */
+  rowTo?: (row: Row) => string;
   sort?: SortSpec;
   onSort?: (key: string) => void;
   zebra?: boolean;
@@ -56,12 +61,14 @@ export function DataTable<Row>({
   rows,
   rowKey,
   onRowClick,
+  rowTo,
   sort,
   onSort,
   zebra,
   stickyFirst,
   groups,
 }: DataTableProps<Row>) {
+  const named = columns.findIndex((c) => !c.num);
   return (
     <div className={`table-wrap${stickyFirst ? " table-wrap--sticky-first" : ""}`}>
       <table className={`dtable${zebra ? " dtable--zebra" : ""}`}>
@@ -139,9 +146,21 @@ export function DataTable<Row>({
                       : undefined
                   }
                 >
-                  {columns.map((c) => (
+                  {columns.map((c, i) => (
                     <td key={c.key} className={c.num ? "is-num" : undefined}>
-                      {c.render(row)}
+                      {rowTo && i === named ? (
+                        // kept from the row, which would open the page here as well as in the new tab
+                        <Link
+                          className="dtable__to"
+                          to={rowTo(row)}
+                          tabIndex={-1}
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          {c.render(row)}
+                        </Link>
+                      ) : (
+                        c.render(row)
+                      )}
                     </td>
                   ))}
                 </tr>

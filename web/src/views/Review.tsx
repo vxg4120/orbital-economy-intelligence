@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { getReviewCases, getReviewNext, getReviewStats } from "../api/client";
 import type { ReviewOnly, ReviewStats, ReviewStratum } from "../api/types";
@@ -48,6 +48,14 @@ export function Review() {
     keepKey: `${type ?? ""}|${only}`,
   });
   const pickType = (t: string | undefined) => list.set({ filters: { type: t ?? "" } });
+  // the chip that clears the kind goes with it: the words in its place take the focus, which would
+  // fall to the body
+  const cleared = useRef(false);
+  const allKinds = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (cleared.current) allKinds.current?.focus();
+    cleared.current = false;
+  }, [type]);
 
   const [startErr, setStartErr] = useState<string | null>(null);
   // the lookup's pending state: the button says what it is doing, and a second click while
@@ -140,11 +148,20 @@ export function Review() {
             ))}
           </div>
           {type ? (
-            <button className="chip chip--clear" onClick={() => pickType(undefined)}>
+            <button
+              type="button"
+              className="chip chip--clear"
+              onClick={() => {
+                cleared.current = true;
+                pickType(undefined);
+              }}
+            >
               {stratumLabel(type)} ✕
             </button>
           ) : (
-            <span className="hint">All kinds</span>
+            <span ref={allKinds} tabIndex={-1} className="hint">
+              All kinds
+            </span>
           )}
         </div>
         <p className="hint" style={{ padding: "8px 14px 0" }}>

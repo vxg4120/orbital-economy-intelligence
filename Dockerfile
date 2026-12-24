@@ -42,4 +42,6 @@ EXPOSE 8600
 # anyway (a page that needs the new columns fails until it has been, the others work), the log says
 # why, and it is tried again every five minutes: what was in the way has usually gone by then.
 # --host 0.0.0.0 so the container is reachable from Caddy / other containers.
-CMD ["sh", "-c", "python scripts/migrate.py --wait 60 || { echo '!! the database was not migrated (see above); serving anyway, trying again every 5 minutes' >&2; while sleep 300; do python scripts/migrate.py --wait 60 && break; done & }; exec uvicorn api.main:app --host 0.0.0.0 --port 8600"]
+# A new version stops this one first, and a visitor who is still loading a file would hold that up
+# for the ten seconds after which Docker kills it: three have to do.
+CMD ["sh", "-c", "python scripts/migrate.py --wait 60 || { echo '!! the database was not migrated (see above); serving anyway, trying again every 5 minutes' >&2; while sleep 300; do python scripts/migrate.py --wait 60 && break; done & }; exec uvicorn api.main:app --host 0.0.0.0 --port 8600 --timeout-graceful-shutdown 3"]

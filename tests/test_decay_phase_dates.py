@@ -183,19 +183,21 @@ def test_the_card_does_not_badge_a_phase_date_as_a_decay_conflict(seeded):
         assert ("decay_date" in body["conflicts"]) == (name in EXPECT_CONFLICT), name
     # The claim itself stays on the card, marked as the end of a phase so that the page can
     # say it is not a decay date. A date that did end in a decay, and every other claim, keeps
-    # its four fields.
+    # its five fields.
     def gcat_date(name):
         return next(a for a in card(name)["assertions"]
                     if a["attribute"] == "decay_date" and a["source"] == "gcat")
 
     transferred = gcat_date("transferred")
     assert transferred["value"] == "2015 Feb 18"
-    assert set(transferred) == {"attribute", "value", "source", "observed_at", "phase_end"}
+    assert set(transferred) == {"attribute", "value", "source", "observed_at", "meaning",
+                                "phase_end"}
     assert transferred["phase_end"] is True
     for name in ("deep_space", "docked_others_differ", "no_status", "unmapped", "grappled_only"):
         assert gcat_date(name).get("phase_end") is True, name
     for name in ("reentered", "probably", "landed_same_day"):
-        assert set(gcat_date(name)) == {"attribute", "value", "source", "observed_at"}, name
+        assert set(gcat_date(name)) == {"attribute", "value", "source", "observed_at",
+                                         "meaning"}, name
     assert all("phase_end" not in a for a in card("transferred")["assertions"]
                if not (a["attribute"] == "decay_date" and a["source"] == "gcat"))
 

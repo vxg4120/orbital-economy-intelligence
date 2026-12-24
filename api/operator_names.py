@@ -13,11 +13,15 @@ one place both sides can read, as with ``seo-routes.json``: the web build sees n
 ``web/``, and the image keeps nothing of ``web/`` but ``web/dist``, into which Vite copies
 ``public``. web/src/lib/stories.ts reads it for the pages. Without the file every operator keeps
 its catalog name.
+
+The companies that built the satellites are further down: the bus tables hold a short name for each.
 """
 
 import json
 import logging
 import pathlib
+
+from identity.normalize import gcat_org_name, plain_name
 
 log = logging.getLogger(__name__)
 
@@ -40,3 +44,24 @@ ENGLISH_NAMES = _load()
 def display_name(canonical: str) -> str:
     """The name a page leads with."""
     return ENGLISH_NAMES.get(canonical, canonical)
+
+
+# With this, `org` has GCAT's names for the organisation with a code, from its newest list. A few
+# there have a code and no name.
+ORG_JOIN = """
+LEFT JOIN LATERAL (
+    SELECT g.short_name, g.name, g.e_name FROM raw_gcat_orgs g
+    WHERE g.code = {code} ORDER BY g.ingest_run_id DESC LIMIT 1
+) org ON true
+"""
+
+
+def company_names(listed: str | None, org: dict) -> list[str]:
+    """All names of the company behind a maker's code, the one to show first. ``listed`` is what
+    the bus tables have for it: GCAT's short name, which can be an abbreviation that says nothing
+    more than the code ("LMSC"), so the full one goes before it, or a name that
+    identity/manufacturer_aliases.yml gives it, which stays."""
+    gcats = [(org.get(key) or "").strip() for key in ("short_name", "name", "e_name")]
+    first = [gcat_org_name(org)] if listed and listed in gcats else []
+    names = [*first, *(plain_name(n) for n in (listed, *gcats) if n)]
+    return list(dict.fromkeys(filter(None, names)))

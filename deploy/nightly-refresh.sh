@@ -7,6 +7,12 @@ cd "$(dirname "$0")"                  # deploy/
 set -a; [ -f .env ] && . ./.env; set +a
 DC="docker compose"
 
+# An update replaces the containers that everything below runs in, so one waits for the other:
+# update.sh holds this lock too, for some ten minutes, and refuses to start while it is taken. What
+# it says and does then depends on who has it, so the holder writes that down.
+exec 9>> ./.server-lock
+flock -w 3600 9 && echo nightly > ./.server-lock && locked=yes || locked=
+
 # Every step below runs through `step`, which logs one line when it finishes: how long it took,
 # its exit status, and how much the host swapped while it ran. The nightly grew from about 15
 # minutes to about 90 by October 2026 on a 4 GB box that leans on swap, with nothing recording
@@ -43,6 +49,7 @@ start_line=$(( $( { wc -l < ./refresh.log; } 2>/dev/null || echo 0) + 1 ))
 
 {
   echo "===== refresh $(date -u +%FT%TZ) ====="
+  [ -n "$locked" ] || echo "!! .server-lock was taken for an hour (update.sh?), refreshing all the same"
   echo "--- satellite (oei) ---"
   step oei_ingest_all $DC exec -T -e SPACETRACK_IDENTITY="${SPACETRACK_IDENTITY:-}" -e SPACETRACK_PASSWORD="${SPACETRACK_PASSWORD:-}" \
       oei-api python scripts/ingest_all.py || echo "!! oei ingest_all failed"

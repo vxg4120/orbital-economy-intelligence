@@ -12,6 +12,7 @@
       "canonical_status": "ACTIVE",
       "decay_precision": null
     },
+    "built": { "maker": "One Web", "maker_slug": "onewus", "maker_uncertain": false, "bus": "ARROW", "bus_slug": "arrow", "bus_uncertain": false },
     "other_names": ["ONEWEB-0037"],
     "reentry_prediction": null,
     "identifiers": [
@@ -34,12 +35,12 @@
     "assertions": [
       { "attribute": "name", "value": "ONEWEB-0037", "source": "satcat", "observed_at": "2026-07-08T04:24:06.761142Z" },
       { "attribute": "name", "value": "OneWeb L3-015", "source": "gcat", "observed_at": "2026-07-08T04:24:24.651576Z" },
-      { "attribute": "owner", "value": "UK", "source": "satcat", "observed_at": "2026-07-08T04:24:06.761142Z" },
+      { "attribute": "owner", "value": "UK", "meaning": "United Kingdom", "source": "satcat", "observed_at": "2026-07-08T04:24:06.761142Z" },
       { "attribute": "owner", "value": "ONEWEB", "source": "gcat", "observed_at": "2026-07-08T04:24:24.651576Z" },
-      { "attribute": "object_type", "value": "PAY", "source": "satcat", "observed_at": "2026-07-08T04:24:06.761142Z" },
-      { "attribute": "object_type", "value": "P      T m", "source": "gcat", "observed_at": "2026-07-08T04:24:24.651576Z" },
-      { "attribute": "status", "value": "+", "source": "satcat", "observed_at": "2026-07-08T04:24:06.761142Z" },
-      { "attribute": "status", "value": "O", "source": "gcat", "observed_at": "2026-07-08T04:24:24.651576Z" }
+      { "attribute": "object_type", "value": "PAY", "meaning": "payload", "source": "satcat", "observed_at": "2026-07-08T04:24:06.761142Z" },
+      { "attribute": "object_type", "value": "P      T m", "meaning": "payload", "source": "gcat", "observed_at": "2026-07-08T04:24:24.651576Z" },
+      { "attribute": "status", "value": "+", "meaning": "operational", "source": "satcat", "observed_at": "2026-07-08T04:24:06.761142Z" },
+      { "attribute": "status", "value": "O", "meaning": "in orbit", "source": "gcat", "observed_at": "2026-07-08T04:24:24.651576Z" }
     ],
     "conflicts": ["name", "owner", "object_type"],
     "latest_elements": {
@@ -85,8 +86,8 @@
       { "canonical_status": "INACTIVE", "observed_at": "2026-07-08T04:24:06.761142Z", "source": "satcat" }
     ],
     "assertions": [
-      { "attribute": "owner", "value": "ITSO", "source": "satcat", "observed_at": "2026-07-08T04:24:06.761142Z" },
-      { "attribute": "status", "value": "D", "source": "satcat", "observed_at": "2026-07-08T04:24:06.761142Z" }
+      { "attribute": "owner", "value": "ITSO", "meaning": "Intelsat", "source": "satcat", "observed_at": "2026-07-08T04:24:06.761142Z" },
+      { "attribute": "status", "value": "D", "meaning": "decayed", "source": "satcat", "observed_at": "2026-07-08T04:24:06.761142Z" }
     ],
     "conflicts": [],
     "latest_elements": null,
@@ -124,8 +125,8 @@
       { "canonical_status": "INACTIVE", "observed_at": "2026-07-08T04:24:06.761142Z", "source": "satcat" }
     ],
     "assertions": [
-      { "attribute": "status", "value": "D", "source": "satcat", "observed_at": "2026-07-08T04:24:06.761142Z" },
-      { "attribute": "status", "value": "R", "source": "gcat", "observed_at": "2026-07-08T04:24:24.651576Z" }
+      { "attribute": "status", "value": "D", "meaning": "decayed", "source": "satcat", "observed_at": "2026-07-08T04:24:06.761142Z" },
+      { "attribute": "status", "value": "R", "meaning": "reentered", "source": "gcat", "observed_at": "2026-07-08T04:24:24.651576Z" }
     ],
     "conflicts": ["status"],
     "latest_elements": null,
@@ -144,7 +145,8 @@
       "decay_date": null,
       "operator_name": "Jet Propulsion Lab",
       "canonical_status": "ACTIVE",
-      "decay_precision": null
+      "decay_precision": null,
+      "place": "is on its way out of the solar system"
     },
     "other_names": ["VOYAGER 1"],
     "reentry_prediction": null,
@@ -170,10 +172,10 @@
       { "attribute": "decay_date", "value": "1977 Sep  5 1748", "source": "gcat", "observed_at": "2026-12-21T19:10:39.830815Z", "phase_end": true },
       { "attribute": "name", "value": "Voyager 77-2", "source": "gcat", "observed_at": "2026-12-21T19:10:39.830815Z" },
       { "attribute": "name", "value": "VOYAGER 1", "source": "satcat", "observed_at": "2026-12-21T19:10:11.947856Z" },
-      { "attribute": "owner", "value": "JPL", "source": "gcat", "observed_at": "2026-12-21T19:10:39.830815Z" },
-      { "attribute": "owner", "value": "US", "source": "satcat", "observed_at": "2026-12-21T19:10:11.947856Z" },
-      { "attribute": "status", "value": "DSO", "source": "gcat", "observed_at": "2026-12-21T19:10:39.830815Z" },
-      { "attribute": "status", "value": "X", "source": "satcat", "observed_at": "2026-12-21T19:10:11.947856Z" }
+      { "attribute": "owner", "value": "JPL", "meaning": "Jet Propulsion Laboratory", "source": "gcat", "observed_at": "2026-12-21T19:10:39.830815Z" },
+      { "attribute": "owner", "value": "US", "meaning": "United States", "source": "satcat", "observed_at": "2026-12-21T19:10:11.947856Z" },
+      { "attribute": "status", "value": "DSO", "meaning": "deep space", "source": "gcat", "observed_at": "2026-12-21T19:10:39.830815Z" },
+      { "attribute": "status", "value": "X", "meaning": "extended mission", "source": "satcat", "observed_at": "2026-12-21T19:10:11.947856Z" }
     ],
     "conflicts": ["name"],
     "latest_elements": null,

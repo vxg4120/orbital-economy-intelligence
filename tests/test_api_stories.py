@@ -20,8 +20,11 @@ with warnings.catch_warnings():
 
 from api.main import app
 from api.routers.stories import (
+    _MONTHLY_SQL,
     _NOTABLE_REENTRIES_SQL,
     _STORMS_SQL,
+    _WINDOW_SQL,
+    _build_stories,
     complete_through,
     gcat_day,
     is_partial,
@@ -33,6 +36,7 @@ from api.routers.stories import (
     split_fleet,
     trim_series,
 )
+from tests.claimfix import seed_claim
 
 
 @pytest.fixture
@@ -206,7 +210,8 @@ def test_gcat_day_reads_the_vague_date_formats():
 
 def _reentry(**over):
     row = {"satellite_id": 67633, "name": "LEOPARD", "date": dt.date(2026, 11, 3),
-           "launched": dt.date(1998, 11, 20), "owner": "Kyushu Institute of Technology",
+           "decay_precision": "day", "launched": dt.date(1998, 11, 20),
+           "owner": "Kyushu Institute of Technology",
            "deployed_from_iss": True, "gcat_sdate": "2026 Feb  3 1055"}
     row.update(over)
     return row
@@ -220,6 +225,27 @@ def test_notable_reentry_carries_the_release_date_of_an_iss_deployed_satellite()
     assert out["deployed_from_iss"] is True
     assert out["released"] == "2026-02-03"
     assert (dt.date(2026, 11, 3) - dt.date.fromisoformat(out["released"])).days == 273
+
+
+@pytest.mark.db
+def test_the_latest_reentries_are_dated_no_more_exactly_than_the_catalogs_do(db_conn):
+    """GCAT's "2996 Dec?" stood in the list as December 1, the day the graph keeps it as."""
+    db_conn.row_factory = dict_row
+    with db_conn.cursor() as cur:
+        cur.execute("INSERT INTO ingest_run (source, endpoint, started_at, finished_at, status) "
+                    "VALUES ('gcat', 'gcat_satcat', '2996-12-15', '2996-12-15', 'ok') "
+                    "RETURNING ingest_run_id")
+        run = cur.fetchone()["ingest_run_id"]
+        for name, day, said in (("ZZVAGUE", "2996-12-01", "2996 Dec?"),
+                                ("ZZEXACT", "2996-12-10", "2996 Dec 10")):
+            cur.execute("INSERT INTO satellite (canonical_name, object_type, decay_date) "
+                        "VALUES (%s, 'PAYLOAD', %s) RETURNING satellite_id", (name, day))
+            seed_claim(cur, cur.fetchone()["satellite_id"], "gcat", "decay_date", said, run,
+                       key=f"S{name}")
+    listed = _build_stories(db_conn)["reentries"]["notable"]
+    db_conn.rollback()
+    assert [(r["name"], r["date"], r["decay_precision"]) for r in listed] == [
+        ("ZZEXACT", "2996-12-10", "day"), ("ZZVAGUE", "2996-12-01", "month")]
 
 
 def test_notable_reentry_release_date_only_for_iss_pieces_and_never_after_reentry():
@@ -246,7 +272,7 @@ def test_notable_reentries_sql_reads_gcat_release_dates_for_iss_pieces_only(db_c
                 satellite_id bigint, operator_id bigint, role text, valid_to date,
                 confidence numeric);
             CREATE TEMP TABLE raw_gcat_satcat (
-                jcat text, norad_id bigint, extra jsonb, ingest_run_id bigint);
+                jcat text, norad_id bigint, extra jsonb, ingest_run_id bigint, status text);
             INSERT INTO satellite VALUES
                 (1, 67687, '1998-067YD', 'LEOPARD', 'PAYLOAD', '1998-11-20', '2026-11-03'),
                 (2, 66912, '1998-067XY', 'Foras Promineo', 'PAYLOAD', '1998-11-20', '2026-11-01'),
@@ -255,7 +281,7 @@ def test_notable_reentries_sql_reads_gcat_release_dates_for_iss_pieces_only(db_c
                 (5, 64001, '2025-001A', 'STARLINK-1', 'PAYLOAD', '2025-01-01', '2026-11-05');
         """)
         cur.executemany(
-            "INSERT INTO raw_gcat_satcat VALUES (%s, %s, %s, %s)",
+            "INSERT INTO raw_gcat_satcat (jcat, norad_id, extra, ingest_run_id) VALUES (%s, %s, %s, %s)",
             [
                 ("S67687", 67687, Jsonb({"SDate": "2026 Jan  1"}), 8690),
                 ("S67687", 67687, Jsonb({"SDate": "2026 Feb  3 1055"}), 8840),
@@ -298,13 +324,13 @@ def test_notable_reentries_sql_builds_the_jcat_of_a_six_digit_norad(db_conn):
                 satellite_id bigint, operator_id bigint, role text, valid_to date,
                 confidence numeric);
             CREATE TEMP TABLE raw_gcat_satcat (
-                jcat text, norad_id bigint, extra jsonb, ingest_run_id bigint);
+                jcat text, norad_id bigint, extra jsonb, ingest_run_id bigint, status text);
             INSERT INTO satellite VALUES
                 (1, 100123, '1998-067AB', 'ROLLOVER CUBESAT', 'PAYLOAD', '1998-11-20', '2026-11-03'),
                 (2, 67687, '1998-067YD', 'LEOPARD', 'PAYLOAD', '1998-11-20', '2026-11-02');
         """)
         cur.executemany(
-            "INSERT INTO raw_gcat_satcat VALUES (%s, %s, %s, %s)",
+            "INSERT INTO raw_gcat_satcat (jcat, norad_id, extra, ingest_run_id) VALUES (%s, %s, %s, %s)",
             [
                 ("S100123", 100123, Jsonb({"SDate": "2026 Aug  4 0900"}), 9140),
                 ("S67687", 67687, Jsonb({"SDate": "2026 Feb  3 1055"}), 9140),
@@ -319,6 +345,49 @@ def test_notable_reentries_sql_builds_the_jcat_of_a_six_digit_norad(db_conn):
         "ROLLOVER CUBESAT": "2026 Aug  4 0900",
         "LEOPARD": "2026 Feb  3 1055",
     }
+
+
+@pytest.mark.db
+def test_a_breakup_in_orbit_is_no_reentry(db_conn):
+    """GCAT dates the breakup of Intelsat 33e, and its wreck is still up there. One that broke up
+    and whose wreck has come down since did reenter, on the day SATCAT gives."""
+    ref = dt.date(2026, 11, 12)
+    db_conn.row_factory = dict_row
+    with db_conn.cursor() as cur:
+        cur.execute("""
+            CREATE TEMP TABLE satellite (
+                satellite_id bigint, norad_id bigint, cospar_id text, canonical_name text,
+                object_type text, launch_date date, decay_date date);
+            CREATE TEMP TABLE raw_gcat_satcat (
+                jcat text, norad_id bigint, extra jsonb, ingest_run_id bigint, status text);
+            CREATE TEMP TABLE raw_satcat (
+                norad_cat_id bigint, orbit_center text, orbit_type text, decay_date date,
+                ingest_run_id bigint);
+            INSERT INTO satellite VALUES
+                (1, 41748, '2016-053B', 'INTELSAT 33E', 'PAYLOAD', '2016-08-24', '2026-11-01'),
+                (2, 100123, '2026-150A', 'COLLIDED', 'PAYLOAD', '2026-08-24', '2026-11-02'),
+                (3, 43000, '2017-001A', 'WRECK CAME DOWN', 'PAYLOAD', '2017-01-01', '2026-11-03'),
+                (4, 43001, '2017-001B', 'REENTERED', 'PAYLOAD', '2017-01-01', '2026-11-04'),
+                (5, 43002, '2017-001C', 'NOT IN GCAT', 'PAYLOAD', '2017-01-01', '2026-11-05'),
+                (6, 43003, '2017-001D', 'ONCE THOUGHT LOST', 'PAYLOAD', '2017-01-01', '2026-11-06');
+            INSERT INTO raw_gcat_satcat (jcat, ingest_run_id, status) VALUES
+                ('S41748', 1, 'O'), ('S41748', 2, 'E'), ('S100123', 2, 'C?'), ('S43000', 2, 'E'),
+                ('S43001', 2, 'R'), ('S43003', 1, 'E'), ('S43003', 2, 'R');
+            INSERT INTO raw_satcat VALUES
+                (41748, 'EA', 'ORB', NULL, 1), (100123, 'EA', 'ORB', NULL, 1),
+                (43000, 'EA', 'ORB', NULL, 1), (43000, 'EA', 'IMP', '2026-11-03', 2),
+                (43001, 'EA', 'IMP', '2026-11-04', 1), (43002, 'EA', 'IMP', '2026-11-05', 1),
+                (43003, 'EA', 'ORB', NULL, 1);
+        """)
+        cur.execute(_NOTABLE_REENTRIES_SQL, {"ref": ref, "days": 30, "n": 8})
+        listed = [r["name"] for r in cur.fetchall()]
+        cur.execute(_WINDOW_SQL, {"ref": ref, "days": 30})
+        window = cur.fetchone()
+        cur.execute(_MONTHLY_SQL, {"ref": ref, "scan": 2})
+        months = {r["month"]: r["reentered"] for r in cur.fetchall()}
+    db_conn.rollback()
+    assert listed == ["ONCE THOUGHT LOST", "NOT IN GCAT", "REENTERED", "WRECK CAME DOWN"]
+    assert window["payloads_reentered"] == months["2026-11"] == 4
 
 
 # ---- a forecast is not a storm (audit 2026-12-22) -----------------------------------------------

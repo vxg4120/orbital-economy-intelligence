@@ -237,6 +237,7 @@ class Sky:
             CREATE TEMP TABLE satellite_fcc_authorization
                 (LIKE satellite_fcc_authorization INCLUDING DEFAULTS);
             CREATE TEMP TABLE ingest_run (LIKE ingest_run INCLUDING DEFAULTS);
+            CREATE TEMP TABLE v_current_claim (LIKE v_current_claim);
             CREATE TEMP VIEW mv_latest_gp_element AS
                 SELECT DISTINCT ON (norad_id) * FROM gp_elements ORDER BY norad_id, epoch DESC;
             INSERT INTO ingest_run (ingest_run_id, source, endpoint, started_at, status)
@@ -403,10 +404,26 @@ def test_a_satellite_that_came_down_is_neither_listed_nor_given_passes(sky):
 
     gone = sky.passes(700001)
     assert gone.status_code == 404
-    # nor that it reentered: a lander on the Moon has a decay date as well
+    # nor that it reentered or left orbit: a lander on the Moon has a decay date, and so has a wreck;
+    # nor that it "counts as decayed": after a message of Space-Track its card still says "active"
     day = today - dt.timedelta(days=5)
-    assert gone.json()["detail"] == f"CAPSULE is no longer in orbit ({day} in the catalogs)"
+    assert gone.json()["detail"] == f"CAPSULE has a decay date in the catalogs ({day})"
     assert sky.passes(700003).status_code == 200
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("gcat, decayed, said", [
+    ("2025?", dt.date(2025, 1, 1), "2025"),  # HETE 2, which "came down on January 1"
+    ("2022 Apr?", dt.date(2022, 4, 1), "April 2022"),
+    ("2022 Apr  1", dt.date(2022, 4, 1), "2022-04-01"),
+])
+def test_the_date_it_came_down_is_no_more_exact_than_the_catalogs(sky, gcat, decayed, said):
+    now = _utcnow()
+    sky.plant(700001, now, epoch=now - dt.timedelta(days=20), decayed=decayed, name="CAPSULE")
+    sky.conn.execute("INSERT INTO v_current_claim (satellite_id, source, attribute, value) "
+                     "VALUES (700001, 'gcat', 'decay_date', %s)", (gcat,))
+    assert sky.passes(700001).json()["detail"] == (
+        f"CAPSULE has a decay date in the catalogs ({said})")
 
 
 @pytest.mark.db

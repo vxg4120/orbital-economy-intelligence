@@ -3,3 +3,4 @@
 seed/*.dump
 *.log
 *.log.[0-9]
+.server-lock

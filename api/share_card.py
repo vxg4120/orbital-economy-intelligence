@@ -54,10 +54,15 @@ STATUS = {
     "UNKNOWN": ("Status unknown", "#626d7e"),
 }
 _ACTIVE, _IDLE, _GONE = "#35d07a", "#78828f", "#c06a54"
-# How a satellite's time in orbit ended (api/entity_head.py reads it from GCAT's status) -> what
-# the card calls it, and the label over the date. Without it, the date is what the catalogs say.
-_ENDED = {"reentered": ("Reentered", "Reentered"), "landed": ("Landed", "Landed"),
-          "broke up in orbit": ("Broke up in orbit", "Broke up")}
+# How a satellite's time in orbit ended ("reentered", "landed on the Moon": the words of
+# api/entity_head.py), by its first word -> the label over the date. Without it, the date is what
+# the catalogs say.
+_ENDED = {"reentered": "Reentered", "landed": "Landed", "hit": "Impact", "broke": "Broke up"}
+
+
+def _ended(how: str | None) -> str | None:
+    return _ENDED.get((how or "").split(" ")[0])
+
 
 # the catalogs a card can name, in this order, and the prefix their claims carry
 _CATALOGS = (("SATCAT", "satcat", "#4da6ff"), ("GCAT", "gcat", "#4bb8c9"),
@@ -135,18 +140,19 @@ def _join(words: list[str]) -> str:
     return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1]
 
 
-def _note(conflicts: list[str]) -> str:
+def _note(conflicts: list[str], doubt: str | None = None) -> str:
     words = list(dict.fromkeys(_NOTE_WORD.get(a, a.replace("_", " ")) for a in sorted(
         conflicts, key=lambda a: (list(_NOTE_WORD).index(a) if a in _NOTE_WORD else 99, a))))
     if not words:
-        return "No disagreement between the catalogs is recorded"
-    # as many of them as fit on the line
+        return doubt or "No disagreement between the catalogs is recorded"
+    # as many of them as fit on the line, on which a doubt comes first
+    start = f"{doubt}, and the" if doubt else "The"
     for n in range(len(words), 0, -1):
         rest = [f"{len(words) - n} more"] if n < len(words) else []
-        note = f"The catalogs disagree on its {_join([*words[:n], *rest])}"
+        note = f"{start} catalogs disagree on its {_join([*words[:n], *rest])}"
         if len(note) <= _NOTE_CHARS:
-            break
-    return note
+            return note
+    return doubt or note
 
 
 def _orbit(row: dict, decayed: bool, today: dt.date) -> Orbit | None:
@@ -163,30 +169,33 @@ def _orbit(row: dict, decayed: bool, today: dt.date) -> Orbit | None:
 
 def _end(day: dt.date, how: str | None, known: str | None) -> Fact:
     """The date a satellite's time in orbit ended, no more exactly than a catalog gives it."""
-    label = _ENDED[how][1] if how in _ENDED else "Decay date"
+    label = _ended(how) or "Decay date"
     unit, when = {"month": (f"{day:%B}", f"in {day:%B} {day.year}"),
                   "year": ("day not known", f"in {day.year}")}.get(
                       known, (_day(day), f"on {_date(day)}"))
-    said = f"{label.lower()} {when}" if how in _ENDED else (
+    said = f"{label.lower()} {when}" if _ended(how) else (
         f"no longer in orbit, with the decay date {when.split(' ', 1)[1]} in the catalogs")
     return Fact(label, str(day.year), unit, said)
 
 
 def satellite_card(row: dict, conflicts: list[str], *, owner: str | None = None,
-                   how: str | None = None, known: str | None = None,
-                   today: dt.date | None = None) -> Card:
+                   how: str | None = None, known: str | None = None, doubt: str | None = None,
+                   where: str | None = None, today: dt.date | None = None) -> Card:
     """The card for one satellite, from the row its page head is made of and what the head reads
-    from it: ``owner`` in the head's words, ``how`` its time in orbit ended and how exactly that
-    day is ``known`` ("day", "month" or "year")."""
+    from it: ``owner`` in the head's words, ``how`` its time in orbit ended, how exactly that day
+    is ``known`` ("day", "month" or "year") and what there is to ``doubt`` about it, and ``where``
+    it is if not around Earth (api/place.py). A doubt can stand where the catalogs do not
+    contradict each other: SATCAT gives a rocket body no status that could."""
     today = today or dt.datetime.now(dt.UTC).date()
     status = (row.get("canonical_status") or "UNKNOWN").upper()
     label, color = STATUS.get(status, (status.capitalize(), STATUS["UNKNOWN"][1]))
     decayed = status == "DECAYED"
-    if decayed and how in _ENDED:
-        label = _ENDED[how][0]
+    if decayed and _ended(how):
+        label = how[:1].upper() + how[1:]
     norad, cospar = row.get("norad_id"), row.get("cospar_id")
     launched, decay = row.get("launch_date"), row.get("decay_date")
-    orbit = _orbit(row, decayed, today)
+    # around Earth, and so the past of a craft that is elsewhere
+    orbit = _orbit(row, decayed or where is not None, today)
     facts = []
     if norad is not None:
         facts.append(Fact("NORAD id", str(norad), cospar or "", f"NORAD id {norad}"
@@ -219,10 +228,11 @@ def satellite_card(row: dict, conflicts: list[str], *, owner: str | None = None,
         title=row["canonical_name"],
         status=label,
         status_color=color,
-        line=" · ".join(filter(None, (kind, owner))),
+        line=" · ".join(filter(None, (
+            kind, owner, None if decayed or not where else where.removeprefix("is ")))),
         facts=tuple(facts[:4]),
-        note=_note(conflicts),
-        disagrees=bool(conflicts),
+        note=_note(conflicts, doubt),
+        disagrees=bool(conflicts or doubt),
         catalogs=tuple(name for name, prefix, _ in _CATALOGS
                        if any(s.startswith(prefix) for s in sources)),
         figure=orbit,
@@ -386,7 +396,7 @@ def _wrap(pen: _Pen, text: str, font: str, size: int, width: float, lines: int) 
         out = out[:lines]
         while pen.width(out[-1] + "…", font, size) > width and out[-1]:
             out[-1] = out[-1][:-1]
-        out[-1] = out[-1].rstrip(" ,·") + "…"
+        out[-1] = out[-1].rstrip(" .,·") + "…"
     return out
 
 
@@ -552,11 +562,13 @@ def draw(card: Card, host: str) -> bytes:
     pen.text(_LEFT + 26, y, card.status, _MONO_BOLD, 25, ink)
     after = _LEFT + 26 + pen.width(card.status, _MONO_BOLD, 25) + 18
     room = _LEFT + column - after
-    # beside the status as many parts as fit there, and the others on a line of their own
+    # beside the status as many parts as fit there, and the others on a line of their own. A little
+    # smaller if that keeps them together: "United States · commercial" is 4 px too long
     parts = card.line.split(" · ")
+    side = next((s for s in (25, 23) if pen.width(card.line, _MONO, s) <= room), 25)
     n = next((n for n in range(len(parts), 0, -1)
-              if pen.width(" · ".join(parts[:n]), _MONO, 25) <= room), 0)
-    pen.text(after, y, " · ".join(parts[:n]), _MONO, 25, DIM)
+              if pen.width(" · ".join(parts[:n]), _MONO, side) <= room), 0)
+    pen.text(after, y, " · ".join(parts[:n]), _MONO, side, DIM)
     if parts[n:]:
         below = " · ".join(parts[n:])
         small = _fit(pen, below, _MONO, (23, 21, 19), column - 26)

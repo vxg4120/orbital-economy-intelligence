@@ -90,6 +90,7 @@ export function Filings() {
         <input
           ref={box.ref}
           type="search"
+          enterKeyHint="search"
           placeholder="Search applicant, satellite, file number or description"
           value={box.draft}
           onChange={(e) => box.setDraft(e.target.value)}
@@ -102,7 +103,11 @@ export function Filings() {
             type="button"
             className="chip chip--clear"
             title="Clear cohort filter"
-            onClick={() => list.set({ filters: { applicant_slug: "" } }, { replace: true })}
+            onClick={() => {
+              list.set({ filters: { applicant_slug: "" } }, { replace: true });
+              // the chip goes with the filter, and the focus would fall to the body
+              box.ref.current?.focus();
+            }}
           >
             cohort: {slug} ✕
           </button>

@@ -59,13 +59,13 @@
     {
       "key": "decayed_share",
       "label": "Decayed share and median lifetime",
-      "definition": "Share of the attributed fleet whose latest status is DECAYED, and the median launch-to-decay lifetime (years) over decayed payloads with both dates. Survivors are censored, not counted as zero.",
+      "definition": "Share of the attributed fleet whose latest status is DECAYED, and the median launch-to-decay lifetime (years) over decayed payloads with both dates. Survivors are censored, not counted as zero. Satellites released from the ISS are left out, because the catalogs give them the station's launch date.",
       "source": "satellite + satellite_status_history via v_bus_sat"
     },
     {
       "key": "compliance",
       "label": "Post-mission disposal (5-year rule)",
-      "definition": "Share of retired payloads that re-entered within 5 years of last observed ACTIVE status (the FCC-style rule in v_deorbit_compliance). A satellite is judged only once those 5 years are over, and the status history starts in July 2026, so no group has a value before July 2031; n is always reported.",
+      "definition": "Share of retired payloads in low Earth orbit that reentered within 5 years of last observed ACTIVE status (the FCC-style rule in v_deorbit_compliance). A satellite is judged only once those 5 years are over, and the status history starts in July 2026, so no group has a value before July 2031; n is always reported.",
       "source": "v_deorbit_compliance (SPEC 7.3)"
     },
     {

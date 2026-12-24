@@ -5,7 +5,7 @@ import type { StarlinkLaunch, StarlinkMonth, StarlinkReentry, StarlinkResponse }
 import { useApi } from "../hooks/useApi";
 import { useWidth } from "../hooks/useWidth";
 import { fmtInt, fmtPct } from "../lib/format";
-import { daysBetween, longDate, monthAbbr, monthYear, plural, shortDate } from "../lib/stories";
+import { daysBetween, longDate, monthAbbr, monthYear, plural, shortDate, vagueDate } from "../lib/stories";
 import { Panel } from "../components/Panel";
 import { StatTile } from "../components/StatTile";
 import { Cell, DataTable, type Column } from "../components/DataTable";
@@ -38,7 +38,7 @@ function operationalPct(s: StarlinkResponse): number | null {
 }
 
 function timeUp(r: StarlinkReentry): string | null {
-  if (!r.launched) return null;
+  if (!r.launched || vagueDate(r.date, r.decay_precision)) return null;
   const days = daysBetween(r.launched, r.date);
   if (days < 0) return null;
   if (days < 365) return plural(days, "day");
@@ -300,7 +300,11 @@ const LAUNCH_COLS: Column<StarlinkLaunch>[] = [
 ];
 
 const REENTRY_COLS: Column<StarlinkReentry>[] = [
-  { key: "date", header: "Reentered", render: (r) => <span className="num">{r.date}</span> },
+  {
+    key: "date",
+    header: "Reentered",
+    render: (r) => <span className="num">{vagueDate(r.date, r.decay_precision) ?? r.date}</span>,
+  },
   {
     key: "name",
     header: "Satellite",

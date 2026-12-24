@@ -16,13 +16,18 @@ import re
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from api.deps import get_db
+from api.operator_names import ORG_JOIN, company_names, display_name
+from api.place import DOCKED_SQL, HOST_JOIN, PLACE_JOIN, landing, place
 from identity.decay_claims import GCAT_DECAY_KEYS_SQL, tracked_after
 from identity.normalize import (
     canonical_object_type,
     date_precision,
     dates_disagree,
+    gcat_org_name,
+    gcat_owner_codes,
     norm_name,
     parse_date_loose,
+    plain_name,
 )
 
 
@@ -44,6 +49,99 @@ def owner_note(claims: list[dict], partners: bool) -> str | None:
     if partners:
         return "one of them uncertain in GCAT" if "?" in said else JOINT_NOTE
     return "uncertain in GCAT" if "?" in said else None
+
+
+# The catalogs' own words for their type codes. GCAT's says more behind the first letter
+# (identity/normalize.py, _OBJECT_TYPE_BY_CLASS).
+_SATCAT_TYPES = {"PAY": "payload", "R/B": "rocket body", "DEB": "debris", "UNK": "unknown"}
+_GCAT_TYPES = {
+    "P": "payload", "S": "suborbital payload", "R": "rocket stage", "C": "component",
+    "D": "debris", "X": "deleted entry", "Z": "spurious entry",
+}
+
+
+def claim_meaning(claim: dict, status_notes: dict, names: dict) -> str | None:
+    """What the code in a claim stands for, None where the value is no code or says it already. A
+    visitor read "O", "+", "P" and "SPXS" under "what each catalog says" and learned nothing.
+
+    ``status_notes`` holds each status code's description from the catalog's documentation
+    (identity/status_map.yml), which starts with its short name, and ``names`` the organisation
+    behind (catalog, code)."""
+    attr, source, value = claim["attribute"], claim["source"], str(claim["value"] or "").strip()
+    said = None
+    if attr == "status" and source in ("gcat", "satcat"):
+        code = gcat_phase(value) if source == "gcat" else value
+        note = status_notes.get((source, value)) or status_notes.get((source, code)) or ""
+        said = re.sub(r"\s*\([^)]*\)$", "", re.split(r"[:.]", note, maxsplit=1)[0]).lower()
+    elif attr == "object_type":
+        said = _GCAT_TYPES.get(value[:1]) if source == "gcat" else _SATCAT_TYPES.get(value)
+    elif attr in ("owner", "manufacturer"):
+        codes = gcat_owner_codes(value) if source == "gcat" else [value]
+        found = [names.get((source, code)) for code in codes]
+        said = " with ".join(found) if all(found) else None
+    elif attr == "bus" and value == "Unk":  # the only code among GCAT's names of buses
+        said = "unknown"
+    if not said or said.casefold() == value.casefold():
+        return None
+    # GCAT's mark of doubt; SATCAT's "?" is the code for unknown
+    return f"{said}, uncertain" if source == "gcat" and "?" in value else said
+
+
+def credited(org: dict) -> str:
+    """The operator that a code for an owner or maker leads to, and before it the organisation the
+    code stands for where that is another one. GCAT's PAN is PanAmSat, whose satellites this site
+    counts under Intelsat, and the page explained the code as "Intelsat"."""
+    operator = display_name(org["canonical_name"])
+    theirs, *own = (norm_name(plain_name(org[key] or "")).replace(" ", "")
+                    for key in ("canonical_name", "short_name", "name", "e_name"))
+    own = [name for name in own if name]
+    # one name within the other is one company: "Intelsat Ltd" is Intelsat
+    if not own or any(name in theirs or theirs in name for name in own):
+        return operator
+    return f"{gcat_org_name(org)} (counted under {operator})"
+
+
+def maker_unit(names: list[str], group: str | None) -> str | None:
+    """The company that built a satellite, by the first of its ``names``, where the bus pages count
+    it under another one: they credit today's corporate group, so a Lockheed satellite of 1965 read
+    "Built by Lockheed Martin", a company of 1995. None where that says nothing new: a plant that
+    has the group's name in front in one of its own, or the earlier name in "ISS Reshetnev (NPO
+    PM)"."""
+    if not names or not group:
+        return None
+    groups = [norm_name(name) for name in (group, *re.findall(r"\(([^()]+)\)", group))]
+    if any(f"{norm_name(name)} ".startswith(f"{of} ") for name in names for of in groups):
+        return None
+    return names[0]
+
+
+def _organisations(cur, claims: list[dict], maker: dict) -> dict:
+    """The organisations behind the owner and maker codes in the claims, by (catalog, code). Each
+    catalog's codes are looked up among its own: HCI is Hughes to GCAT and nobody to SATCAT. Most
+    companies that build satellites own none, so they are no operator here, and are named by GCAT's
+    list or, before that, by ``maker``, the name this page has for the one that built it."""
+    codes = [code for c in claims if c["attribute"] in ("owner", "manufacturer")
+             for code in (gcat_owner_codes(c["value"]) if c["source"] == "gcat" else [c["value"]])]
+    if not codes:
+        return {}
+    cur.execute(
+        "SELECT c.code, org.* FROM unnest(%s::text[]) AS c (code) "
+        f"{ORG_JOIN.format(code='c.code')} "
+        "WHERE coalesce(org.short_name, org.name, org.e_name, '') <> ''",
+        (codes,),
+    )
+    listed = {("gcat", r["code"]): gcat_org_name(r) for r in cur.fetchall()}
+    cur.execute(
+        "SELECT DISTINCT ON (catalog, alias) split_part(a.source, '_', 1) AS catalog, a.alias, "
+        "       o.canonical_name, a.alias AS code, org.* "
+        "FROM operator_alias a JOIN operator o ON o.operator_id = a.operator_id "
+        f"{ORG_JOIN.format(code="a.alias AND a.source IN ('gcat', 'gcat_orgs')")} "
+        "WHERE a.alias = ANY(%s) AND a.source IN ('gcat', 'gcat_orgs', 'satcat', 'satcat_sources') "
+        "ORDER BY catalog, alias, a.source, a.operator_id",
+        (codes,),
+    )
+    operators = {(r["catalog"], r["alias"]): credited(r) for r in cur.fetchall()}
+    return listed | maker | operators
 
 
 def _conflict_key(attr: str, source: str, value, status_map: dict):
@@ -140,6 +238,91 @@ def decay_precision(decay_date, claims) -> str | None:
     return next((p for p in ("day", "month", "year") if p in given), "day")
 
 
+def with_precision(cur, rows: list[dict], date: str = "decay_date") -> list[dict]:
+    """``rows`` of satellites, each with the ``decay_precision`` its card has for the decay date
+    under the key ``date``. Only the first day of a month can stand for all of it, so the claims
+    are read for those dates alone."""
+    claims: dict[int, list] = {r["satellite_id"]: [] for r in rows if r[date] and r[date].day == 1}
+    if claims:
+        cur.execute("SELECT satellite_id, attribute, value FROM v_current_claim "
+                    "WHERE satellite_id = ANY(%s) AND attribute = 'decay_date'", (list(claims),))
+        for claim in cur.fetchall():
+            claims[claim["satellite_id"]].append(claim)
+    for r in rows:
+        r["decay_precision"] = decay_precision(r[date], claims.get(r["satellite_id"], []))
+    return rows
+
+
+def decay_day(decay_date, precision: str) -> str:
+    """A decay date as exactly as it is known: "2007-01-11", "January 2007" or "2007"."""
+    return {"day": f"{decay_date:%Y-%m-%d}", "month": f"{decay_date:%B %Y}",
+            "year": f"{decay_date:%Y}"}[precision]
+
+
+# What became of an object that counts as decayed, by GCAT's status for it (its "phases" page).
+# SATCAT's D and our DECAYED stand for all of it: a satellite that burned up, a capsule that
+# landed, a rover on Mars, and one that broke up, whose wreck can still be there.
+_BROKE_UP = "broke up in orbit"
+_ENDINGS = {**dict.fromkeys(("R", "D", "S", "AS", "AR", "AR IN"), "reentered"),
+            **dict.fromkeys(("L", "AL", "AL IN"), "landed"),
+            **dict.fromkeys(("C", "E"), _BROKE_UP)}
+
+
+def _said_by(source: str, row: dict) -> dict:
+    return {c["attribute"]: c["value"] for c in row.get("claims") or [] if c["source"] == source}
+
+
+def how_it_ended(row: dict) -> str | None:
+    """What became of a satellite that counts as decayed: on another body SATCAT says which, and
+    otherwise GCAT's status tells."""
+    elsewhere = landing(row.get("orbit_center"), row.get("orbit_type"))
+    if elsewhere:
+        return elsewhere
+    gcat = _said_by("gcat", row)
+    how = _ENDINGS.get(gcat_phase(gcat.get("status") or ""))
+    # GCAT dates the breakup itself, and what was left can have come down years later
+    if how == _BROKE_UP and dates_disagree([row.get("decay_date"), gcat.get("decay_date")]):
+        return None
+    return how
+
+
+def gcat_alone(row: dict) -> tuple[bool, bool]:
+    """What speaks against the end of an object that counts as decayed by GCAT's word: whether GCAT
+    marks it or the date shown as uncertain ("R?", "2023?") and no other catalog gives it, and
+    whether SATCAT still lists the object in orbit."""
+    gcat, satcat = _said_by("gcat", row), _said_by("satcat", row)
+    dated = any(c["attribute"] == "decay_date" and c["source"] != "gcat"
+                for c in row.get("claims") or [])
+    # SATCAT is also the one that says what stands on another body
+    down = (dated or satcat.get("status") == "D"
+            or landing(row.get("orbit_center"), row.get("orbit_type")) is not None)
+    unsure = (not down and "?" in (gcat.get("status") or "")) or (
+        not dated and row.get("decay_date") is not None and "?" in (gcat.get("decay_date") or ""))
+    return unsure, bool(satcat) and not down
+
+
+def ending(row: dict) -> str:
+    """How a satellite's time in orbit ended, for its page and for the page's head: no more exactly
+    than a catalog gives the date, and with what speaks against it. A wreck that SATCAT still
+    tracks has not left orbit, and that is no contradiction."""
+    how, day = how_it_ended(row), row.get("decay_date")
+    unsure, listed = gcat_alone(row)
+    known = decay_precision(day, row.get("claims") or [])
+    when = decay_day(day, known) if known else None
+    aside = ["uncertain in GCAT"] if unsure else []
+    if how:
+        said = how + (f" {'on' if known == 'day' else 'in'} {when}" if when else "")
+    else:
+        said = "is no longer in orbit"
+        aside = ([when, *aside] if aside else [f"{when} in the catalogs"]) if when else aside
+    said += f" ({', '.join(aside)})" if aside else ""
+    if listed:
+        said += (", and" if how == _BROKE_UP else
+                 ", but" if unsure or not how else " according to GCAT, but")
+        said += " SATCAT still lists it in orbit"
+    return f"It {said}."
+
+
 # When Space-Track expects a satellite `s` to come down (docs/specs/spacetrack-reentry-
 # predictions.md), for its card and its page head. As on the Overview's list, a date that has
 # passed predicts nothing any more, and an object that is down needs no prediction.
@@ -209,15 +392,16 @@ best AS (
     ORDER BY satellite_id, rank, place, name
 )
 SELECT {_RESOLVED_COLS}, CASE WHEN b.place > 0 THEN b.name END AS matched_name
-FROM best b JOIN satellite s USING (satellite_id)
-ORDER BY b.rank,
+FROM best b JOIN satellite s USING (satellite_id),
+     LATERAL (SELECT (%(in_orbit_first)s AND s.decay_date <= current_date) IS TRUE) AS d(down)
+ORDER BY d.down AND b.rank > 0, b.rank, d.down,
          array_position(ARRAY['PAYLOAD', 'UNKNOWN', 'ROCKET_BODY', 'DEBRIS'], s.object_type),
          s.canonical_name, s.satellite_id
 LIMIT {SEARCH_LIMIT + 1}
 """
 
 
-def _search_names(cur, q: str) -> list:
+def _search_names(cur, q: str, in_orbit_first: bool) -> list:
     """Up to SEARCH_LIMIT + 1 satellites with a current name like ``q``, the best match first."""
     key = _name_key(q)
     if not key:
@@ -226,17 +410,22 @@ def _search_names(cur, q: str) -> list:
     # The start of a name has one, and the names that begin with them nearly always fill the list.
     patterns = [f"{key}%", f"%{key}%"] if len(key) < 3 else [f"%{key}%"]
     for pattern in patterns:
-        cur.execute(_NAME_SEARCH_SQL, {"key": key, "prefix": f"{key}%", "pattern": pattern})
+        cur.execute(_NAME_SEARCH_SQL, {"key": key, "prefix": f"{key}%", "pattern": pattern,
+                                       "in_orbit_first": in_orbit_first})
         rows = cur.fetchall()
-        if len(rows) > SEARCH_LIMIT:
+        # What is in orbit comes first, also where those letters are in the middle of its name.
+        if len(rows) > SEARCH_LIMIT and not (in_orbit_first and rows[-1]["decay_date"]):
             break
     return rows
 
 
 @router.get("/search")
-def search(db=Depends(get_db), q: str = Query(..., min_length=1)):
+def search(db=Depends(get_db), q: str = Query(..., min_length=1), in_orbit_first: bool = False):
     """The satellites ``q`` finds, at most SEARCH_LIMIT of them. ``truncated`` says that there are
-    more, and a row's ``matched_name`` is the name that matched when it is not the one shown."""
+    more, and a row's ``matched_name`` is the name that matched when it is not the one shown. With
+    ``in_orbit_first`` a satellite whose decay date has passed comes behind every other one, except
+    where ``q`` is its full name: the first twenty matches of "Progress" came down long ago, and
+    three others are up."""
     q = q.strip()
     # str.isdigit() is true for "²" and "١", which int() rejects (a 500) or reads as another
     # number; a NORAD id is ASCII digits
@@ -248,7 +437,7 @@ def search(db=Depends(get_db), q: str = Query(..., min_length=1)):
         where = value = None
     with db.cursor() as cur:
         if where is None:
-            rows = _search_names(cur, q)
+            rows = _search_names(cur, q, in_orbit_first)
         else:
             cur.execute(
                 f"SELECT {_RESOLVED_COLS}, NULL::text AS matched_name FROM satellite s "
@@ -257,7 +446,8 @@ def search(db=Depends(get_db), q: str = Query(..., min_length=1)):
                 (value,),
             )
             rows = cur.fetchall()
-    return {"results": rows[:SEARCH_LIMIT], "truncated": len(rows) > SEARCH_LIMIT}
+        shown = with_precision(cur, rows[:SEARCH_LIMIT])
+    return {"results": shown, "truncated": len(rows) > SEARCH_LIMIT}
 
 
 # Downsample a long daily series into at most this many points (averaging consecutive rows into
@@ -348,18 +538,52 @@ def track(satellite_id: int, db=Depends(get_db)):
 def detail(satellite_id: int, db=Depends(get_db)):
     with db.cursor() as cur:
         cur.execute(
-            f"SELECT {_RESOLVED_COLS}, pr.predicted_date, pr.msg_epoch "
-            f"FROM satellite s {PREDICTION_JOIN} WHERE s.satellite_id = %s",
+            f"SELECT {_RESOLVED_COLS}, pr.predicted_date, pr.msg_epoch, "
+            "       sc.orbit_center, sc.orbit_type, "
+            "       host.satellite_id AS host_id, host.canonical_name AS host_name "
+            f"FROM satellite s {PREDICTION_JOIN} {PLACE_JOIN} {HOST_JOIN} "
+            "WHERE s.satellite_id = %s",
             (satellite_id,),
         )
         satellite = cur.fetchone()
         if satellite is None:
             raise HTTPException(status_code=404, detail="satellite not found")
         norad_id = satellite["norad_id"]
+        # of one that is no longer in orbit, only where else it came down
+        said = landing if satellite["canonical_status"] == "DECAYED" else place
+        around = {key: satellite.pop(key) for key in ("orbit_center", "orbit_type")}
+        satellite["place"] = said(*around.values())
+        # what it is docked to, and what is docked to it
+        host = {"satellite_id": satellite.pop("host_id"), "name": satellite.pop("host_name")}
+        up = satellite["canonical_status"] != "DECAYED" and satellite["decay_date"] is None
+        docked_to = host if up and host["satellite_id"] is not None else None
+        docked = []
+        if up and norad_id is not None:
+            cur.execute(DOCKED_SQL, {"norad_id": norad_id})
+            docked = cur.fetchall()
         prediction = {key: satellite.pop(key) for key in ("predicted_date", "msg_epoch")}
         # GCAT can count an object as down without knowing when
         if prediction["predicted_date"] is None or satellite["canonical_status"] == "DECAYED":
             prediction = None
+
+        # Its maker and bus, each with a page of its own under /buses. From the table, not from
+        # v_bus_sat: that view joins the behavior of every satellite with it.
+        cur.execute(
+            "SELECT manufacturer_name AS maker, manufacturer_slug AS maker_slug, "
+            "       manufacturer_uncertain AS maker_uncertain, bus_model AS bus, bus_slug, "
+            "       bus_uncertain, manufacturer_code, manufacturer_org_name, "
+            "       org.short_name, org.name, org.e_name "
+            f"FROM satellite_bus {ORG_JOIN.format(code='manufacturer_code')} "
+            "WHERE satellite_id = %s",
+            (satellite_id,),
+        )
+        built = cur.fetchone()
+        maker = {}
+        if built:
+            org = {key: built.pop(key) for key in ("short_name", "name", "e_name")}
+            names = company_names(built.pop("manufacturer_org_name"), org)
+            maker = {("gcat", built.pop("manufacturer_code")): names[0] if names else None}
+            built["maker_unit"] = maker_unit(names, built["maker"])
 
         cur.execute(
             "SELECT id_type, id_value, source, confidence, valid_from, valid_to "
@@ -427,16 +651,23 @@ def detail(satellite_id: int, db=Depends(get_db)):
         merge_events = cur.fetchall()
 
     with db.cursor() as cur:
-        cur.execute("SELECT source, source_value, canonical_status FROM status_mapping")
-        status_map = {(r["source"], r["source_value"]): r["canonical_status"]
-                      for r in cur.fetchall()}
+        cur.execute("SELECT source, source_value, canonical_status, notes FROM status_mapping")
+        codes = {(r["source"], r["source_value"]): r for r in cur.fetchall()}
+        status_map = {key: r["canonical_status"] for key, r in codes.items()}
+        status_notes = {key: r["notes"] for key, r in codes.items()}
+        names = _organisations(cur, assertions, maker)
     conflicts = _conflict_attributes(_comparable_claims(assertions, gcat_decay_keys), status_map)
     satellite["decay_precision"] = decay_precision(satellite["decay_date"], assertions)
+    # "Decayed" is all of these to the catalogs, and one of them is a wreck that is still up
+    gone = {**satellite, **around, "claims": assertions}
+    down = satellite["canonical_status"] == "DECAYED" and how_it_ended(gone)
+    satellite["ending"] = ending(gone) if down else None
     # an owner that is no organisation is SATCAT's code for a country, so GCAT did not name it
     satellite["owner_note"] = (owner_note(assertions, ("partner", True) in holders)
                                if ("owner", True) in holders else None)
     latest_epoch = latest_elements["epoch"] if latest_elements else None
     for a in assertions:
+        a["meaning"] = claim_meaning(a, status_notes, names)
         # The row sits under "decay_date" on the card, so the response says when it is not one,
         # and when the resolver set it aside because the object was tracked long after it.
         if _is_phase_end(a, gcat_decay_keys):
@@ -447,7 +678,10 @@ def detail(satellite_id: int, db=Depends(get_db)):
 
     return {
         "satellite": satellite,
+        "built": built,
         "other_names": other_names(satellite["canonical_name"], assertions),
+        "docked_to": docked_to,
+        "docked": docked,
         "reentry_prediction": prediction,
         "identifiers": identifiers,
         "ownership": ownership,

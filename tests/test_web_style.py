@@ -32,6 +32,10 @@ def _rules(css: str, line: int = 1, at: str = "") -> list[tuple[int, str, str, d
     return found
 
 
+def _sheet() -> list[tuple[int, str, str, dict[str, str]]]:
+    return _rules(re.sub(r"/\*.*?\*/", "", SHEET.read_text("utf-8"), flags=re.S))
+
+
 def _undoes(later: str, earlier: str) -> bool:
     """Whether setting `later` also resets `earlier`: itself, or a shorthand of it."""
     gap = later == "gap" and earlier in ("row-gap", "column-gap")
@@ -58,16 +62,24 @@ def test_no_phone_rule_is_undone_by_a_plain_rule_further_down():
 
 def test_a_phone_shows_two_lines_of_a_review_question():
     # On one line every case of a kind reads the same: "COSPAR 2023-046AH is currently mapped to ..."
-    phone = [declared for _, at, selector, declared in _rules(
-        re.sub(r"/\*.*?\*/", "", SHEET.read_text("utf-8"), flags=re.S))
-        if at == "@media (max-width: 560px)" and selector == ".case-row__q"]
+    phone = [declared for _, at, selector, declared in _sheet()
+             if at == "@media (max-width: 560px)" and selector == ".case-row__q"]
     assert [(d["white-space"], d["-webkit-line-clamp"]) for d in phone] == [("normal", "2")]
 
 
 def test_the_bars_of_the_lingering_payloads_share_one_grid():
     # With a grid for each row, a longer number beside the bar left a shorter track under it, and
     # the bars could not be compared.
-    rules = {selector: declared for _, at, selector, declared in _rules(
-        re.sub(r"/\*.*?\*/", "", SHEET.read_text("utf-8"), flags=re.S)) if not at}
+    rules = {selector: declared for _, at, selector, declared in _sheet() if not at}
     assert rules[".lingerbars"]["display"] == "grid"
     assert rules[".lingerbar"]["display"] == "contents"
+
+
+def test_the_two_rows_that_do_not_wrap_give_way_on_the_narrowest_screen():
+    # The end of the congestion map's scale and the elevations of Reachability stay on their line.
+    # On a screen of 320 px both rows were wider than the page, which then scrolled sideways.
+    rules = {selector: declared for _, at, selector, declared in _sheet() if not at}
+    for row in (".hm-legend", ".hm-legend__ramp", ".reach-floor"):
+        assert rules[row].get("min-width") == "0", row
+    # the swatches are empty boxes: without a width of their own the scale is not there at all
+    assert rules[".hm-legend__swatch"]["width"] == "24px"

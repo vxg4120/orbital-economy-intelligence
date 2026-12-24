@@ -49,6 +49,23 @@ def tex_accents(s: str) -> str:
         lambda m: unicodedata.normalize("NFC", (m[2] or m[3]) + _TEX_ACCENTS[m[1]]), s)
 
 
+def plain_name(name: str) -> str:
+    """GCAT's spelling of a name as a reader expects it: accents in place of TeX marks, and no
+    comma at the end, where GCAT cut off an address."""
+    return tex_accents(name).rstrip(", ")
+
+
+def gcat_org_name(org: dict) -> str:
+    """The name of an organisation in GCAT's orgs.tsv: Name, but EName when Name is non-ASCII and
+    an EName exists; fall back to the code."""
+    name = org.get("name")
+    if name and not name.isascii() and org.get("e_name"):
+        name = org["e_name"]
+    if not name:
+        name = org.get("e_name") or org.get("short_name") or org["code"]
+    return plain_name(name)
+
+
 # --- COSPAR / international designator ----------------------------------------
 
 # YYYY-NNNP(P)(P): 4-digit year, 1-3 digit launch number, 1-3 letter piece.

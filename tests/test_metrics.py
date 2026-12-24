@@ -7,13 +7,17 @@ in a finally block -- nothing is ever committed to the shared dev DB.
 
 import subprocess
 import sys
+import threading
+import time
 from datetime import date, timedelta
 from pathlib import Path
 
 import numpy as np
+import psycopg
 import pytest
 
-from scripts import build_bus
+from common.db import get_autocommit_conn, get_conn
+from scripts import apply_metrics, build_bus, migrate
 from tests.claimfix import seed_claim
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -77,6 +81,73 @@ def test_apply_metrics_is_idempotent(db_conn):
         row = cur.fetchone()
     assert row is not None, "sat_daily continuous aggregate was not created"
     assert row[0] is False, "sat_daily must have materialized_only=false (real-time aggregation)"
+
+
+@pytest.mark.db
+def test_the_version_from_before_a_new_column_puts_its_own_views_back(db_conn):
+    """CREATE OR REPLACE VIEW takes no column away. After a version that has added one, neither
+    `update.sh --back` nor the older version's nightly could install the views it computes by."""
+    _run_apply_metrics()
+    added = "v_deorbit_compliance", "v_bus_sat", "v_bus_benchmarks_bus"
+    everything = "SELECT relname, pg_get_viewdef(oid) FROM pg_class WHERE relkind IN ('v', 'm') ORDER BY 1"
+    with get_autocommit_conn() as conn:
+        before = conn.execute(everything).fetchall()
+        for view in added:
+            conn.execute(f"CREATE OR REPLACE VIEW {view} AS SELECT v.*, 1 AS zz_added "
+                         f"FROM ({dict(before)[view].rstrip(';')}) v")
+        assert [name for name, now in conn.execute(everything) if "zz_added" in now] == sorted(added)
+    _run_apply_metrics()
+    with get_autocommit_conn() as conn:
+        assert conn.execute(everything).fetchall() == before
+        # one that reads them has its figures and its index again
+        conn.execute("REFRESH MATERIALIZED VIEW CONCURRENTLY mv_bus_behavior_sat")
+
+
+@pytest.fixture
+def backup(db_conn, monkeypatch):
+    """A session that has read a view and keeps it in use, as pg_dump does for its whole run."""
+    monkeypatch.setattr(apply_metrics, "LOCK_TIMEOUT", "50ms")
+    monkeypatch.setattr(migrate, "RETRY_S", 0.02)
+    _run_apply_metrics()
+    with get_conn() as conn:
+        conn.execute("SELECT 1 FROM v_drag_daily LIMIT 1")
+        yield conn
+        conn.rollback()
+
+
+@pytest.mark.db
+def test_a_view_in_use_is_waited_for_and_its_readers_do_not_have_to(db_conn, backup, capsys):
+    waits = ("SELECT count(*) FROM pg_locks "
+             "WHERE relation = 'v_drag_daily'::regclass AND NOT granted")
+    with get_autocommit_conn() as conn, get_autocommit_conn() as reader:
+        run = threading.Thread(target=apply_metrics.apply, args=(conn, ["space_weather.sql"]))
+        run.start()
+        try:
+            for _ in range(500):
+                if reader.execute(waits).fetchone()[0]:
+                    break
+                time.sleep(0.01)
+            reader.execute("SET statement_timeout = '2s'")
+            for _ in range(20):
+                reader.execute("SELECT 1 FROM v_drag_daily LIMIT 1")
+            assert run.is_alive()
+        finally:
+            backup.rollback()
+            run.join(20)
+    assert not run.is_alive()
+    said = capsys.readouterr().out
+    assert said.count("wait  space_weather.sql: a view it replaces is in use") == 1
+    assert "applied space_weather.sql" in said
+
+
+@pytest.mark.db
+def test_a_view_that_stays_in_use_ends_the_run(db_conn, backup, monkeypatch, capsys):
+    monkeypatch.setattr(apply_metrics, "WAIT_S", 0.2)
+    with get_autocommit_conn() as conn:
+        conn.execute("SET statement_timeout = '5s'")
+        with pytest.raises(psycopg.errors.LockNotAvailable):
+            apply_metrics.apply(conn, ["space_weather.sql"])
+    assert "applied" not in capsys.readouterr().out
 
 
 @pytest.mark.db

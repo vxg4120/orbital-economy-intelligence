@@ -1,5 +1,6 @@
 """Schema validation for the curated YAML seeds (no DB)."""
 
+from collections import Counter
 from pathlib import Path
 
 import yaml
@@ -56,6 +57,18 @@ def test_hughes_communications_is_not_echostar():
     operators = {op["name"]: op for op in _load(OPERATOR_SEED)["operators"]}
     assert "HCI" not in operators["EchoStar"]["gcat_codes"]
     assert operators["Hughes Communications Inc."]["gcat_codes"] == ["HCI"]
+
+
+def test_a_catalog_code_stands_under_one_operator():
+    """The build takes a code from every operator but the one the seed names (seed_operators in
+    scripts/build_graph.py), so under two of them it would go back and forth every night."""
+    codes = Counter(
+        (catalog, code)
+        for op in _load(OPERATOR_SEED)["operators"]
+        for catalog in ("satcat_codes", "gcat_codes")
+        for code in op.get(catalog, [])
+    )
+    assert [code for code, n in codes.items() if n > 1] == []
 
 
 def test_status_map_loads_and_uses_only_canonical_statuses():

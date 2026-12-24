@@ -28,7 +28,7 @@ import { useSearchBox } from "../hooks/useSearchBox";
 import { operatorTitle, useDocumentTitle } from "../seo";
 import { fmtDate, fmtInt, fmtRangeEnd } from "../lib/format";
 import { REGIME_ORDER, statusMeta } from "../lib/status";
-import { operatorName } from "../lib/stories";
+import { decayDate, operatorName } from "../lib/stories";
 import { Panel } from "../components/Panel";
 import { StatTile } from "../components/StatTile";
 import { Cell, DataTable, Pager, pastTheEnd, type Column, type SortSpec } from "../components/DataTable";
@@ -61,7 +61,8 @@ const STATUS_FILL: Record<string, string> = {
   DECAYED: "var(--st-decayed)",
   UNKNOWN: "var(--st-unknown)",
 };
-// regime is an ordinal (altitude-ordered) bucket -> one-hue ramp, one step up with altitude.
+// regime is an ordinal (altitude-ordered) bucket -> one-hue ramp, one step up with altitude, and one
+// more for AWAY (around the Moon, the Sun or at a Lagrange point).
 // NO_ELEMENTS (objects in orbit lacking an element set) is off-ramp -> the hue of an unknown status,
 // so the chart accounts for the whole fleet in orbit and its shares don't overstate the classified
 // regimes.
@@ -70,27 +71,30 @@ const REGIME_FILL: Record<string, string> = {
   MEO: "var(--seq-4)",
   GEO: "var(--seq-5)",
   HEO: "var(--seq-6)",
+  AWAY: "color-mix(in srgb, var(--seq-6) 50%, var(--ink))",
   NO_ELEMENTS: "var(--st-unknown)",
 };
 const REGIME_LABEL: Record<string, string> = {
   GEO: "GEO and above",
+  AWAY: "Not around Earth",
   NO_ELEMENTS: "No element set",
 };
 
-/** The league's meta line. A fleet counts every cataloged object an operator owns, reentered
-    ones included, so the line says how many still have one in orbit when the API reports it.
-    Under a search the counts are of what it found, and only their number says something. */
-export function leagueMeta(sort: OperatorSort, data: OperatorsResponse | null, q = ""): string {
-  if (data && q) {
-    return `sorted by ${sort} · ${fmtInt(data.total)} ${data.total === 1 ? "operator matches" : "operators match"} the search.`;
+/** The league in a sentence, null when there is nothing to say. A fleet counts every cataloged
+    object an operator owns, reentered ones included, so it says how many still have one in orbit
+    when the API reports it. Under a search the counts are of what it found, and only their number
+    says something. */
+export function leagueCount(data: OperatorsResponse, q = ""): string | null {
+  if (q) {
+    return `${fmtInt(data.total)} ${data.total === 1 ? "operator matches" : "operators match"} the search.`;
   }
-  if (!data || data.with_fleet === undefined) return `sorted by ${sort}`;
+  if (data.with_fleet === undefined) return null;
   const owners =
     `${fmtInt(data.with_fleet)} of ${fmtInt(data.total)} operators own at least one ` +
     "cataloged object";
   return data.with_on_orbit === undefined
-    ? `sorted by ${sort} · ${owners}.`
-    : `sorted by ${sort} · ${owners}, and ${fmtInt(data.with_on_orbit)} of them still have one in orbit.`;
+    ? `${owners}.`
+    : `${owners}, and ${fmtInt(data.with_on_orbit)} of them still have one in orbit.`;
 }
 
 /** An operator in the league. The name wraps: on one line the long ones took most of the table,
@@ -100,7 +104,9 @@ function LeagueName({ r }: { r: OperatorRow }) {
   return (
     <span className="op-name">
       <span className="mono-hi">{name}</span>
-      {name === r.canonical_name ? null : <span className="op-name__sub">{r.canonical_name}</span>}
+      {name === r.canonical_name ? null : (
+        <span className="op-name__sub">cataloged as {r.canonical_name}</span>
+      )}
       {r.matched_alias ? <span className="op-name__sub">also listed as {r.matched_alias}</span> : null}
       {r.parent_name ? (
         <span className="op-name__sub">part of {operatorName(r.parent_name)}</span>
@@ -180,6 +186,7 @@ export function Operators() {
         <input
           ref={box.ref}
           type="search"
+          enterKeyHint="search"
           placeholder="Search by name or code"
           value={box.draft}
           onChange={(e) => box.setDraft(e.target.value)}
@@ -189,10 +196,16 @@ export function Operators() {
         />
       </form>
 
-      <Panel title="Operator league" meta={leagueMeta(sort, league.data, league.data?.q)} flush>
-        <Async state={league} loadingLabel="Loading operators" loadingRows={10}>
+      <Panel title="Operator league" meta={`sorted by ${sort}`} flush>
+        {/* a search mostly finds a few: forty lines held for them would fall together */}
+        <Async state={league} loadingLabel="Loading operators" loadingRows={q ? 10 : 40}>
           {(data) => (
             <>
+              {/* with the rows, not in the panel's head: there it wrapped once the answer came, and
+                  pushed the whole table down */}
+              {data.total > 0 && leagueCount(data, data.q) ? (
+                <p className="hint panel__lead">{leagueCount(data, data.q)}</p>
+              ) : null}
               {data.total === 0 ? (
                 <EmptyState
                   title={
@@ -219,6 +232,7 @@ export function Operators() {
                   rows={data.rows}
                   rowKey={(r) => r.operator_id}
                   onRowClick={(r) => navigate(list.href(`/operators/${r.operator_id}`))}
+                  rowTo={(r) => list.href(`/operators/${r.operator_id}`)}
                   sort={sortSpec}
                   onSort={(key) => list.sortBy(key.replace("sort:", "") as OperatorSort)}
                   zebra
@@ -288,7 +302,7 @@ export function OperatorDetailPanel({
     label: statusMeta(key).label,
     value,
   }));
-  // Ordered four regimes first, then any off-ramp bucket (e.g. NO_ELEMENTS) so the shares
+  // Ordered five regimes first, then any off-ramp bucket (e.g. NO_ELEMENTS) so the shares
   // sum over the true fleet in orbit rather than just the classified objects.
   const regimeNames = [
     ...REGIME_ORDER.filter((r) => r in detail.fleet_by_regime),
@@ -317,8 +331,8 @@ export function OperatorDetailPanel({
           </div>
           {o.operator_class === null ? (
             <p className="hint">
-              This is an owner code from SATCAT, not an organization. The objects under it could not
-              be matched to an operator.
+              This is an owner code from SATCAT, which usually stands for a country. The objects under
+              it could not be matched to an operator.
             </p>
           ) : null}
         </div>
@@ -339,7 +353,7 @@ export function OperatorDetailPanel({
           label="On orbit"
           value={fmtInt(o.fleet_on_orbit)}
           sub={
-            gone > 0 ? `${fmtInt(gone)} no longer in orbit` : undefined
+            gone > 0 ? `${fmtInt(gone)} counted as decayed` : undefined
           }
         />
         <StatTile label="Active" value={fmtInt(o.fleet_active)} sub="by their latest status" />
@@ -574,8 +588,8 @@ function FleetList({ operatorId, byStatus }: { operatorId: number; byStatus: Rec
 }
 
 /** The line under an object's name. Most of a fleet is payloads, so only the rest says what it is.
-    One that is down is dated in the badge's word, not as a reentry: a lander on the Moon has a decay
-    date as well. */
+    A decay date is called no more than that: a lander on the Moon has one, and a satellite that broke
+    up and whose wreck is still in orbit. */
 function fleetFacts(s: FleetSatellite): string {
   return [
     s.norad_id === null ? "no NORAD id" : `NORAD ${s.norad_id}`,
@@ -583,7 +597,7 @@ function fleetFacts(s: FleetSatellite): string {
       ? null
       : s.object_type.toLowerCase().replace("_", " "),
     s.launch_date ? `launched ${fmtDate(s.launch_date)}` : null,
-    s.canonical_status === "DECAYED" && s.decay_date ? `in orbit until ${fmtDate(s.decay_date)}` : null,
+    s.canonical_status === "DECAYED" && s.decay_date ? `decay date ${decayDate(s)}` : null,
   ]
     .filter(Boolean)
     .join(" · ");

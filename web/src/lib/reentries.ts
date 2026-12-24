@@ -4,7 +4,7 @@
    ============================================================================= */
 import type { UpcomingReentries, UpcomingReentry } from "../api/types";
 import { fmtInt } from "./format";
-import { daysBetween, longDate, plural, shortDate } from "./stories";
+import { daysBetween, longDate, shortDate } from "./stories";
 
 export type ReentryKind = "payload" | "rocket_body" | "debris" | "unknown";
 
@@ -89,8 +89,11 @@ export function issuedLine(r: UpcomingReentries): string {
         : `${fmtInt(age)} days ago, on ${longDate(r.as_of)}`;
   const newest = r.as_of;
   const older = r.rows.filter((x) => x.msg_epoch !== null && x.msg_epoch.slice(0, 10) < newest).length;
+  // not "... on December 16. 21 objects are ...": after a day a figure reads as a decimal
   const only =
-    older > 0 ? ` ${plural(older, "object is", "objects are")} only in an older set, as the last column shows.` : "";
+    older > 0
+      ? ` Of the objects, ${fmtInt(older)} ${older === 1 ? "is" : "are"} only in an older set, as the last column shows.`
+      : "";
   return `${what} The newest one here was issued ${when}.${only}`;
 }
 

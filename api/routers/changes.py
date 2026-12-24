@@ -3,7 +3,8 @@
 The graph is rebuilt after every catalog read, and nothing on the site said so. The claim table
 (docs/specs/assertion-model.md) records which values a catalog started and stopped giving, so the
 newest read can be told as news: objects no catalog listed before, names and statuses that
-changed, and objects now recorded as reentered.
+changed, and objects no longer in orbit (the key ``reentered``, which also takes a landing on the
+Moon and a breakup in orbit).
 
 A row is there for something the site itself shows differently: the name, the status or the decay
 date it shows now came with a claim that opened that night, and it showed something else before.
@@ -42,6 +43,7 @@ from psycopg.rows import dict_row
 
 from api import cache
 from api.deps import optional_db
+from api.routers.satellites import decay_precision
 
 router = APIRouter(tags=["changes"])
 
@@ -206,7 +208,12 @@ def told(s: dict) -> dict[str, dict]:
         if status not in (None, "DECAYED", before or "UNKNOWN") and s["decay_date"] is None:
             out["status"] = head | {"status": status, "was": before}
     if s["decay_date"] is not None and _down(said, "new") and not _down(said, "held"):
-        out["reentered"] = head | {"date": s["decay_date"]}
+        dates = [{"attribute": attribute, "value": value}
+                 for stood, attribute, _, value in s["said"] if stood != "past"]
+        out["reentered"] = head | {
+            "date": s["decay_date"],
+            "decay_precision": decay_precision(dt.date.fromisoformat(s["decay_date"]), dates),
+        }
     return out
 
 

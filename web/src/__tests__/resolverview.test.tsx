@@ -90,7 +90,7 @@ const enter = () =>
   act(async () => {
     box().form!.requestSubmit();
   });
-const rows = () => [...host.querySelectorAll<HTMLButtonElement>(".result-row")];
+const rows = () => [...host.querySelectorAll<HTMLAnchorElement>("a.result-row")];
 const card = () => host.querySelector(".idhead")?.textContent ?? "";
 
 beforeEach(() => {
@@ -116,6 +116,7 @@ describe("the resolver's search", () => {
     await type("voyager");
     await enter();
     expect(address).toBe("/resolver?q=voyager");
+    expect(rows()[0].getAttribute("href")).toBe("/resolver/10321?q=voyager"); // for a new tab
     await act(async () => rows()[0].click());
     expect(address).toBe("/resolver/10321?q=voyager");
     expect(rows()[0].getAttribute("aria-current")).toBe("true");
@@ -256,6 +257,19 @@ describe("the identity card", () => {
     expect(card()).not.toContain("2023-01-01");
   });
 
+  it("gives what is gone no owner after its decay date", async () => {
+    const timeline = () =>
+      [...host.querySelectorAll(".panel")].find((p) => p.textContent!.startsWith("Ownership timeline"))!.textContent;
+    vi.mocked(getSatellite).mockResolvedValue(detail({}));
+    await open("/resolver/10321");
+    expect(timeline()).toContain("the owner on record, and since when");
+    vi.mocked(getSatellite).mockResolvedValue(
+      detail({}, { canonical_status: "DECAYED", decay_date: "2007-01-11", decay_precision: "day" }),
+    );
+    await reload();
+    expect(timeline()).toContain("the owner on record, up to its decay date");
+  });
+
   it("has one line for a status that stayed the same", async () => {
     vi.mocked(getSatellite).mockResolvedValue(
       detail({
@@ -272,10 +286,78 @@ describe("the identity card", () => {
     expect(panel.textContent).toContain("observed 2026-07-08 to 2026-12-21");
   });
 
+  it("says where a craft is that is not around Earth, and why it has no element set", async () => {
+    const orbit = () =>
+      [...host.querySelectorAll(".panel")].find((p) => p.textContent!.startsWith("Latest orbit"))!.textContent;
+    vi.mocked(getSatellite).mockResolvedValue(detail({}, { place: "is at Earth's L2 point" }));
+    await open("/resolver/13181526");
+    expect(card()).toContain("According to SATCAT, it is at Earth's L2 point.");
+    expect(orbit()).toContain("An element set describes an orbit around Earth.");
+    expect(orbit()).toContain("this craft is at Earth's L2 point.");
+    vi.mocked(getSatellite).mockResolvedValue(detail({}, { place: null }));
+    await reload();
+    expect(card()).not.toContain("According to SATCAT");
+    expect(orbit()).toContain("No GP elements on record.");
+  });
+
+  it("says how its time in orbit ended", async () => {
+    const wreck = "It broke up in orbit on 2007-01-11, and SATCAT still lists it in orbit.";
+    vi.mocked(getSatellite).mockResolvedValue(detail({}, { canonical_status: "DECAYED", ending: wreck }));
+    await open("/resolver/10321");
+    expect(card()).toContain(wreck);
+    // one sentence says where and when, and an older API sends only the first
+    const place = "landed on the Moon";
+    vi.mocked(getSatellite).mockResolvedValue(detail({}, { place, ending: "It landed on the Moon on 2024-02-22." }));
+    await reload();
+    expect(card()).toContain("It landed on the Moon on 2024-02-22.");
+    expect(card()).not.toContain("According to SATCAT");
+    vi.mocked(getSatellite).mockResolvedValue(detail({}, { place }));
+    await reload();
+    expect(card()).toContain("According to SATCAT, it landed on the Moon.");
+  });
+
+  it("links a craft to its station, and a station to what is docked to it", async () => {
+    const links = () =>
+      [...host.querySelectorAll(".idhead__note a")].map((a) => [a.textContent, a.getAttribute("href")]);
+    vi.mocked(getSatellite).mockResolvedValue({
+      ...detail({}),
+      docked_to: { satellite_id: 25544, name: "ISS (Zarya)" },
+      docked: [],
+    });
+    await open("/resolver/13181526");
+    expect(card()).toContain("According to SATCAT, it is docked to ISS (Zarya).");
+    expect(links()).toContainEqual(["ISS (Zarya)", "/resolver/25544"]);
+    vi.mocked(getSatellite).mockResolvedValue({
+      ...detail({}),
+      docked_to: null,
+      docked: [
+        { satellite_id: 26400, name: "Zvezda" },
+        { satellite_id: 68992, name: "Soyuz MS-29" },
+      ],
+    });
+    await reload();
+    expect(card()).toContain("Docked to it, according to SATCAT: Zvezda, Soyuz MS-29");
+    expect(links()).toContainEqual(["Soyuz MS-29", "/resolver/68992"]);
+  });
+
+  it("shows the orbit that a craft left as its last one around Earth, and no passes", async () => {
+    const elements = { latest_elements: ELEMENTS };
+    const passes = () => card().includes("See when it passes over you");
+    const titles = () => [...host.querySelectorAll(".panel__title")].map((t) => t.textContent);
+    vi.mocked(getSatellite).mockResolvedValue(detail(elements, { place: "is in orbit around the Moon" }));
+    await open("/resolver/13181526");
+    expect(titles()).toContain("Last orbit around Earth");
+    expect(passes()).toBe(false);
+    vi.mocked(getSatellite).mockResolvedValue(detail(elements, { place: null }));
+    await reload();
+    expect(titles()).toContain("Latest orbit");
+    expect(passes()).toBe(true);
+  });
+
   it("does without everything an older API does not send", async () => {
     await open("/resolver/10321");
     expect(host.querySelector(".idhead__name")!.textContent).toBe("Voyager 77-2");
-    expect(card()).not.toMatch(/Also cataloged|predicts reentry|undefined|null/);
+    expect(card()).not.toMatch(/Also cataloged|predicts reentry|According to|undefined|null/);
   });
 });
 

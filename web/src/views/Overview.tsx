@@ -61,7 +61,8 @@ export function Overview() {
         </div>
       </header>
 
-      <Async state={stories} loadingLabel="Loading the stories" loadingRows={10}>
+      {/* as long as a screen, like the stories: the panels below would show for a second and go */}
+      <Async state={stories} loadingLabel="Loading the stories" loadingRows={40}>
         {(st) => {
           const spacex = st.active_fleet.top[0];
           const a = st.attribution;

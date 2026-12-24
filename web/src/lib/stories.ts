@@ -4,8 +4,8 @@
    API deploy. Every number in a sentence comes from the payload.
    ============================================================================= */
 import operatorNames from "../../public/operator-names.json";
-import type { StoriesResponse } from "../api/types";
-import { fmtInt, fmtPct } from "./format";
+import type { DecayPrecision, SatelliteSummary, StoriesResponse } from "../api/types";
+import { fmtDate, fmtInt, fmtPct, fmtYear } from "./format";
 
 const MONTHS = [
   "January", "February", "March", "April", "May", "June",
@@ -53,6 +53,16 @@ export function shortDate(iso: string): string {
 export function monthYear(month: string): string {
   const [y, m] = parts(month);
   return `${MONTHS[m - 1]} ${y}`;
+}
+
+/** What is known of a decay date whose day no catalog gives, "June 1966" or "2023", else null. */
+export function vagueDate(date: string, known?: DecayPrecision): string | null {
+  return known === "month" ? monthYear(date) : known === "year" ? fmtYear(date) : null;
+}
+
+/** A decay date as exactly as a catalog gives it: "2024-10-02", "June 1966", "2023". */
+export function decayDate(s: Pick<SatelliteSummary, "decay_date" | "decay_precision">): string {
+  return (s.decay_date && vagueDate(s.decay_date, s.decay_precision)) || fmtDate(s.decay_date);
 }
 
 /** "2026-06" -> "Jun". */

@@ -4,12 +4,13 @@ import { StaticRouter } from "react-router-dom/server";
 import type { SatelliteSummary } from "../api/types";
 import {
   AssertionLine,
+  BuiltBy,
   ResultsList,
   collapseStatusHistory,
-  decayDate,
   hitsLabel,
   reentryPrediction,
 } from "../views/Resolver";
+import { decayDate } from "../lib/stories";
 
 const noop = () => {};
 const row: SatelliteSummary = {
@@ -33,7 +34,7 @@ const render = (props: Partial<Parameters<typeof ResultsList>[0]>) =>
         reload={noop}
         results={[]}
         activeId={null}
-        onPick={noop}
+        to={(id) => `/resolver/${id}?q=star`}
         {...props}
       />
     </StaticRouter>,
@@ -192,6 +193,39 @@ describe("AssertionLine", () => {
     expect(html).not.toContain("end of a phase");
     expect(html).not.toContain("not used");
   });
+  it("says what a code stands for, behind the code itself", () => {
+    const line = (value: string, meaning?: string | null) =>
+      renderToStaticMarkup(<AssertionLine a={{ ...claim, attribute: "status", value, meaning }} />);
+    expect(line("O", "in orbit")).toContain('>O<span class="assert-mean">in orbit</span>');
+    expect(line("ONEWEB", null)).not.toContain("assert-mean");
+    expect(line("O")).not.toContain("assert-mean"); // an older API
+  });
+});
+
+/** From a satellite to the figures of the company that built it. */
+describe("BuiltBy", () => {
+  const built = { maker: "SpaceX", maker_slug: "spx", maker_uncertain: false, bus: "Starlink V1.5", bus_slug: "starlink-v1-5", bus_uncertain: false };
+  const text = (b: typeof built | Record<string, unknown>) => {
+    const html = renderToStaticMarkup(<StaticRouter location="/resolver/1"><BuiltBy built={{ ...built, ...b }} /></StaticRouter>);
+    return [html.replace(/<[^>]*>/g, "|").replace(/\|+/g, "|"), [...html.matchAll(/href="([^"]*)"/g)].map((m) => m[1])];
+  };
+  it("links the maker and the bus to their pages", () => {
+    expect(text({})).toEqual(["|SpaceX|on |Starlink V1.5|", ["/buses/spx?kind=manufacturer", "/buses/starlink-v1-5?kind=bus"]]);
+  });
+  // "Built by Lockheed Martin" stood under a satellite of 1965, and that company began in 1995
+  it("names the company that built it, and the one the bus pages count it under", () => {
+    const group = { maker: "Lockheed Martin", maker_slug: "lm", maker_unit: "Lockheed" };
+    expect(text(group)).toEqual([
+      "Lockheed|counted under |Lockheed Martin|on |Starlink V1.5|",
+      ["/buses/lm?kind=manufacturer", "/buses/starlink-v1-5?kind=bus"],
+    ]);
+    expect(text({ ...group, maker_uncertain: true })[0]).toMatch(/^Lockheed, uncertain in GCAT\|counted/);
+    expect(text({ maker_unit: null })[0]).toBe("|SpaceX|on |Starlink V1.5|");
+  });
+  it("says what GCAT is unsure of, and leaves out what it does not name", () => {
+    expect(text({ maker_uncertain: true, bus: null, bus_slug: null })[0]).toBe("|SpaceX|, uncertain in GCAT");
+    expect(text({ maker: null, maker_slug: null, bus_uncertain: true })[0]).toBe("|Starlink V1.5|, uncertain in GCAT|");
+  });
 });
 
 /** Offline, the search follows the API's rules (api/routers/satellites.py) over the fixtures. */
@@ -225,12 +259,20 @@ describe("the offline search", () => {
     });
     expect((await searchSatellites("intelsat")).truncated).toBe(false);
   });
+  it("puts what came down behind the rest where that is asked for", async () => {
+    const { searchSatellites } = await offline();
+    const find = async (q: string, inOrbitFirst: boolean) =>
+      (await searchSatellites(q, inOrbitFirst)).results.map((r) => r.canonical_name);
+    // "Orbcomm FM16" is down, and the letters are in the middle of the other names
+    expect((await find("o", false)).indexOf("Orbcomm FM16")).toBe(2);
+    expect((await find("o", true)).pop()).toBe("Orbcomm FM16");
+  });
   it("offers the object that only the fixtures hold", async () => {
     await offline();
     const { ResultsList: Offline } = await import("../views/Resolver");
     const html = renderToStaticMarkup(
       <StaticRouter location="/resolver">
-        <Offline debounced="" loading={false} error={null} reload={noop} results={[]} activeId={null} onPick={noop} />
+        <Offline debounced="" loading={false} error={null} reload={noop} results={[]} activeId={null} to={String} />
       </StaticRouter>,
     );
     expect(html).toContain('href="/resolver/900001"');

@@ -418,6 +418,23 @@ button {
 }
 
 /* ---- main ---- */
+/* out of sight until the keyboard is on it */
+.skip {
+  position: fixed;
+  top: -60px;
+  left: 12px;
+  z-index: 60;
+  padding: 10px 16px;
+  background: var(--surface-3);
+  color: var(--ink);
+  border: 1px solid var(--signal);
+}
+.skip:focus {
+  top: 8px;
+}
+.main:focus {
+  outline: none;
+}
 .main {
   grid-area: main;
   min-width: 0;
@@ -873,6 +890,12 @@ button {
 .dtable tbody tr.is-link:hover {
   background: var(--surface-3);
 }
+/* the row says that it can be opened, so the link in it looks like plain text */
+.dtable__to,
+.dtable__to:hover {
+  color: inherit;
+  text-decoration: none;
+}
 .dtable tbody tr.is-link:hover td:first-child {
   box-shadow: inset 2px 0 0 var(--signal);
 }
@@ -1269,6 +1292,8 @@ button {
 }
 .result-row:hover {
   background: var(--surface-2);
+  /* or the line runs under the badge too */
+  text-decoration: none;
 }
 .result-row.is-active {
   background: var(--surface-3);
@@ -1369,6 +1394,11 @@ button {
 .assert-when {
   color: var(--ink-faint);
   font-size: var(--fs-micro);
+}
+/* what a catalog's code stands for, behind the code */
+.assert-mean {
+  margin-left: 8px;
+  color: var(--ink-dim);
 }
 /* On its own line under the value: beside it, the note wrapped mid-phrase in the narrow panel. */
 .assert-note {
@@ -1761,10 +1791,12 @@ button {
   flex-wrap: wrap;
   gap: 12px;
 }
+/* the swatches give way on the narrowest phones: the words beside them do not break */
 .hm-legend {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
 }
 .hm-legend__label {
   white-space: nowrap;
@@ -1776,6 +1808,7 @@ button {
 .hm-legend__ramp {
   display: flex;
   height: 10px;
+  min-width: 0;
 }
 .hm-legend__swatch {
   width: 24px;
@@ -2306,6 +2339,10 @@ button {
   .idhead__note a {
     display: inline-block;
     padding-block: 12px;
+  }
+  /* a station can have a dozen craft docked to it: closer lines keep them one list */
+  .idhead__note--list a {
+    padding-block: 6px;
   }
 }
 
@@ -3683,6 +3720,10 @@ button {
   width: 118px;
   min-width: 0;
 }
+/* on the narrowest phones the elevations scroll in their strip, and not the page */
+.reach-floor {
+  min-width: 0;
+}
 /* the field that chooses a satellite keeps a phone's whole line, and the chip beside it wraps */
 .reach-controls .searchbar {
   flex-basis: 300px;
@@ -3937,6 +3978,12 @@ button {
 }
 .colophon .num {
   color: var(--ink-faint);
+}
+/* While something still loads, the page is short, so the colophon would stand in the middle of the
+   screen until what comes pushes it off. It keeps its place unseen until then. Not while somebody
+   types: a search looks things up at every key, and the colophon would blink with each. */
+main:has(.state--loading, .state--skeleton):not(:has(.searchbar :focus)) > .colophon {
+  visibility: hidden;
 }
 
 /* touch sizes for rules declared after the main pointer:coarse block */
@@ -4571,6 +4618,7 @@ button {
   /* what is for the hand and not for the eye */
   body::before,
   body::after,
+  .skip,
   .topbar,
   .rail,
   .btn,

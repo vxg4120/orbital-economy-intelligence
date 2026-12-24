@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
+import { StaticRouter } from "react-router-dom/server";
 import { DataTable, Pager, pastTheEnd } from "../components/DataTable";
 import { Async } from "../components/States";
 
@@ -135,5 +136,36 @@ describe("DataTable groups", () => {
   it("leaves a table without groups in one body", () => {
     expect(table().match(/<tbody>/g)).toHaveLength(1);
     expect(table()).not.toContain("dtable__group");
+  });
+});
+
+/** A row was a click handler and nothing else: no new tab, no address to copy. */
+describe("DataTable with rowTo", () => {
+  const table = (rowTo?: (r: { id: number }) => string) =>
+    renderToStaticMarkup(
+      <StaticRouter location="/operators">
+        <DataTable
+          columns={[
+            { key: "norad", header: "NORAD", num: true, render: (r: { id: number }) => r.id * 10 },
+            { key: "name", header: "Object", render: (r) => <b>No. {r.id}</b> },
+          ]}
+          rows={[{ id: 1 }, { id: 2 }]}
+          rowKey={(r) => r.id}
+          onRowClick={noop}
+          rowTo={rowTo}
+        />
+      </StaticRouter>,
+    );
+  it("makes the row's name a link, and no second stop for the keyboard", () => {
+    const html = table((r) => `/operators/${r.id}?page=2`);
+    expect(html.match(/<a [^>]*>/g)).toEqual([
+      '<a class="dtable__to" tabindex="-1" href="/operators/1?page=2">',
+      '<a class="dtable__to" tabindex="-1" href="/operators/2?page=2">',
+    ]);
+    expect(html).toContain('href="/operators/2?page=2"><b>No. 2</b></a>');
+    expect(html.match(/<tr[^>]*tabindex="0"/g)).toHaveLength(2);
+  });
+  it("leaves the cells alone without an address", () => {
+    expect(table()).not.toContain("<a ");
   });
 });

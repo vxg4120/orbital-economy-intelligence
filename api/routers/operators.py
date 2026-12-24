@@ -26,7 +26,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from api.deps import get_db
 from api.operator_names import ENGLISH_NAMES
+from api.place import AWAY_SQL, PLACE_JOIN
 from api.routers.congestion import operator_exposure
+from api.routers.satellites import with_precision
 
 router = APIRouter(prefix="/operators", tags=["operators"])
 
@@ -183,14 +185,19 @@ WITH fleet AS (
 # belt and everything above it, the graveyard included.
 # identity.normalize.orbital_regime is not this: it compares objects across catalogs, keeps GEO to
 # within 500 km of the belt on both sides, and calls a satellite retired above that MEO.
-_REGIME_SQL = _FLEET_CTE + """
-SELECT CASE WHEN e.apogee_km < 2000 THEN 'LEO'
+# AWAY are those around the Moon, the Sun or another body, also when they left an element set behind:
+# it says where a lunar mission was before it went.
+_REGIME_SQL = _FLEET_CTE + f"""
+SELECT CASE WHEN {AWAY_SQL} THEN 'AWAY'
+            WHEN e.apogee_km < 2000 THEN 'LEO'
             WHEN e.perigee_km < 2000 OR e.eccentricity >= 0.2 THEN 'HEO'
             WHEN (e.perigee_km + e.apogee_km) / 2.0 < 35286 THEN 'MEO'
             ELSE 'GEO' END AS regime,
        count(*) AS n
-FROM fleet f JOIN mv_latest_gp_element e ON e.norad_id = f.norad_id
-WHERE f.canonical_status <> 'DECAYED' AND e.perigee_km IS NOT NULL AND e.apogee_km IS NOT NULL
+FROM fleet s {PLACE_JOIN}
+LEFT JOIN mv_latest_gp_element e ON e.norad_id = s.norad_id
+     AND e.perigee_km IS NOT NULL AND e.apogee_km IS NOT NULL
+WHERE s.canonical_status <> 'DECAYED' AND ({AWAY_SQL} OR e.norad_id IS NOT NULL)
 GROUP BY 1
 """
 
@@ -294,8 +301,8 @@ def detail(operator_id: int, db=Depends(get_db)):
         n for st, n in fleet_by_status.items() if st != "DECAYED")
     operator["fleet_active"] = fleet_by_status.get("ACTIVE", 0)
 
-    # Objects in orbit with no element set fall outside the four regimes; surface the remainder, so
-    # the regimes add up to the fleet in orbit.
+    # Objects in orbit with no element set fall outside the regimes: surface them as well, so that
+    # the groups add up to the fleet in orbit.
     unclassified = operator["fleet_on_orbit"] - sum(fleet_by_regime.values())
     if unclassified > 0:
         fleet_by_regime["NO_ELEMENTS"] = unclassified
@@ -341,4 +348,4 @@ def fleet(
             "ORDER BY launch_date DESC NULLS LAST, satellite_id LIMIT %(limit)s OFFSET %(offset)s",
             params,
         )
-        return {"rows": cur.fetchall(), "total": total}
+        return {"rows": with_precision(cur, cur.fetchall()), "total": total}

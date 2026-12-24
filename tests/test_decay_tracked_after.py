@@ -314,7 +314,8 @@ def test_the_card_marks_the_claim(seeded):
 
     stale = decay_claims("stale_gcat")["gcat"]
     assert stale["tracked_after"] is True
-    assert set(stale) == {"attribute", "value", "source", "observed_at", "tracked_after"}
+    assert set(stale) == {"attribute", "value", "source", "observed_at", "meaning",
+                          "tracked_after"}
     both = decay_claims("one_of_two")
     assert both["gcat"].get("tracked_after") is True
     assert "tracked_after" not in both["satcat"]

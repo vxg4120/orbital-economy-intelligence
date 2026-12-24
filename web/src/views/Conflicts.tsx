@@ -61,7 +61,7 @@ export function Conflicts() {
     { keep: true, keepKey: tab },
   );
 
-  const open = (satelliteId: number) => navigate(`/resolver/${satelliteId}`);
+  const card = (r: { satellite_id: number }) => `/resolver/${r.satellite_id}`;
   const counts = stats.data?.conflicts;
   // the counts make the tabs wider when they arrive
   const strip = useOpenInStrip<HTMLDivElement>(".tab.is-active", `${tab} ${counts !== undefined}`);
@@ -117,21 +117,24 @@ export function Conflicts() {
                   columns={STATUS_COLS}
                   rows={data.rows as StatusConflictRow[]}
                   rowKey={(r) => r.satellite_id}
-                  onRowClick={(r) => open(r.satellite_id)}
+                  onRowClick={(r) => navigate(card(r))}
+                  rowTo={card}
                 />
               ) : data.tab === "decay" ? (
                 <DataTable<DecayConflictRow>
                   columns={DECAY_COLS}
                   rows={data.rows as DecayConflictRow[]}
                   rowKey={(r) => r.satellite_id}
-                  onRowClick={(r) => open(r.satellite_id)}
+                  onRowClick={(r) => navigate(card(r))}
+                  rowTo={card}
                 />
               ) : (
                 <DataTable<StaleOwnerRow>
                   columns={STALE_COLS}
                   rows={data.rows as StaleOwnerRow[]}
                   rowKey={(r) => r.satellite_id}
-                  onRowClick={(r) => open(r.satellite_id)}
+                  onRowClick={(r) => navigate(card(r))}
+                  rowTo={card}
                 />
               )}
               <Pager

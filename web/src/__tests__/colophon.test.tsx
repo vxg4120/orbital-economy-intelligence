@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { IngestRun, Stats } from "../api/types";
+import methodology from "../api/fixtures/bus_methodology.json";
 import statsFixture from "../api/fixtures/stats.json";
 import { Colophon } from "../components/Colophon";
 
@@ -99,9 +100,10 @@ describe("the sources", () => {
     const kept = host.querySelectorAll("a")[satnogs].parentElement!;
     expect([kept.textContent, kept.style.whiteSpace]).toEqual(["SatNOGS,", "nowrap"]);
   });
-  it("say whose methodology and which version the first line gives", async () => {
+  it("say whose methodology and which version the first line gives, and open it as a page", async () => {
     expect(await footer({})).toContain("bus benchmark methodology v1.4");
-    expect(links()).toContainEqual(["bus benchmark methodology", "/api/buses/methodology"]);
+    // the link opened the raw JSON of the API
+    expect(links()).toContainEqual(["bus benchmark methodology", methodology.doc_url]);
   });
   it("open beside the page, without telling the other site where the reader was", async () => {
     await footer({});

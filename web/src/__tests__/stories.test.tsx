@@ -56,8 +56,13 @@ describe("ComingDown time up", () => {
       released: null,
     };
     const out = html(<ComingDown s={withNotable([swift])} />);
+    expect(out).toContain("Nov 4<");
     expect(out).toContain("22.0 years up");
     expect(out).not.toContain("release from the station");
+    // where no catalog gives the day, neither the first of the month nor a span up to it
+    const month = html(<ComingDown s={withNotable([{ ...swift, date: "2026-11-01", decay_precision: "month" }])} />);
+    expect(month).toContain("November 2026<");
+    expect(month).not.toMatch(/Nov 1<|years up/);
   });
 });
 
@@ -94,8 +99,10 @@ describe("LatestLaunches lead", () => {
         />,
       );
     const rest = "still cataloged mainly under a country or placeholder owner rather than a company.";
-    expect(lead(1)).toContain(` 1 of those launches is ${rest}`);
-    expect(lead(3)).toContain(` 3 of those launches are ${rest}`);
+    expect(lead(1)).toContain(` Of those launches, 1 is ${rest}`);
+    expect(lead(3)).toContain(` Of those launches, 3 are ${rest}`);
+    // the sentence before ends in a day: "... and December 19. 1 of those launches is ..."
+    for (const n of [1, 3]) expect(lead(n)).not.toMatch(/\d\. \d/);
     expect(lead(0)).not.toContain("still cataloged");
     expect(lead(10)).toContain(" All of those launches are still cataloged under");
     for (const n of [1, 3, 10]) expect(lead(n)).not.toContain("of them are");
