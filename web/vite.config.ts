@@ -6,9 +6,23 @@ import { defineConfig } from "vitest/config";
     scripts it needs besides the app's own, in dist/first-paint.json. The server sends it along with
     the page (api/first_paint.py). */
 function firstPaint(): Plugin {
+  let build: { root: string; mode: string };
   return {
     name: "first-paint",
     apply: "build",
+    configResolved({ root, mode }) {
+      build = { root, mode };
+    },
+    transformIndexHtml: {
+      order: "post",
+      // The drawing waits for the style sheet, and that sometimes for the script: Vite names the
+      // script first, and a server may send the two in that order.
+      handler(page) {
+        const [sheet] = /\n[^\n]*<link rel="stylesheet"[^\n]*/.exec(page) ?? [];
+        if (!sheet) throw new Error("first-paint: the page names no style sheet");
+        return page.replace(sheet, "").replace(/\n[^\n]*<script type="module"/, (app) => sheet + app);
+      },
+    },
     async generateBundle(_options, bundle) {
       const chunks = Object.values(bundle).filter((file) => file.type === "chunk");
       const chunkOf = (source: string) => {
@@ -25,13 +39,17 @@ function firstPaint(): Plugin {
       };
       const app = withImports(chunkOf("/index.html"));
 
+      // under the settings of this build: those of a developer (.env.development.local) may well say
+      // that the app shows made-up answers. And without the plugin for React, with which it would
+      // write into the cache of a development server and leave that with empty pages.
       const vite = await createServer({
+        ...build,
         configFile: false,
-        plugins: [react()],
+        esbuild: { jsx: "automatic" },
         appType: "custom",
         logLevel: "error",
         optimizeDeps: { noDiscovery: true },
-        server: { middlewareMode: true, hmr: false, watch: null },
+        server: { middlewareMode: true, hmr: false, ws: false, watch: null },
       });
       try {
         const { firstPaints } = (await vite.ssrLoadModule("/src/firstPaint.tsx")) as {

@@ -158,6 +158,9 @@ async function realGet<T>(path: string, params?: Record<string, string | number>
       }),
     );
     if (!res.ok) {
+      // whatever ailed the API then, the other answers from that moment say nothing of what holds
+      // when somebody presses Retry
+      delete window.firstData;
       // the API's own words when it gave any (a 422 names the bad parameter); the status line
       // otherwise, which visitorMessage turns into a sentence
       let detail = `${res.status} ${res.statusText} for ${path}`;

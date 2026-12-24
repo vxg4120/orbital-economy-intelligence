@@ -9,18 +9,14 @@ declare global {
 
 /** The page as the server drew it (api/first_paint.py) gives way to the app, in one step: `draw` puts
     the app into `root`, which shows the same (firstPaint.tsx). What a visitor has done in the
-    meantime is not lost: the keyboard's place, what was typed, a strip that was moved, and the last
-    button that was pressed, which could not do anything yet. */
+    meantime is not lost: the keyboard's place, what was typed, ticked or folded out, a strip that was
+    moved, and the last button that was pressed, which could not do anything yet. */
 export function takeOver(root: HTMLElement, draw: () => void): void {
   const elements = () => [...root.querySelectorAll<HTMLElement>("*")];
   const before = elements();
-  const focus = before.indexOf(document.activeElement as HTMLElement);
-  const press = window.firstPress instanceof Element ? window.firstPress.closest("button") : null;
-  const pressed = press ? before.indexOf(press) : -1;
-  const typed = before.flatMap((el, i) =>
-    el instanceof HTMLInputElement && el.value !== el.defaultValue ? [{ i, el }] : [],
-  );
-  const moved = before.flatMap((el, i) => (el.scrollLeft ? [{ i, to: el.scrollLeft }] : []));
+  const moved = before.map((el) => el.scrollLeft);
+  const focused = document.activeElement;
+  const pressed = window.firstPress instanceof Element ? window.firstPress.closest("button") : null;
 
   flushSync(draw);
 
@@ -30,26 +26,34 @@ export function takeOver(root: HTMLElement, draw: () => void): void {
   root.querySelector<HTMLElement>(".fadein")?.style.setProperty("animation", "none");
   root.onclick = null;
 
-  // what stood at that place in the drawing, if the app has the same there
   const after = elements();
-  const same = (i: number) => (after[i]?.tagName === before[i]?.tagName ? after[i] : undefined);
-  for (const { i, to } of moved) {
-    const strip = same(i);
-    if (strip) strip.scrollLeft = to;
-  }
-  for (const { i, el } of typed) {
-    const field = same(i);
-    if (!field) continue;
-    // past React, which would otherwise take the text for its own, and then as if typed there
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, el.value);
-    field.dispatchEvent(new Event("input", { bubbles: true }));
-  }
-  const holder = same(focus);
-  holder?.focus({ preventScroll: true });
-  if (holder instanceof HTMLInputElement) {
-    const { selectionStart, selectionEnd } = before[focus] as HTMLInputElement;
-    // a field of another kind has none, and would not take one either
-    if (selectionStart !== null) holder.setSelectionRange(selectionStart, selectionEnd);
-  }
-  same(pressed)?.click();
+  // what is clicked in the end, for that may change the page: the boxes, and then the button
+  const clicks: HTMLElement[] = [];
+  before.forEach((was, i) => {
+    const now = after[i];
+    if (now?.tagName !== was.tagName) return; // the app shows something else there
+    if (moved[i]) now.scrollLeft = moved[i];
+    if (was instanceof HTMLDetailsElement) (now as HTMLDetailsElement).open = was.open;
+    if (was instanceof HTMLInputElement) {
+      if (was.checked !== was.defaultChecked) clicks.push(now);
+      if (was.value !== was.defaultValue) typeInto(now as HTMLInputElement, was.value);
+    }
+    if (was === focused) {
+      now.focus({ preventScroll: true });
+      // a field of another kind has no selection, and would not take one either
+      if (was instanceof HTMLInputElement && was.selectionStart !== null) {
+        (now as HTMLInputElement).setSelectionRange(was.selectionStart, was.selectionEnd);
+      }
+    }
+  });
+  const button = pressed ? after[before.indexOf(pressed)] : undefined;
+  if (button?.tagName === "BUTTON") clicks.push(button);
+  for (const element of clicks) element.click();
+}
+
+/** Text for a field of the app: past React, which would otherwise take it for its own, and then as if
+    it had been typed there. */
+function typeInto(field: HTMLInputElement, text: string): void {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, text);
+  field.dispatchEvent(new Event("input", { bubbles: true }));
 }

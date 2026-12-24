@@ -50,7 +50,8 @@ function Stand({ title, height }: { title: string; height: number }) {
     </>
   );
 }
-/** Like a review case: it stays mounted between two cases, and shows the old one for a render. */
+/** Like a review case, and it has a gap for its name while it loads, as an operator's page: it stays
+    mounted between two cases, and shows the old one for a render. */
 function Case() {
   const { caseId } = useParams();
   const wait = caseId === "slow" ? 5_000 : 300;
@@ -58,7 +59,7 @@ function Case() {
   const { data } = useApi(load, [caseId]);
   return (
     <>
-      {data ? <Stand title={data} height={2000} /> : <p>loading</p>}
+      {data ? <Stand title={data} height={2000} /> : <h1 data-arriving />}
       <button>Next</button>
     </>
   );

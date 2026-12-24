@@ -749,22 +749,28 @@ def written(monkeypatch):
     return value
 
 
-def test_a_reader_that_has_the_file_is_told_so_in_a_line(written):
-    client = TestClient(app)
-    first = client.get("/changes.xml")
+@pytest.fixture
+def reader():
+    """Somebody who asks for the feed. What the answer is made of is made up below, so these tests
+    have no database, and none is asked for."""
+    return TestClient(app)
+
+
+def test_a_reader_that_has_the_file_is_told_so_in_a_line(reader, written):
+    first = reader.get("/changes.xml")
     assert (first.status_code, first.content) == (200, written.feed)
     assert first.headers["content-type"] == "application/atom+xml"
     assert first.headers["cache-control"] == "public, max-age=1800"
     etag = first.headers["etag"]
     for known in (etag, f"W/{etag}", etag.replace('"', "") + '-gzip"', f'"other", {etag}'):
-        again = client.get("/changes.xml", headers={"if-none-match": known})
+        again = reader.get("/changes.xml", headers={"if-none-match": known})
         assert (again.status_code, again.content) == (304, b"")
         assert again.headers["etag"] == etag
-    assert client.get("/changes.xml", headers={"if-none-match": '"other"'}).status_code == 200
+    assert reader.get("/changes.xml", headers={"if-none-match": '"other"'}).status_code == 200
 
 
-def test_a_reader_may_ask_for_the_head_alone(written):
-    head = TestClient(app).head("/changes.xml")
+def test_a_reader_may_ask_for_the_head_alone(reader, written):
+    head = reader.head("/changes.xml")
     assert (head.status_code, head.content) == (200, b"")
     assert int(head.headers["content-length"]) == len(written.feed)
 
@@ -778,7 +784,7 @@ def test_every_page_says_where_the_feed_is():
         "title": f"{ROUTES.site_name} · what changed, night by night"}
 
 
-def test_the_feed_says_when_it_cannot_be_written():
+def test_the_feed_says_when_it_cannot_be_written(reader):
     def down():
         raise psycopg.OperationalError("no database")
 
@@ -787,7 +793,7 @@ def test_the_feed_says_when_it_cannot_be_written():
 
     app.dependency_overrides[optional_db] = lambda: Conn()
     try:
-        response = TestClient(app).get("/changes.xml")
+        response = reader.get("/changes.xml")
     finally:
         app.dependency_overrides.pop(optional_db, None)
     assert response.status_code == 503

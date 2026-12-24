@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
-import { act } from "react";
+import { act, Suspense } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import table from "../../public/seo-routes.json";
 import App from "../App";
-import { getAuditSummary, REQUEST_TIMEOUT_MS } from "../api/client";
+import { getAuditSummary, getStats, REQUEST_TIMEOUT_MS } from "../api/client";
+import stats from "../api/fixtures/stats.json";
 import type { FirstPaint } from "../firstPaint";
+import { fmtInt } from "../lib/format";
 import { lazyView } from "../lib/lazyView";
 import { takeOver } from "../lib/takeOver";
 import { PAGES } from "../pages";
@@ -49,11 +51,21 @@ const PARTS: Record<string, string> = {
 const fill = (text: string) => text.replace(/:(\w+)/g, (_, part: string) => PARTS[part]);
 const at = (path: string) => (path === "*" ? "/nothing/here" : fill(path));
 
-/** The page as it looks: a browser writes a style in its own way, and React puts a mark between the
-    pieces of a sentence. The clock has no time before the app is there. */
-function looks(html: string): string {
+/** The page as it looks. A browser writes a style in its own way. Where two pieces of a sentence meet
+    there is a comment in the drawing, and in the app nothing that its HTML would show: a mark says so
+    of both, for a line can break differently at such a place. The clock has no time before the app is
+    there. */
+function looks(page: string | Element): string {
   const el = document.createElement("div");
-  el.innerHTML = html.replace(/<!--.*?-->/g, "");
+  if (typeof page === "string") el.innerHTML = page;
+  else el.append(...page.cloneNode(true).childNodes);
+  const pieces = document.createTreeWalker(el, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_COMMENT);
+  const found: CharacterData[] = [];
+  while (pieces.nextNode()) found.push(pieces.currentNode as CharacterData);
+  for (const piece of found) {
+    if (piece instanceof Comment || !piece.data) piece.remove();
+    else if (piece.previousSibling instanceof Text) piece.before("¦");
+  }
   for (const styled of el.querySelectorAll<HTMLElement>("[style]")) {
     const own = styled.style.cssText;
     styled.setAttribute("style", own);
@@ -117,7 +129,7 @@ describe("a view", () => {
 
   it("is loaded when it is opened, if nobody has done it before", async () => {
     const View = lazyView(async () => () => <p>there</p>);
-    await act(async () => root.render(<View />));
+    await act(async () => root.render(<Suspense fallback="not yet" children={<View />} />));
     expect(host.textContent).toBe("there");
   });
 });
@@ -126,7 +138,7 @@ describe("what the build draws", () => {
   it.each(Object.keys(PAGES))("is what the app shows first at %s", async (path) => {
     const { html } = page(path);
     await act(async () => root.render(app(at(path))));
-    const shown = looks(host.innerHTML);
+    const shown = looks(host);
     // a name is in the drawing where the server knows one, and the app has not been told any here
     const gap = '<h1 class="$1" data-arriving="true"><span class="skeleton skeleton--name" aria-hidden="true"></span></h1>';
     const without = html
@@ -186,14 +198,34 @@ describe("the name of what a page is about", () => {
     expect(host.querySelector(heading)!.textContent).toBe(name);
     const escaped = name.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
     const { html } = page(address.replace("25544", ":satelliteId").replace("7", ":operatorId"));
-    expect(looks(host.firstElementChild!.innerHTML)).toBe(looks(html.replace(NAME, escaped)));
+    expect(looks(host.firstElementChild!)).toBe(looks(html.replace(NAME, escaped)));
     await react.act(async () => own.unmount());
     window.history.replaceState(null, "", "/");
   });
 });
 
 describe("what the page asks for ahead", () => {
-  it.each(Object.keys(PAGES))("is what %s asks for itself", async (path) => {
+  /** What a page asks for besides. It stands further down, and is not to share the line with what the
+      reader sees first. */
+  const fleets = "/api/operators?limit=100&offset=0&sort=fleet";
+  const makers = "/api/buses?group=manufacturer&sort=fleet&min_n=5&limit=50&offset=0&dir=desc";
+  const later: Record<string, string[]> = {
+    "/": [
+      "/api/audit/summary",
+      "/api/congestion",
+      "/api/environment?days=60",
+      "/api/reentries/upcoming",
+      "/api/changes",
+    ],
+    "/operators": ["/api/congestion"],
+    "/operators/:operatorId": [fleets, "/api/congestion"],
+    "/review/:caseId": ["/api/review/cases?only=unlabeled&limit=500&offset=0"],
+    "/buses": ["/api/buses/methodology"],
+    "/buses/:slug": [makers, "/api/buses/methodology"],
+    "/filings": ["/api/filings/methodology"],
+  };
+
+  it.each(Object.keys(PAGES))("is what %s asks for first", async (path) => {
     const fetched: string[] = [];
     vi.stubGlobal("fetch", (url: string) => {
       fetched.push(url);
@@ -204,7 +236,48 @@ describe("what the page asks for ahead", () => {
     const query = path === "/buses/:slug" ? "?kind=manufacturer" : "";
     await act(async () => root.render(app(at(path) + query)));
     expect(Object.keys(window.firstData)).toEqual([]); // every answer has been taken
-    expect(fetched.filter((url) => ahead.includes(url))).toEqual([]);
+    expect(fetched).toEqual(later[path] ?? []);
+  });
+});
+
+describe("the frame around every page", () => {
+  it("leads to the pages that there are, and marks the open one", async () => {
+    await act(async () => root.render(app("/reentries")));
+    const links = [...host.querySelectorAll(".rail a")];
+    // every page that is not about one thing
+    expect(links.map((a) => a.getAttribute("href")).sort()).toEqual(
+      Object.keys(PAGES).filter((path) => !/[:*]/.test(path)).sort(),
+    );
+    const open = links.filter((a) => a.matches(".is-active"));
+    expect(open.map((a) => a.getAttribute("href"))).toEqual(["/reentries"]);
+  });
+
+  it("shows each figure under its own name", async () => {
+    vi.stubGlobal("fetch", (url: string) => (url === "/api/stats" ? Promise.resolve(Response.json(stats)) : never()));
+    await act(async () => root.render(app("/filings")));
+    const { satellites, operators, gp_elements, conflicts, coverage } = stats;
+    const tiles = Object.fromEntries(
+      [...host.querySelectorAll(".tele")].map((tile) => {
+        const figure = tile.querySelector(".tele__v")!;
+        return [tile.querySelector(".tele__k")!.textContent, [figure.textContent, figure.getAttribute("title")]];
+      }),
+    );
+    // in full in the title, unless that says something else
+    const exact = (name: string) => tiles[name][1] ?? tiles[name][0];
+    expect(exact("objects")).toBe(fmtInt(satellites));
+    expect(exact("operators")).toBe(fmtInt(operators));
+    expect(exact("element sets")).toBe(fmtInt(gp_elements));
+    expect(tiles["owner known"][0]).toBe(`${coverage.operator_pct}%`);
+    expect(exact("conflicts")).toBe(fmtInt(conflicts.status + conflicts.decay + conflicts.stale_owners));
+  });
+
+  it("has a clock that goes", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"], now: new Date("2026-12-23T20:17:58Z") });
+    await act(async () => root.render(app("/filings")));
+    const clock = () => host.querySelector(".topbar__clock .tele__v")!.textContent;
+    expect(clock()).toBe("2026-12-23 20:17:58");
+    await act(async () => vi.advanceTimersByTime(3_000));
+    expect(clock()).toBe("2026-12-23 20:18:01");
   });
 });
 
@@ -243,6 +316,16 @@ describe("an answer that the page has asked for ahead", () => {
     expect(fetched).toBe(0);
   });
 
+  it("is of no use any more once one of them was an error", async () => {
+    // where a list is asked for after its numbers, a Retry of those would come upon the error of before
+    window.firstData = {
+      "/api/stats": Promise.resolve(new Response("down", { status: 502 })),
+      [URL]: Promise.resolve(new Response("down", { status: 502 })),
+    };
+    await expect(getStats()).rejects.toThrow("502");
+    expect(await ask()).toBe("asked again");
+  });
+
   it("is too old after a minute", async () => {
     window.firstData = { [URL]: Promise.resolve(Response.json("ahead")) };
     vi.spyOn(performance, "now").mockReturnValue(60_001);
@@ -272,12 +355,12 @@ describe("when the app takes the place of the drawing", () => {
 
   it("shows the same, and the view does not fade in once more", async () => {
     start("/operators");
-    const before = looks(host.innerHTML);
+    const before = looks(host);
     await over("/operators");
     const view = host.querySelector<HTMLElement>(".fadein")!;
     expect(view.style.animation).toBe("none");
     view.removeAttribute("style");
-    expect(looks(host.innerHTML)).toBe(before);
+    expect(looks(host)).toBe(before);
     expect(host.dataset.drawn).toBeUndefined();
   });
 
@@ -326,11 +409,43 @@ describe("when the app takes the place of the drawing", () => {
     expect(host.onclick).toBeNull();
   });
 
+  it("keeps a tick and what was folded out, and clicks nothing else", () => {
+    let clicks = 0;
+    const fields = (
+      <>
+        <input type="checkbox" onChange={() => clicks++} />
+        <input type="checkbox" defaultChecked onChange={() => clicks++} />
+        <details><summary>more</summary></details>
+      </>
+    );
+    host.innerHTML = '<input type="checkbox"><input type="checkbox" checked=""><details><summary>more</summary></details>';
+    host.querySelector("input")!.checked = true;
+    host.querySelector("details")!.open = true;
+    act(() => takeOver(host, () => root.render(fields)));
+    expect([...host.querySelectorAll("input")].map((box) => box.checked)).toEqual([true, true]);
+    expect(host.querySelector("details")!.open).toBe(true);
+    expect(clicks).toBe(1);
+  });
+
   it("does not follow a link again that the browser follows itself", async () => {
     start("/conflicts");
     window.firstPress = host.querySelector('.rail a[href="/reentries"]');
     await over("/conflicts");
     expect(host.querySelector("h1")!.textContent).toBe("Conflicts");
+  });
+
+  it("does nothing where the app shows something else", async () => {
+    host.innerHTML = '<div><input type="search"><button>More</button></div>';
+    const field = host.querySelector("input")!;
+    field.value = "typed";
+    field.focus();
+    window.firstPress = host.querySelector("button");
+    const followed = vi.fn();
+    const view = <div><p>no field</p><a onClick={followed}>another page</a></div>;
+    await act(async () => takeOver(host, () => root.render(view)));
+    expect(host.innerHTML).toBe("<div><p>no field</p><a>another page</a></div>");
+    expect(document.activeElement).toBe(document.body);
+    expect(followed).not.toHaveBeenCalled();
   });
 
   it("takes the focus from nobody who had none", async () => {

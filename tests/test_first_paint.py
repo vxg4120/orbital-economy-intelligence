@@ -8,7 +8,9 @@ involved.
 import html
 import json
 import os
+import pathlib
 import re
+import subprocess
 import warnings
 
 import pytest
@@ -154,6 +156,7 @@ def test_what_only_the_plain_address_asks_for_is_not_asked_for_with_a_query(draw
     marks = "utm_source=x&utm_medium=y&fbclid=1&gclid=2&msclkid=3&ref=hn"
     assert _asks(_page("/operators", marks)) == plain
     assert _asks(_page("/operators", marks + "&page=2")) == ["/api/stats"]
+    assert _asks(_page("/operators", "references=2")) == ["/api/stats"]
 
 
 # ---- how much of it shows ------------------------------------------------------------------------
@@ -177,7 +180,7 @@ def test_a_page_whose_name_is_not_known_keeps_its_heading_back(drawn):
 
 def test_a_page_of_nothing_is_not_asked_for(drawn):
     page = _page("/operators/999", found=False)
-    assert _shows(page) == "frame"
+    assert _shows(page) == _shows(_page("/buses/spx", found=False)) == "frame"
     assert _asks(page) == ["/api/stats"]
 
 
@@ -258,8 +261,127 @@ def test_the_built_site_names_the_address_that_is_unknown(site):
     assert "/no/such%20page%3Cb%3E" in _drawing(page.text)
 
 
-@pytest.mark.parametrize("path", ["/operators/404", "/operators/2", "/resolver/404"])
-def test_the_built_site_shows_no_heading_that_it_is_not_sure_of(site, path):
-    page = site.get(path).text
-    assert _shows(page) == "frame"
-    assert "firstName" not in page
+@pytest.mark.parametrize("path, status, asks", [
+    ("/operators/404", 404, ["/api/stats"]),
+    ("/resolver/404", 404, ["/api/stats"]),
+    # the database has not answered: the app may have more luck
+    ("/operators/2", 200, ["/api/operators/2", "/api/stats"]),
+])
+def test_the_built_site_shows_no_heading_that_it_is_not_sure_of(site, path, status, asks):
+    page = site.get(path)
+    assert (page.status_code, _shows(page.text), _asks(page.text)) == (status, "frame", asks)
+    assert "firstName" not in page.text
+
+
+# ---- what its two scripts do ---------------------------------------------------------------------
+
+WEB = pathlib.Path(__file__).resolve().parent.parent / "web"
+_BROWSER = r"""
+const { JSDOM, VirtualConsole } = require("jsdom");
+const fs = require("fs");
+const [url, modules] = process.argv.slice(1);
+let page = fs.readFileSync(0, "utf8");
+// it knows no modules, and would run what is for the browsers without them
+if (modules === "yes") page = page.replace(/<script nomodule>[^]*?<\/script>/g, "");
+const errors = [], asked = [];
+const said = new VirtualConsole();
+said.on("jsdomError", (e) => /Not implemented/.test(e.message) || errors.push(e.message));
+process.on("unhandledRejection", (e) => errors.push("nobody waits for: " + e.message));
+const { window } = new JSDOM(page, { url, runScripts: "dangerously", virtualConsole: said,
+  beforeParse(window) {
+    window.fetch = (address, { cache, headers }) => {
+      const ahead = !window.document.querySelector("link[rel=stylesheet], script[type=module]");
+      asked.push([address, cache, headers.accept, ahead]);
+      return Promise.reject(new Error("lost on the way"));
+    };
+    // a phone, with the open view far outside the strip
+    const is = (what, number) => ({ get() { return this.matches(what) ? number : 0; } });
+    Object.defineProperties(window.HTMLElement.prototype,
+      { offsetLeft: is(".rail *", 500), offsetWidth: is(".rail *", 100) });
+    Object.defineProperty(window.Element.prototype, "clientWidth", is(".rail", 390));
+  },
+});
+// of the style sheet, what hides parts of a drawing
+const sheet = fs.readdirSync("dist/assets").find((name) => /^index-.*\.css$/.test(name));
+const rules = fs.readFileSync("dist/assets/" + sheet, "utf8")
+  .match(/[^{}]*data-drawn[^{}]*{[^{}]*}/g);
+window.document.head.append(Object.assign(window.document.createElement("style"),
+  { textContent: rules.join("\n") }));
+const shows = (el) => !el.children.length && el.textContent.trim() !== ""
+  && window.getComputedStyle(el).visibility !== "hidden";
+const root = window.document.getElementById("root");
+root.querySelector("main h1")?.click();
+setTimeout(() => console.log(JSON.stringify({
+  errors, asked, kept: Object.keys(window.firstData ?? {}),
+  text: root.querySelector(".prerender") !== null, heading: root.querySelector("h1").textContent,
+  shown: [...root.querySelectorAll(".view *")].filter(shows).map((el) => el.textContent),
+  strip: root.querySelector(".rail")?.scrollLeft ?? null, name: window.firstName ?? null,
+  pressed: window.firstPress?.textContent ?? null,
+  scripts: [...window.document.querySelectorAll("link[rel=modulepreload]")]
+    .filter((link) => typeof link.crossOrigin === "string")
+    .map((link) => link.getAttribute("href")),
+})), 20);
+"""
+
+
+def _in_a_browser(page: str, path: str, modules: str = "yes") -> dict:
+    """What is there after the scripts in the page have run, and nothing of the app has."""
+    done = subprocess.run(["node", "-e", _BROWSER, f"http://localhost{path}", modules], input=page,
+                          cwd=WEB, capture_output=True, text=True, timeout=60, check=True)
+    return json.loads(done.stdout)
+
+
+@pytest.mark.parametrize("path, pattern, heading", [
+    ("/starlink", "/starlink", "How many Starlink satellites are in orbit?"),
+    ("/operators/1", "/operators/:operatorId", "SpaceX"),
+    ("/conflicts?tab=decay", "/conflicts", "Conflicts"),
+])
+def test_they_draw_the_page_and_ask_for_what_it_needs(site, path, pattern, heading):
+    built = first_paint.pages()[pattern]
+    ran = _in_a_browser(site.get(path).text, path)
+    assert (ran["errors"], ran["text"], ran["heading"]) == ([], False, heading)
+    assert ran["name"] == (heading if heading == "SpaceX" else None)
+    assert ran["strip"] == 500 - (390 - 100) / 2  # the open view is in the middle, as in the app
+    assert ran["scripts"] == built["scripts"]
+    assert ran["pressed"] == heading  # what a visitor presses before the app is there
+    urls = [url.replace(":operatorId", "1") for url in built["asks"]]
+    if "?" in path:  # what the plain address asks for
+        urls = [url for url in urls if "?" not in url]
+    # each is kept, also when it is lost, and none waits for the style sheet
+    assert ran["asked"] == [[url, "no-store", "application/json", True] for url in urls]
+    assert ran["kept"] == urls
+
+
+def test_a_browser_that_cannot_run_the_app_keeps_the_text(site):
+    ran = _in_a_browser(site.get("/starlink").text, "/starlink", modules="no")
+    assert (ran["errors"], ran["text"], ran["asked"]) == ([], True, [])
+
+
+def test_of_a_drawing_only_what_the_server_is_sure_of_is_to_be_seen(site):
+    def shown(path):
+        return _in_a_browser(site.get(path).text, path)["shown"]
+
+    heading, lead, *more = shown("/conflicts")
+    assert heading == "Conflicts" and "Status" in more
+    assert shown("/conflicts?tab=decay") == [heading, lead]
+    assert "SpaceX" in shown("/operators/1")
+    assert shown("/operators/404") == []
+
+
+def _with_imports(src: str, seen: set[str]) -> set[str]:
+    if src not in seen:
+        seen.add(src)
+        code = (WEB / "dist" / src.lstrip("/")).read_text(encoding="utf-8")
+        for other in re.findall(r'(?:from|import)"\./([^"]+\.js)"', code):
+            _with_imports(f"/assets/{other}", seen)
+    return seen
+
+
+def test_every_page_asks_for_its_scripts_and_all_that_these_import(site):
+    shell = (WEB / "dist" / "index.html").read_text(encoding="utf-8")
+    script = re.search(r'<script type="module"[^>]* src="([^"]+)"', shell)
+    # the drawing waits for the style sheet, which a server may send only after what is named first
+    assert shell.index('<link rel="stylesheet"') < script.start()
+    app = _with_imports(script[1], set())
+    for path, page in first_paint.pages().items():
+        assert set(page["scripts"]) == _with_imports(page["scripts"][0], set()) - app, path

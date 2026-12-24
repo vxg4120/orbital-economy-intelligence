@@ -48,10 +48,19 @@ describe("a link to another page", () => {
   });
 
   it("keeps to itself that the script did not come", async () => {
-    const failed = vi.spyOn(PAGES["/buses"].View, "load").mockRejectedValue(new Error("offline"));
+    const view = PAGES["/buses"].View;
+    const own = view.load;
+    let asked = 0;
+    // no spy, which would take the error itself: vitest fails on one that nobody takes
+    view.load = async () => {
+      asked += 1;
+      throw new Error("offline");
+    };
     point('<a href="/buses">Buses</a>', "pointerover");
-    await expect(failed.mock.results[0].value).rejects.toThrow("offline");
-    expect(loadNewVersion).not.toHaveBeenCalled(); // and vitest fails on a rejection nobody takes
+    view.load = own;
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(asked).toBe(1);
+    expect(loadNewVersion).not.toHaveBeenCalled();
   });
 });
 
