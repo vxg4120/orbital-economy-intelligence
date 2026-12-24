@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   getBus,
@@ -9,6 +8,7 @@ import {
 } from "../api/client";
 import type {
   BusDetail,
+  BusesResponse,
   BusGroup,
   BusMethodology,
   BusReceiptRow,
@@ -28,6 +28,8 @@ import { Cell, DataTable, Pager, pastTheEnd, type Column, type SortSpec } from "
 import { Name } from "../components/Name";
 import { StatTile } from "../components/StatTile";
 import { CoverageMeter } from "../components/CoverageMeter";
+import { MoreButton } from "../components/MoreButton";
+import { ScrollList } from "../components/ScrollList";
 import { StatusBadge } from "../components/StatusBadge";
 import { Async, EmptyState, ErrorState, Loading } from "../components/States";
 
@@ -85,7 +87,7 @@ export function Buses() {
   // keep: a sort, page, floor or search change dims the board in place instead of unmounting it;
   // keyed by the group, so the other leaderboard opens with the loader, not this one's rows
   const board = useApi(
-    () => getBuses(group, sort, effMinN, LIMIT, offset, searching ? q : undefined, dir),
+    () => getBuses(group, sort, effMinN, LIMIT, offset, searching ? q : undefined, dir).then((d) => ({ ...d, q: q.trim() })),
     [group, sort, dir, effMinN, offset, q],
     { keep: true, keepKey: group },
   );
@@ -107,9 +109,9 @@ export function Buses() {
   const onSort = (key: string) => list.sortBy(key.replace("sort:", "") as typeof sort);
   // The other board, from its first page in its natural order. An open cohort belongs to the board
   // it was picked from (its slug may name nothing on the other), so it closes; Back opens it again.
-  const boardOf = (g: BusGroup) => {
+  const boardOf = (g: BusGroup, of = q) => {
     const filters = { ...list.filters, kind: g };
-    const at = writeList({ page: 1, sort: "fleet", dir: "desc", q, filters }, BOARD).toString();
+    const at = writeList({ page: 1, sort: "fleet", dir: "desc", q: of, filters }, BOARD).toString();
     return at ? `/buses?${at}` : "/buses";
   };
   const pickGroup = (g: BusGroup) => {
@@ -335,6 +337,10 @@ export function Buses() {
         <Async state={board} loadingLabel="Loading leaderboard" loadingRows={searching ? 10 : 40}>
           {(data) => (
             <>
+              {/* the pager says how many there are, and goes with the last row */}
+              <p className="sr-only" role="status">
+                {data.total === 0 ? noneFound(data) : null}
+              </p>
               {pastTheEnd(data.rows.length, data.total) ? (
                 // a page past the end: the board shrank since it was counted
                 <EmptyState
@@ -344,21 +350,12 @@ export function Buses() {
               ) : data.rows.length === 0 ? (
                 // a search or a floor that nothing clears: say so instead of a header-only table
                 <EmptyState
-                  title={
-                    searching ? (
-                      <>
-                        No {data.group === "bus" ? "bus model" : "manufacturer"} matches{" "}
-                        <q className="state__q">{q.trim()}</q>
-                      </>
-                    ) : (
-                      "No cohorts at this floor"
-                    )
-                  }
+                  title={noneFound(data)}
                   message={
-                    !searching ? (
+                    !data.q ? (
                       "Lower the cohort floor to see smaller fleets."
                     ) : data.elsewhere?.total ? (
-                      <Link to={boardOf(data.elsewhere.group)}>
+                      <Link to={boardOf(data.elsewhere.group, data.q)}>
                         {data.elsewhere.group === "bus"
                           ? plural(data.elsewhere.total, "bus model does", "bus models do")
                           : plural(data.elsewhere.total, "manufacturer does", "manufacturers do")}
@@ -407,6 +404,16 @@ export function Buses() {
     </div>
   );
 }
+
+/** Why the board is empty. */
+const noneFound = ({ q, group }: BusesResponse & { q: string }) =>
+  q ? (
+    <>
+      No {group === "bus" ? "bus model" : "manufacturer"} matches <q className="state__q">{q}</q>
+    </>
+  ) : (
+    "No cohorts at this floor"
+  );
 
 /** One cohort, from its name to its monthly record. While it is on its way its frame is there
     already, with its name if anything knows it. */
@@ -500,19 +507,24 @@ const PARTS_SHOWN = 15;
 
 function BusDetailPanel({ detail, slug }: { detail: BusDetail; slug: string }) {
   const b = detail.benchmark;
-  const [allParts, setAllParts] = useState(false);
   const parts = detail.constituents;
-  const [receipts, setReceipts] = useState(FLEET);
-  const { search } = useLocation();
+  // in the address, so that Back from one of the parts finds the list as it was
+  const [params, setParams] = useSearchParams();
+  const allParts = params.get("parts") === "all";
+  const toggleParts = () => {
+    const next = new URLSearchParams(params);
+    if (allParts) next.delete("parts");
+    else next.set("parts", "all");
+    setParams(next, { replace: true });
+  };
   /** A number that leads to the satellites behind it. Nothing has them for a retired cohort. */
-  const traced = (metric: string, value: string) =>
+  const traced = (of: string, value: string) =>
     retired ? (
       value
     ) : (
       <Link
         className="receipt-link"
-        to={{ search, hash: RECEIPTS }}
-        onClick={() => setReceipts({ metric, offset: 0 })}
+        to={{ search: `${writeList(receiptsOf(of), RECEIPTS_LIST, params)}`, hash: RECEIPTS }}
         title="The satellites behind this number"
       >
         {value}
@@ -658,14 +670,9 @@ function BusDetailPanel({ detail, slug }: { detail: BusDetail; slug: string }) {
           )}
           {parts.length > PARTS_SHOWN ? (
             <div className="panel__lead">
-              <button
-                type="button"
-                className="chip chip--clear"
-                aria-expanded={allParts}
-                onClick={() => setAllParts((all) => !all)}
-              >
+              <MoreButton open={allParts} onToggle={toggleParts}>
                 {allParts ? `Show the first ${PARTS_SHOWN}` : `Show all ${fmtInt(parts.length)}`}
-              </button>
+              </MoreButton>
             </div>
           ) : null}
           {detail.orgs.length > 0 ? (
@@ -689,7 +696,7 @@ function BusDetailPanel({ detail, slug }: { detail: BusDetail; slug: string }) {
                 <Link to={`/filings?applicant_slug=${detail.benchmark.slug}`}>Pending FCC applications</Link> ·{" "}
                 <span className="num">{fmtInt(detail.pending_applications.pending_n)}</span>
               </span>
-              <ul className="results" style={{ marginTop: 6 }}>
+              <ul className="results results--whole" style={{ marginTop: 6 }}>
                 {detail.pending_applications.sample.map((p) => (
                   <li key={p.file_number}>
                     <Link className="result-row" to={`/filings?q=${encodeURIComponent(p.file_number)}`}>
@@ -708,7 +715,7 @@ function BusDetailPanel({ detail, slug }: { detail: BusDetail; slug: string }) {
           {detail.satellites_sample.length === 0 ? (
             <EmptyState title="No satellites" />
           ) : (
-            <ul className="results">
+            <ScrollList of="fleet">
               {detail.satellites_sample.map((s) => (
                 <li key={s.satellite_id}>
                   <Link className="result-row" to={`/resolver/${s.satellite_id}`}>
@@ -725,7 +732,7 @@ function BusDetailPanel({ detail, slug }: { detail: BusDetail; slug: string }) {
                   </Link>
                 </li>
               ))}
-            </ul>
+            </ScrollList>
           )}
         </Panel>
       </div>
@@ -796,8 +803,6 @@ function BusDetailPanel({ detail, slug }: { detail: BusDetail; slug: string }) {
         <ReceiptsPanel
           slug={slug}
           kind={detail.kind}
-          at={receipts}
-          onAt={setReceipts}
           settled={!history.loading}
         />
       )}
@@ -853,13 +858,6 @@ export function MonthlyRecord({ snapshots }: { snapshots: BusSnapshot[] }) {
   );
 }
 
-/** Which receipts are open: the satellites behind one figure, from this row on. */
-interface ReceiptsAt {
-  metric: string;
-  offset: number;
-}
-const FLEET: ReceiptsAt = { metric: "fleet", offset: 0 };
-
 /** `value` heads the column of each satellite's own figure. The fleet's is the status, which has a
     column already. */
 const RECEIPT_METRICS: { key: string; label: string; value?: string }[] = [
@@ -869,6 +867,16 @@ const RECEIPT_METRICS: { key: string; label: string; value?: string }[] = [
   { key: "lifetime", label: "Lifetime", value: "Days in orbit" },
   { key: "coverage", label: "GP coverage", value: "Days with data" },
 ];
+
+/** What the address holds of the receipts, beside the board's own: the figure, and the page of the
+    satellites behind it. */
+const RECEIPTS_LIST = {
+  limit: 15,
+  filters: { of: RECEIPT_METRICS.map((m) => m.key) },
+  prefix: "receipts_",
+};
+/** The satellites behind a figure, from the first one on. */
+const receiptsOf = (of: string) => ({ page: 1, sort: "", dir: "desc" as const, q: "", filters: { of } });
 
 /** Under a receipts table: which satellites the metric counts, and that this group has none when
     the table is empty. Most groups have no time to operational (methodology 5.2). */
@@ -935,26 +943,26 @@ export function ReceiptsTable({ metric, rows }: { metric: string; rows: BusRecei
 function ReceiptsPanel({
   slug,
   kind,
-  at: { metric, offset },
-  onAt,
   settled,
 }: {
   slug: string;
   kind: BusGroup;
-  at: ReceiptsAt;
-  onAt: (at: ReceiptsAt) => void;
   /** whether the panels above have what they show, and will not push this one down */
   settled: boolean;
 }) {
-  const limit = 15;
+  const list = useListParams(RECEIPTS_LIST);
+  const metric = list.filters.of;
+  const { offset } = list;
+  const { limit } = RECEIPTS_LIST;
   const receipts = useApi(
     () => getBusProvenance(slug, metric, kind, limit, offset),
     [slug, kind, metric, offset],
     { keep: true, keepKey: [slug, kind, metric].join(" ") },
   );
+  // only a number leads here with the hash: the tabs and the pages below leave it out
   const { hash } = useLocation();
   const heading = useRevealDetail({
-    id: hash === RECEIPTS ? slug : null,
+    id: hash === RECEIPTS ? `${slug} ${metric}` : null,
     ready: settled && !receipts.loading,
   });
 
@@ -980,7 +988,7 @@ function ReceiptsPanel({
               type="button"
               className={`tab${metric === m.key ? " is-active" : ""}`}
               aria-pressed={metric === m.key}
-              onClick={() => onAt({ metric: m.key, offset: 0 })}
+              onClick={() => list.set({ filters: { of: m.key } })}
             >
               {m.label}
             </button>
@@ -997,7 +1005,7 @@ function ReceiptsPanel({
               limit={limit}
               total={data.total}
               shown={receipts.loading ? undefined : data.rows.length}
-              onOffset={(next) => onAt({ metric, offset: next })}
+              onOffset={list.setOffset}
             />
           </>
         )}

@@ -56,8 +56,8 @@ export function Colophon() {
 
   return (
     <div className="colophon">
-      <span>{SITE_NAME}</span>
-      <span>
+      <div>{SITE_NAME}</div>
+      <div>
         {/* the document, as on the Buses page: the API's copy of it is for programs */}
         <a
           href="https://github.com/vxg4120/orbital-economy-intelligence/blob/main/docs/BUS_BENCHMARKS_METHODOLOGY.md"
@@ -67,11 +67,11 @@ export function Colophon() {
           bus benchmark methodology
         </a>{" "}
         <span className="num">v{line.version}</span>
-      </span>
-      <span>
+      </div>
+      <div>
         refreshed <span className="num">{line.refreshed}</span>
-      </span>
-      <span>
+      </div>
+      <div>
         sources:{" "}
         {SOURCES.map((s, i) => (
           <Fragment key={s.name}>
@@ -86,8 +86,8 @@ export function Colophon() {
             {s.credit ? ` ${s.credit}` : null}
           </Fragment>
         ))}
-      </span>
-      <span>
+      </div>
+      <div>
         corrections:{" "}
         <a
           href="https://github.com/vxg4120/orbital-economy-intelligence/issues"
@@ -96,7 +96,7 @@ export function Colophon() {
         >
           open an issue
         </a>
-      </span>
+      </div>
     </div>
   );
 }

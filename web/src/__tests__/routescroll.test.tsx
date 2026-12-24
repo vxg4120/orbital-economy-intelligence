@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { act, StrictMode, useLayoutEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { Link, MemoryRouter, useNavigate, useParams, type NavigateFunction } from "react-router-dom";
+import { Link, MemoryRouter, useLocation, useNavigate, useParams, type NavigateFunction } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
+import { ScrollList } from "../components/ScrollList";
 import { useApi } from "../hooks/useApi";
 import { scrollRule } from "../hooks/useRouteScroll";
 
@@ -65,6 +66,19 @@ function Case() {
   );
 }
 
+/** Like the resolver: a hit opens beside the hits, which stay until those of another search are there. */
+function Hits() {
+  const q = new URLSearchParams(useLocation().search).get("q");
+  const search = () => new Promise<string>((resolve) => setTimeout(() => resolve(`hits of ${q}`), 300));
+  const { data } = useApi(search, [q], { keep: true });
+  return (
+    <>
+      <Stand title="Resolver" height={VIEW} />
+      {data ? <ScrollList of={data}><li>{data}</li></ScrollList> : null}
+    </>
+  );
+}
+
 vi.mock("../api/client", () => ({
   MOCK: false,
   REQUEST_TIMEOUT_MS: 30_000,
@@ -78,6 +92,7 @@ vi.mock("../components/Colophon", async () => {
 vi.mock("../views/Overview", () => ({ Overview: () => <Stand title="Overview" height={VIEW} /> }));
 vi.mock("../views/Conflicts", () => ({ Conflicts: () => <Stand title="Conflicts" height={888} /> }));
 vi.mock("../views/Operators", () => ({ Operators: () => <Stand title="Operators" height={4783} /> }));
+vi.mock("../views/Resolver", () => ({ Resolver: Hits }));
 vi.mock("../views/ReviewCase", () => ({ ReviewCase: Case }));
 vi.mock("../views/Filings", () => ({ Filings: () => <Stand title="Filings" height={3000} /> }));
 
@@ -339,6 +354,72 @@ describe("the window across navigations", () => {
 });
 
 /** The link that was followed is gone with its page, so the new heading takes the focus. */
+/** Only the window's place came back: whoever had opened the fortieth hit had the first ones before
+    them again, and looked for theirs. */
+describe("a list that scrolls by itself", () => {
+  const list = () => host.querySelector<HTMLElement>(".results")!;
+  const scrolled = async (y: number) => {
+    list().scrollTop = y;
+    list().dispatchEvent(new Event("scroll"));
+    await frame();
+  };
+  const now = () => [list().textContent, list().scrollTop];
+
+  it("is found where it was left, and another search begins at its first hit", async () => {
+    await mount(["/resolver?q=star"]);
+    await answer();
+    await scrolled(900);
+    await navigate("/resolver?q=moon");
+    await answer(100);
+    expect(now()).toEqual(["hits of star", 900]); // the others are not there yet
+    await answer();
+    expect(now()).toEqual(["hits of moon", 0]);
+    await scrolled(70);
+    await navigate("/conflicts");
+    await navigate(-1);
+    await answer();
+    expect(now()).toEqual(["hits of moon", 70]);
+    await navigate(-1);
+    await answer();
+    expect(now()).toEqual(["hits of star", 900]);
+  });
+
+  it("stays where it is when a hit opens beside it, and each step has its own place", async () => {
+    await mount(["/resolver?q=star"]);
+    await answer();
+    await scrolled(600);
+    await navigate("/resolver/5?q=star");
+    await answer();
+    expect(now()).toEqual(["hits of star", 600]);
+    await navigate("/conflicts"); // nobody has moved the list since
+    await navigate(-1);
+    await answer();
+    expect(now()).toEqual(["hits of star", 600]);
+    await scrolled(40);
+    await navigate(-1);
+    await answer();
+    expect(now()).toEqual(["hits of star", 600]);
+    await navigate(1);
+    await answer();
+    expect(now()).toEqual(["hits of star", 40]);
+  });
+
+  it.each([
+    ["is found after a reload", "reload", 900],
+    ["begins at its first hit on a fresh visit to the same address", "navigate", 0],
+  ])("%s", async (_, type, place) => {
+    await mount(["/resolver?q=star"]);
+    await answer();
+    await scrolled(900);
+    window.dispatchEvent(new Event("pagehide"));
+    await unmount();
+    loadedBy(type);
+    await mount(["/resolver?q=star"]);
+    await answer();
+    expect(now()).toEqual(["hits of star", place]);
+  });
+});
+
 describe("the focus after a followed link", () => {
   const focused = () => document.activeElement!.textContent;
 

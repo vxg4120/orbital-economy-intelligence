@@ -43,6 +43,12 @@ const catalog = [
   run("gcat", "gcat_satcat", "ok", "2026-12-12"),
 ];
 
+/** Google's newer translator takes inline boxes in a row for one text, and wrote half of the line twice. */
+it("is a row of boxes, each with a text of its own", async () => {
+  await footer({});
+  expect([...host.querySelector(".colophon")!.children].map((part) => part.tagName)).toEqual(Array(5).fill("DIV"));
+});
+
 /** Audit 2026-12-22: the line closing every view took the newest run of any kind, so a night on
     which every pull failed still said "refreshed" with that night's date. */
 describe("the refreshed date", () => {

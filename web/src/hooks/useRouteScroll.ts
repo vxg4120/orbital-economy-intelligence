@@ -45,7 +45,8 @@ const SLACK_PX = 100;
 /* The window has one scroll position, so its memory is the module's. */
 
 /** Where the reader left each history entry. An entry is in here only once it was left, so
-    finding one means that the reader is coming back to it. */
+    finding one means that the reader is coming back to it. A list that scrolls by itself has a place
+    of its own beside its entry's ("<entry> <list>", components/ScrollList.tsx). */
 const left = new Map<string, number>();
 let here: { id: string; address: string } | null = null;
 /** The last position the reader saw. It comes from the scroll event, because once the new page has
@@ -71,6 +72,9 @@ function entryId(l: Location): string {
   return l.key === "default" ? `default:${l.pathname}` : l.key;
 }
 
+export const placeIn = (l: Location, list: string) => left.get(`${entryId(l)} ${list}`);
+export const keepPlaceIn = (l: Location, list: string, y: number) => void left.set(`${entryId(l)} ${list}`, y);
+
 /** Take back the places kept through a reload, or through a visit to another site. */
 function recall(id: string): void {
   const kept = readSession(STORE);
@@ -80,7 +84,8 @@ function recall(id: string): void {
   // a fresh visit to an address seen earlier in this tab starts at its top
   const [load] = performance.getEntriesByType?.("navigation") ?? [];
   const type = (load as PerformanceNavigationTiming | undefined)?.type;
-  if (type !== "reload" && type !== "back_forward") left.delete(id);
+  if (type === "reload" || type === "back_forward") return;
+  for (const entry of [...left.keys()]) if (entry.split(" ")[0] === id) left.delete(entry);
 }
 
 function keep(): void {

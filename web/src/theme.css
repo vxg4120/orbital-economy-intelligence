@@ -141,7 +141,8 @@ a:hover {
   text-underline-offset: 2px;
 }
 /* in running text a link is told apart without its color, as in the colophon */
-:where(p, .shells__who, .launch__name) a:where(:not([class], :hover)) {
+:where(p, .hint, .label, .panel__meta, .kv__v, .shells__who, .launch__name, .and-more)
+  a:where(:not([class], :hover)) {
   text-decoration: underline dotted;
   text-underline-offset: 3px;
 }
@@ -496,6 +497,7 @@ button {
   color: var(--ink-dim);
   margin: 4px 0 0;
   max-width: 72ch;
+  overflow-wrap: anywhere; /* an unknown page repeats its address */
 }
 .vhead .idhead__badges,
 .idhead__badges + .vhead__desc {
@@ -910,12 +912,23 @@ button {
 .dtable th .sort-btn:hover {
   color: var(--ink-dim);
 }
+/* The arrow is no text of the page: Chrome translates a head once, and one whose text changes would
+   go back to English and stay so. The dim one is for the other columns that sort. */
 .dtable th .sort-caret {
-  color: var(--signal);
+  color: var(--ink-faint);
   margin-left: 4px;
 }
-.dtable th .sort-caret.is-idle {
-  color: var(--ink-faint);
+.dtable th .sort-caret::after {
+  content: "↕";
+}
+.dtable th[aria-sort] .sort-caret {
+  color: var(--signal);
+}
+.dtable th[aria-sort="ascending"] .sort-caret::after {
+  content: "▲";
+}
+.dtable th[aria-sort="descending"] .sort-caret::after {
+  content: "▼";
 }
 .dtable tbody td {
   padding: 7px 12px;
@@ -1442,7 +1455,6 @@ button {
 }
 /* what a catalog's code stands for, behind the code */
 .assert-mean {
-  margin-left: 8px;
   color: var(--ink-dim);
 }
 /* On its own line under the value: beside it, the note wrapped mid-phrase in the narrow panel. */
@@ -2008,6 +2020,7 @@ button {
   padding: 40px 16px;
   text-align: center;
   color: var(--ink-dim);
+  overflow-wrap: anywhere; /* it repeats what was asked for, and an address can be one long word */
 }
 .state__title {
   /* <h2> for error/empty titles (loading labels stay spans): reset the heading defaults */
@@ -3908,6 +3921,12 @@ button {
 .dtable tbody tr.reach-row.is-open td:first-child {
   box-shadow: inset 2px 0 0 var(--signal);
 }
+.reach-row__open {
+  padding: 0;
+  text-align: inherit;
+  background: none;
+  border: 0;
+}
 /* the expansion row opts out of row chrome: no hover tint, wrapping allowed */
 .dtable tbody tr.reach-expand,
 .dtable tbody tr.reach-expand:hover {
@@ -4738,6 +4757,11 @@ main:has(.state--loading, .state--skeleton):not(:has(.searchbar :focus)) > .colo
   :is(div, span, i):empty {
     forced-color-adjust: none;
   }
+  /* the page shone through a bar that is only a gradient: those are left out */
+  .topbar,
+  .verdict-bar {
+    background-color: Canvas;
+  }
   /* a transparent line only holds the place of the one that marks what is open: here both show */
   .navlink:not(.is-active),
   .tab:not(.is-active) {
@@ -4845,6 +4869,7 @@ main:has(.state--loading, .state--skeleton):not(:has(.searchbar :focus)) > .colo
   .searchbar,
   .vhead__up,
   .nights,
+  .resolver-detail--idle,
   .hm-tip {
     display: none !important;
   }
@@ -4879,6 +4904,7 @@ main:has(.state--loading, .state--skeleton):not(:has(.searchbar :focus)) > .colo
   /* a table is as wide as the paper, and a list as long as it is: nothing scrolls */
   .table-wrap,
   .results,
+  .resolver-grid .results,
   .heatmap__plot {
     overflow: visible;
     max-height: none;
@@ -4892,18 +4918,45 @@ main:has(.state--loading, .state--skeleton):not(:has(.searchbar :focus)) > .colo
     white-space: normal;
   }
   /* Firefox and Safari break a page badly inside a column of flex items: what moves on to the next
-     sheet lies over what follows. So these are plain blocks here, as far apart as before. */
+     sheet lies over what follows. And of a grid, Firefox moves on what does not fit as a whole. So these
+     are plain blocks here, as far apart as before. */
   .main,
   .view,
   .stack,
+  .resolver-grid,
+  .heatmap,
+  .heatmap__body,
   .lifetrack {
     display: block;
   }
-  :is(.main, .view, .stack) > * + * {
+  :is(.main, .view, .stack, .resolver-grid) > * + * {
     margin-top: var(--pad) !important;
   }
   .lifetrack > * + * {
     margin-top: 8px;
+  }
+  .shells,
+  .hm-foot {
+    margin-top: 12px;
+  }
+  /* on a sheet in landscape Firefox drew the map without its words, as long as it was a size container */
+  .heatmap {
+    container-type: normal;
+  }
+  /* The list stands beside the map where the sheet has 900px for both, and else below it, as wide as the
+     sheet. It has to find that out by itself: a width in a media query is the window's in Safari. */
+  .heatmap__plot,
+  .shells {
+    display: inline-block;
+    vertical-align: top;
+  }
+  .heatmap__plot {
+    width: min(532px, 100%);
+    margin-right: 32px;
+  }
+  .shells {
+    width: calc(100% - 580px);
+    min-width: min(100%, max(300px, (900px - 100%) * 999));
   }
   /* no row, tile or chart is cut in two by the end of a page, and no title is left behind on one:
      not that of a panel either which is one chart */
@@ -4922,5 +4975,25 @@ main:has(.state--loading, .state--skeleton):not(:has(.searchbar :focus)) > .colo
   h2,
   h3 {
     break-after: avoid;
+  }
+}
+/* A sheet in landscape has room for two panels, or for the map and its list, side by side. */
+@media print and (min-width: 901px) {
+  /* the map all but fills it, and Safari left its title on the one before */
+  .panel:has(.heatmap) {
+    break-before: page;
+  }
+  /* What follows a grid lay over a list that goes on on the next sheet. Firefox breaks floats well,
+     unless it is asked to keep them whole. */
+  .grid--2:has(.results) {
+    display: flow-root;
+  }
+  .grid--2:has(.results) > * {
+    float: left;
+    width: calc(50% - var(--pad) / 2);
+    break-inside: auto;
+  }
+  .grid--2:has(.results) > * + * {
+    float: right;
   }
 }

@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { StaticRouter } from "react-router-dom/server";
 import { DataTable, Pager, pastTheEnd } from "../components/DataTable";
 import { Async } from "../components/States";
+import css from "../theme.css?raw";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -26,6 +27,34 @@ function presses(offset: number, total: number, shown: number): number[][] {
   act(() => root.unmount());
   return answers;
 }
+
+/** Chrome translates each head once. One whose text changed went back to English and stayed so. */
+it("sorts a column without a change of the words in its head", () => {
+  const head = (dir?: "asc" | "desc") => {
+    const table = document.createElement("div");
+    table.innerHTML = renderToStaticMarkup(
+      <DataTable
+        columns={[{ key: "fleet", header: "Fleet", sortable: true, render: () => null }]}
+        rows={[]}
+        rowKey={() => ""}
+        sort={dir && { key: "fleet", dir }}
+        onSort={noop}
+      />,
+    );
+    const th = table.querySelector("th")!;
+    return [th.getAttribute("aria-sort"), th.textContent, th.querySelectorAll(".sort-caret").length];
+  };
+  expect(head()).toEqual([null, "Fleet", 1]);
+  expect(head("asc")).toEqual(["ascending", "Fleet", 1]);
+  expect(head("desc")).toEqual(["descending", "Fleet", 1]);
+  // theme.css draws the arrow
+  const arrows = [...css.matchAll(/(\[aria-sort[^\]]*\])? \.sort-caret::after \{\s*content: "(.)"/g)];
+  expect(arrows.map(([, of, arrow]) => [of, arrow])).toEqual([
+    [undefined, "↕"],
+    ['[aria-sort="ascending"]', "▲"],
+    ['[aria-sort="descending"]', "▼"],
+  ]);
+});
 
 /** The pager prints the range this page really covers; a page past the end (the list shrank
     since it was counted) says so instead of an inverted "51–50". */

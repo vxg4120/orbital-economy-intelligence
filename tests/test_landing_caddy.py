@@ -231,7 +231,7 @@ def _logged(log, path):
         lines = [line for line in map(json.loads, text.splitlines())
                  if line["request"]["uri"].partition("?")[0] == path]
         if lines:
-            assert "51.48" not in text and "-0.01" not in text
+            assert "51.477928" not in text and "-0.001545" not in text
             return lines[-1]
         time.sleep(0.05)
     pytest.fail("the request never reached the access log")
@@ -241,8 +241,8 @@ def test_the_log_does_not_keep_the_place_a_visitor_asked_about(landing):
     """/reachability has the visitor's place in its address, so its requests and their Referer
     carry it, and the access log holds the visitor's IP address in the same line."""
     _, site, orbital, _ = landing
-    request = Request(orbital + "/api/reachability?lat=51.48&lon=-0.01&min_elevation=10",
-                      headers={"Referer": orbital + "/reachability?lat=51.48&lon=-0.01&norad=25544"})
+    request = Request(orbital + "/api/reachability?lat=51.477928&lon=-0.001545&min_elevation=10",
+                      headers={"Referer": orbital + "/reachability?lat=51.477928&lon=-0.001545&norad=25544"})
     assert _get(request)[0] == 404  # what the stub answers for every /api/ path
     logged = _logged(site.parent / "logs/orbital.log", "/api/reachability")["request"]
     assert logged["uri"] == "/api/reachability?min_elevation=10"
@@ -250,10 +250,10 @@ def test_the_log_does_not_keep_the_place_a_visitor_asked_about(landing):
 
 
 @pytest.mark.parametrize(("asked", "path"), [
-    ("%3Flat=51.48&lon=-0.01&norad=25544", "/reachability%3Fnorad=25544"),
-    ("%3Flat%3D51.48%26lon%3D-0.01", "/reachability%3F"),
-    ("%253Flat%253D51.48%2526lon%253D-0.01", "/reachability%253F"),
-    ("?Lat=51.48&LON=-0.01&q=%zz", "/reachability"),
+    ("%3Flat=51.477928&lon=-0.001545&norad=25544", "/reachability%3Fnorad=25544"),
+    ("%3Flat%3D51.477928%26lon%3D-0.001545", "/reachability%3F"),
+    ("%253Flat%253D51.477928%2526lon%253D-0.001545", "/reachability%253F"),
+    ("?Lat=51.477928&LON=-0.001545&q=%zz", "/reachability"),
 ])
 def test_nor_the_place_in_a_link_that_a_program_has_mangled(landing, asked, path):
     _, site, orbital, _ = landing
@@ -265,7 +265,7 @@ def test_nor_the_place_in_a_link_that_a_program_has_mangled(landing, asked, path
 def test_the_log_does_not_keep_the_place_that_a_redirect_repeats(landing):
     """The app sends an address that ends in an encoded slash to the one without, place and all."""
     _, site, orbital, _ = landing
-    host, asked = orbital.removeprefix("http://"), "?lat=51.48&lon=-0.01&norad=25544"
+    host, asked = orbital.removeprefix("http://"), "?lat=51.477928&lon=-0.001545&norad=25544"
     status, _, headers = _host_get(int(host.split(":")[1]), host, f"/reachability%2F{asked}")
     assert (status, headers["Location"]) == (308, f"/reachability{asked}")
     logged = _logged(site.parent / "logs/orbital.log", "/reachability%2F")
@@ -276,12 +276,12 @@ def test_caddys_own_log_does_not_keep_it_either_when_the_app_is_away(landing):
     """exo's app is down in this fixture, and each request to it is an error in Caddy's own log."""
     _, site, _, exo = landing
     host = exo.removeprefix("http://")
-    asked = "/reachability?lat=51.48&lon=-0.01&norad=25544"
+    asked = "/reachability?lat=51.477928&lon=-0.001545&norad=25544"
     assert _host_get(int(host.split(":")[1]), host, asked)[0] == 502
     log = site.parent / "caddy.log"
     for _ in range(100):
         if "norad=25544" in (text := log.read_text()):
-            assert "51.48" not in text and "-0.01" not in text
+            assert "51.477928" not in text and "-0.001545" not in text
             return
         time.sleep(0.05)
     pytest.fail("Caddy said nothing about it")
@@ -426,7 +426,7 @@ def test_the_old_subdomains_301_to_the_same_path_and_query_on_the_new_apex(moved
 
 
 def test_the_log_of_the_old_subdomain_does_not_keep_the_place_either(moved, tmp_path):
-    asked = "/reachability?lat=51.48&lon=-0.01&norad=25544"
+    asked = "/reachability?lat=51.477928&lon=-0.001545&norad=25544"
     status, _, headers = _host_get(moved, "orbital.vibcreates.test", asked)
     assert (status, headers["Location"]) == (301, f"https://orbitcensus.test{asked}")
     logged = _logged(tmp_path / "logs/orbital-legacy.log", "/reachability")

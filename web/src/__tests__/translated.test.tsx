@@ -1,16 +1,26 @@
 // @vitest-environment jsdom
-import { act, type ReactNode } from "react";
+import { act, startTransition, Suspense, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { outliveTranslation } from "../lib/translated";
+import main from "../main.tsx?raw";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-// a translator works beside the page's scripts, so what the app replaces it does not get to see
+// a translator works beside the page's scripts, so what the app replaces it does not get to see. But some
+// are one of them: Google's is, in a page that Google serves
+let within = false;
 const { insertBefore, removeChild } = Node.prototype;
 const { set: setText } = Object.getOwnPropertyDescriptor(Node.prototype, "nodeValue")!;
-const put = (box: Node, node: Node, before: Node | null) => void insertBefore.call(box, node, before);
-const take = (node: Node) => void removeChild.call(node.parentNode!, node);
+const { set: setContent } = Object.getOwnPropertyDescriptor(Node.prototype, "textContent")!;
+const put = (box: Node, node: Node, before: Node | null) =>
+  void (within ? box.insertBefore(node, before) : insertBefore.call(box, node, before));
+const take = (node: Node) =>
+  void (within ? node.parentNode!.removeChild(node) : removeChild.call(node.parentNode!, node));
+const write = (text: Node, words: string, how: "nodeValue" | "textContent" = "nodeValue") =>
+  void (within ? (text[how] = words) : (how === "nodeValue" ? setText : setContent)!.call(text, words));
 outliveTranslation(document.body);
 
 /** «A translation» of a text, which can be told from the text and turned back. */
@@ -41,6 +51,12 @@ function sentences(page: Node, isNew: (text: Text) => boolean): [Node, Text[]][]
 const chrome = (swaps: boolean): Translator => {
   const taken = new WeakSet<Node>();
   const font = () => document.createElement("font");
+  // it first writes the old words, and the new ones only when that is in the page
+  const fill = (place: Element, words: string) => {
+    const text = document.createTextNode(words.slice(1, -1));
+    put(place, text, null);
+    write(text, words, "textContent");
+  };
   return (page) => {
     const asked = sentences(page, (text) => !taken.has(text) && !text.parentElement!.closest("font"));
     const answers = asked.map(([box, texts]) => [box, texts, texts.map((text) => inOtherWords(text.data))] as const);
@@ -53,23 +69,17 @@ const chrome = (swaps: boolean): Translator => {
           put(text.parentNode!, place, text);
           return place;
         });
-        texts.forEach(take);
-        if (!swaps || texts.length < 2) {
-          places.forEach((place, i) => {
-            place.append(font());
-            place.firstElementChild!.append(answered[all.indexOf(texts[i])]);
-          });
-          continue;
-        }
+        const isMoving = swaps && texts.length > 1;
         // the last words first
         for (let i = texts.length - 1; i >= 0; i--) {
           const piece = font();
-          piece.append(answered[all.indexOf(texts[i])]);
           const home = places[i].parentElement!;
           const copy = home === places[0].parentElement ? piece : (home.cloneNode(false) as Element);
-          if (copy !== piece) copy.append(piece);
-          put(places[0], copy, null);
+          put(places[isMoving ? 0 : i], isMoving ? copy : piece, null);
+          if (isMoving && copy !== piece) put(copy, piece, null);
+          fill(piece, answered[all.indexOf(texts[i])]);
         }
+        texts.forEach(take);
       }
     };
     return asked.length ? answer : null;
@@ -116,19 +126,22 @@ const firefox: Translator = (page) => {
           words += text.nextSibling.nodeValue;
           take(text.nextSibling);
         }
-        setText!.call(text, inOtherWords(words));
+        write(text, inOtherWords(words));
       }
     }
   };
   return asked.length ? answer : null;
 };
 
-const TRANSLATORS: [string, () => Translator, boolean?][] = [
-  ["Chrome's", () => chrome(false)],
-  ["Chrome's, which changes the order of the words", () => chrome(true), true],
-  ["Safari's", () => safari],
-  ["Firefox's", () => firefox],
-];
+const TRANSLATORS = [
+  { like: "Chrome's", start: () => chrome(false), swaps: false },
+  { like: "Chrome's, which changes the order of the words", start: () => chrome(true), swaps: true },
+  { like: "Safari's", start: () => safari, swaps: false },
+  { like: "Firefox's", start: () => firefox, swaps: false },
+].flatMap((one) => [
+  { by: "a browser", ...one, isWithin: false },
+  { by: "a tool that is part of it and works", ...one, isWithin: true },
+]);
 
 /** What a reader sees, turned back: the words and signs that a page has when nobody translates it. */
 const words = (box: Node, inAnyOrder = false) => {
@@ -153,11 +166,14 @@ async function translate(by: Translator, box: Node) {
 }
 
 afterEach(() => {
+  within = false;
   vi.restoreAllMocks();
   document.body.textContent = "";
 });
 
-describe.each(TRANSLATORS)("a page translated by a browser like %s", (_name, start, swaps) => {
+describe.each(TRANSLATORS)("a page translated by $by like $like", ({ start, swaps, isWithin }) => {
+  beforeEach(() => void (within = isWithin));
+
   const Download = ({ rows }: { rows: number }) => (
     <button>
       Download the list ({rows} rows)
@@ -175,6 +191,19 @@ describe.each(TRANSLATORS)("a page translated by a browser like %s", (_name, sta
     await translate(by, box);
     expect(box.textContent).toContain("«");
     expect(words(box, true)).toBe("( ) 19 Download list rows the");
+  });
+
+  it.each([
+    ["a text among others", (n: number) => <p>There are {n} of them</p>],
+    ["the only text of its box", (n: number) => <p>{`There are ${n} of them`}</p>],
+  ])("shows what is right now, though it was translated only a moment ago: %s", (_what, page) => {
+    const { box, show } = open();
+    const by = start();
+    for (const n of [1, 2, 3, 4]) {
+      show(page(n));
+      expect(box.textContent).toBe(`There are ${n} of them`);
+      by(box)!(); // and nobody has heard of it yet when the next number comes
+    }
   });
 
   it("is translated in one go when nothing has changed in it", async () => {
@@ -199,11 +228,27 @@ describe.each(TRANSLATORS)("a page translated by a browser like %s", (_name, sta
     }
   });
 
+  it("says nothing more where there is nothing left to say", async () => {
+    const page = (n: number, more: string) => (
+      <p>
+        There are {n} rows<small>{more}</small>
+      </p>
+    );
+    const { box, show } = open();
+    show(page(1, ", all of them"));
+    await translate(start(), box);
+    show(page(1, ""));
+    expect(words(box)).toBe("There are 1 rows");
+    show(page(2, ""));
+    expect(words(box)).toBe("There are 2 rows");
+  });
+
   it("goes on when something comes or goes beside a translated text", async () => {
+    const Others = () => " and others";
     const Line = ({ day, more }: { day?: string; more: boolean }) => (
       <p>
         Read on {day && <b>{day}</b>} from <a href="#a">the archive</a>
-        {more ? " and others" : null}.
+        {more ? <Others /> : null}.
       </p>
     );
     const { box, show } = open();
@@ -240,6 +285,7 @@ describe.each(TRANSLATORS)("a page translated by a browser like %s", (_name, sta
   it("does not show a translation of what was there before", async () => {
     const { box, show } = open();
     show(<Download rows={204} />);
+    await Promise.resolve();
     const by = start();
     const answer = by(box)!;
     show(<Download rows={19} />);
@@ -254,7 +300,7 @@ describe.each(TRANSLATORS)("a page translated by a browser like %s", (_name, sta
 
   it("shows what a page shows that nobody translates, whatever happens when", async () => {
     // the numbers that decide, the same in every run
-    let seed = 7;
+    let seed = 14;
     const any = (n: number) => {
       seed = (seed * 48271) % 2147483647;
       return seed % n;
@@ -279,7 +325,7 @@ describe.each(TRANSLATORS)("a page translated by a browser like %s", (_name, sta
           {list.map((name) => (
             <span key={name}>{name}, </span>
           ))}
-          <small>{note || "no note"}</small>
+          <small>{note || "no note"}</small> <b>{n}</b>
         </div>
         {n % 2 ? <p>an odd page</p> : "an even page"}
       </main>
@@ -287,23 +333,27 @@ describe.each(TRANSLATORS)("a page translated by a browser like %s", (_name, sta
     const by = start();
     const page = open();
     const twin = open();
+    let now = { n: 0, list: NAMES, more: true, note: "" };
     const change = () => {
-      const list = NAMES.filter(() => any(3)).sort(() => any(3) - 1);
-      const next = <Page n={any(6)} list={list} more={any(2) > 0} note={["", "one", "two"][any(3)]} />;
-      twin.show(next);
-      page.show(next);
+      if (any(2)) {
+        const list = NAMES.filter(() => any(3)).sort(() => any(3) - 1);
+        now = { ...now, list, more: any(2) > 0, note: ["", "one", "two"][any(3)] };
+      }
+      now = { ...now, n: any(6) };
+      page.show(<Page {...now} />); // before its twin: that would make the page listen first
+      twin.show(<Page {...now} />);
     };
     const asked: (() => void)[] = []; // and not answered yet
     change();
     for (let step = 0; step < 400; step++) {
-      const what = any(5);
-      if (what < 2) change();
-      else if (what < 3) {
+      const what = any(8);
+      if (what < 1) change();
+      else if (what < 4) {
         const answer = by(page.box);
         if (answer) asked.push(answer);
       } else if (asked.length) asked.splice(any(asked.length), 1)[0]();
-      if (any(4)) await Promise.resolve();
-      else change(); // before the page has heard of what a translator did
+      if (any(2)) change(); // before the page has heard of what a translator did
+      await Promise.resolve();
       expect(words(page.box, swaps)).toBe(words(twin.box, swaps));
     }
     for (const answer of asked) {
@@ -343,22 +393,115 @@ describe("a page that nobody translates", () => {
     expect([...box.firstChild!.childNodes]).toEqual(texts);
   });
 
+  it("has elements in the place of a text, and a text in the place of elements", () => {
+    const { box, show } = open();
+    for (const page of [<p>none</p>, <p><b>one</b></p>, <p>two</p>, <p>{3}</p>, <p><i>f</i>our</p>, <p />]) {
+      show(page);
+      expect(box.childNodes).toHaveLength(1);
+      expect(box.innerHTML).toBe(renderToStaticMarkup(page));
+    }
+  });
+
+  it("hides a text behind what stands there until the rest has come, and shows it again", async () => {
+    let come = () => {};
+    let rest: Promise<void> | null = null;
+    const Rest = () => {
+      if (rest) throw rest;
+      return null;
+    };
+    const Line = () => (
+      <p>
+        <Suspense fallback="on its way">
+          There are {1} of them
+          <Rest />
+        </Suspense>
+      </p>
+    );
+    const { box, show } = open();
+    show(<Line />);
+    expect(box.textContent).toBe("There are 1 of them");
+    rest = new Promise((resolve) => (come = resolve));
+    show(<Line />);
+    expect(box.textContent).toBe("on its way");
+    await act(async () => {
+      rest = null;
+      come();
+    });
+    expect(box.textContent).toBe("There are 1 of them");
+  });
+
+  it("does not bring back what has gone together with its component", async () => {
+    const Others = () => " and others";
+    const Line = ({ n }: { n: number }) => (
+      <p>
+        There are {n} of them{n === 1 && <Others />}
+      </p>
+    );
+    const { box, show } = open();
+    for (const n of [1, 2, 3]) {
+      show(<Line n={n} />);
+      await Promise.resolve();
+    }
+    expect(box.textContent).toBe("There are 3 of them");
+  });
+
+  it("does not bring back what has gone from where a portal had put it", async () => {
+    const { box: elsewhere } = open();
+    const Notes = ({ of }: { of: string[] }) => (
+      <>
+        {of.map((name) => (
+          <i key={name}>{createPortal(<p>{name}</p>, elsewhere)}</i>
+        ))}
+      </>
+    );
+    const { show } = open();
+    for (const of of [["one", "two"], ["two"], ["two", "three"]]) {
+      show(<Notes of={of} />);
+      await Promise.resolve();
+      expect(elsewhere.innerHTML).toBe(of.map((name) => `<p>${name}</p>`).join(""));
+    }
+  });
+
+  it("reads the words of a list once, however many of its rows change", async () => {
+    const { box, show } = open();
+    const rows = (of: number[]) => (
+      <ul>
+        {of.map((n) => (
+          <li key={n}>row {n}</li>
+        ))}
+      </ul>
+    );
+    show(rows([1, 2, 3]));
+    await Promise.resolve();
+    const read = vi.fn();
+    Object.defineProperty(box.firstChild, "textContent", { get: read });
+    show(rows([9, 8, 7, 6, 3, 1]));
+    await Promise.resolve();
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
   it("does not mind what is not where React left it", () => {
-    const [box, there, gone] = ["p", "b", "i"].map((name) => document.createElement(name));
-    expect(box.insertBefore(there, gone)).toBe(there);
-    expect(box.removeChild(gone)).toBe(gone);
-    expect(box.outerHTML).toBe("<p><b></b></p>");
+    const { box, show } = open();
+    show([<p key={1}><b /><i /></p>, <p key={2} />]);
+    const [{ children }, elsewhere] = [...box.children];
+    const [one, two] = [...children];
+    expect(elsewhere.removeChild(one)).toBe(one);
+    expect(elsewhere.insertBefore(one, two)).toBe(one);
+    expect(elsewhere.outerHTML).toBe("<p><b></b></p>");
   });
 });
 
-describe("what an extension has added to a page", () => {
+describe.each([
+  ["", put],
+  [" from within", (box: Node, node: Node) => void box.appendChild(node)],
+])("what an extension has added to a page%s", (_how, add) => {
   /** "There are 1 of them", and a note behind it. */
   async function withNote() {
     const page = open();
     page.show(<p>There are {1} of them</p>);
     const note = document.createElement("span");
     note.append("a note");
-    put(page.box.firstChild!, note, null);
+    add(page.box.firstChild!, note, null);
     await Promise.resolve();
     return { ...page, note };
   }
@@ -367,10 +510,22 @@ describe("what an extension has added to a page", () => {
     const { box, show, note } = await withNote();
     setText!.call(note.firstChild, "a better note");
     take(note);
-    put(box.firstChild!, note, null);
+    add(box.firstChild!, note, null);
     await Promise.resolve();
     show(<p>There are {2} of them</p>);
     expect(box.innerHTML).toBe("<p>There are 2 of them<span>a better note</span></p>");
+  });
+
+  it("stays, also when it is nothing but a text", async () => {
+    const { box, show } = open();
+    show(<p>There are {1} of them</p>);
+    const note = document.createTextNode(", a note");
+    add(box.firstChild!, note, null);
+    await Promise.resolve();
+    setText!.call(note, ", a better note");
+    await Promise.resolve();
+    show(<p>There are {2} of them</p>);
+    expect(box.innerHTML).toBe("<p>There are 2 of them, a better note</p>");
   });
 
   it("stays when a translated text changes beside it", async () => {
@@ -382,6 +537,22 @@ describe("what an extension has added to a page", () => {
     expect(textsIn(note)[0]).toBe(text);
   });
 
+  it("gives way to the app's words where the app had none", async () => {
+    const Line = ({ n, note }: { n: number; note: string }) => (
+      <p>
+        There are {n} of them<small>{note}</small>
+      </p>
+    );
+    const { box, show } = open();
+    show(<Line n={1} note="" />);
+    add(box.querySelector("small")!, document.createTextNode("some"), null);
+    await Promise.resolve();
+    show(<Line n={1} note=", all here" />);
+    await translate(chrome(false), box);
+    show(<Line n={2} note=", all here" />);
+    expect(box.innerHTML).toBe("<p>There are 2 of them<small>, all here</small></p>");
+  });
+
   it("does not come back once the extension has taken it away", async () => {
     const { box, show, note } = await withNote();
     await translate(chrome(false), box);
@@ -389,6 +560,439 @@ describe("what an extension has added to a page", () => {
     await Promise.resolve();
     show(<p>There are {2} of them</p>);
     expect(box.innerHTML).toBe("<p>There are 2 of them</p>");
+  });
+});
+
+describe.each([false, true])("a text that an extension has marked (from within: %s)", (isWithin) => {
+  beforeEach(() => void (within = isWithin));
+
+  /** Puts an element around the first `letters` of a text, in one go. */
+  const mark = (text: Text, letters = text.length) => {
+    if (letters < text.length) text.splitText(letters);
+    const around = document.createElement("mark");
+    put(text.parentNode!, around, text);
+    take(text);
+    put(around, text, null);
+  };
+
+  it("is whole again when its sentence changes, though only its beginning was marked", async () => {
+    const { box, show } = open();
+    show(<p>There are {0} of them</p>);
+    show(<p>There are {1} of them</p>);
+    mark(textsIn(box)[0], 3);
+    await Promise.resolve();
+    expect(box.textContent).toBe("There are 1 of them");
+    show(<p>There are {2} of them</p>);
+    expect(box.innerHTML).toBe("<p>There are 2 of them</p>");
+  });
+
+  it("changes when it was marked again and again, one mark inside the other", async () => {
+    const { box, show } = open();
+    show(<p>There are {0} of them</p>);
+    show(<p>There are {1} of them</p>);
+    await Promise.resolve(); // React is through
+    const [, one] = textsIn(box);
+    for (let time = 0; time < 3; time++) {
+      mark(one);
+      await Promise.resolve();
+      expect(box.textContent).toBe("There are 1 of them");
+    }
+    show(<p>There are {2} of them</p>);
+    expect(box.innerHTML).toBe("<p>There are 2 of them</p>");
+  });
+});
+
+describe("words that a tool marks which is part of the page, as Hypothesis is", () => {
+  // step for step as its version 1.1772.0 does it
+  const mark = (box: Node, words: string) => {
+    let text = textsIn(box).find((one) => one.data.includes(words))!;
+    const at = text.data.indexOf(words);
+    if (at > 0) text = text.splitText(at);
+    if (text.data.length > words.length) text.splitText(words.length);
+    const around = document.createElement("hypothesis-highlight");
+    text.parentNode!.replaceChild(around, text);
+    around.appendChild(text);
+    return around;
+  };
+  const unmark = (around: Element) => {
+    for (const node of [...around.childNodes]) around.parentNode!.insertBefore(node, around);
+    around.remove();
+  };
+  const Line = ({ n }: { n: number }) => (
+    <p>
+      <b>{n} changes</b>{" "}
+      in papers released from May to June <i>2026</i>
+    </p>
+  );
+  const line = (n: number) => `${n} changes in papers released from May to June 2026`;
+
+  describe.each(["in papers released", "released", "from May to June"])("%s", (what) => {
+    it("are where they were when the mark is taken away at once", async () => {
+      const { box, show } = open();
+      show(<Line n={70} />);
+      unmark(mark(box, what));
+      expect(words(box)).toBe(line(70));
+      await Promise.resolve();
+      show(<Line n={5} />);
+      expect(words(box)).toBe(line(5));
+    });
+
+    it.each([true, false])("stay where they are, now and at the next change (heard of in between: %s)", async (heard) => {
+      const hear = async () => void (heard && (await Promise.resolve()));
+      const { box, show } = open();
+      show(<Line n={70} />);
+      show(<Line n={5} />);
+      await Promise.resolve(); // React is through
+      const around = mark(box, what);
+      expect(words(box)).toBe(line(5));
+      await Promise.resolve();
+      expect(words(box)).toBe(line(5));
+      expect(around.isConnected).toBe(true); // though its sentence had only just changed
+      show(<Line n={7} />);
+      expect(words(box)).toBe(line(7));
+      const again = mark(box, what);
+      await hear();
+      unmark(again);
+      expect(words(box)).toBe(line(7));
+      await hear();
+      show(<Line n={9} />);
+      expect(words(box)).toBe(line(9));
+    });
+  });
+});
+
+describe.each([false, true])("a tool (from within: %s)", (isWithin) => {
+  beforeEach(() => void (within = isWithin));
+
+  // as many scripts do that put words in the place of others: in what is new, or everywhere again
+  describe.each(["nodeValue", "textContent"] as const)("may write every text back, changed or not, as its %s", (how) => {
+    it.each([false, true])("(everywhere: %s)", async (isEverywhere) => {
+      const page = (n: number) => (
+        <>
+          <h2>
+            All rows: <b>{n}</b>
+          </h2>
+          <p>
+            There are <b>{n}</b> rows <i>today</i>
+          </p>
+          <p>And nothing else</p>
+        </>
+      );
+      const { box, show } = open();
+      let rounds = 0;
+      const replace = (node: Node) =>
+        (node.nodeType === 3 ? [node] : textsIn(node)).forEach((text) =>
+          write(text, text.nodeValue!.replace("rows", "lines"), how),
+        );
+      const tool = new MutationObserver((records) => {
+        // the two would go on for ever
+        if (++rounds > 50) return tool.disconnect();
+        if (isEverywhere) replace(box);
+        else for (const { addedNodes } of records) addedNodes.forEach(replace);
+      });
+      show(page(1));
+      tool.observe(box, { childList: true, subtree: true });
+      replace(box);
+      for (const n of [2, 3, 4]) {
+        show(page(n));
+        await vi.waitFor(() =>
+          expect(box.textContent).toBe(`All lines: ${n}There are ${n} lines todayAnd nothing else`),
+        );
+      }
+      tool.disconnect();
+      expect(rounds).toBeLessThan(10);
+    });
+  });
+
+  // as translators do that show nothing but the translation
+  it.each(["nodeValue", "textContent"] as const)("may change its mind before anybody hears of it (%s)", (how) => {
+    const page = (n: number) => <p>There are {n} rows</p>;
+    const { box, show } = open();
+    show(page(204));
+    const rows = textsIn(box).find((text) => text.data === " rows")!;
+    for (const word of [" lines", " rows"]) write(rows, word, how);
+    show(page(19));
+    expect(box.textContent).toBe("There are 19 rows");
+  });
+
+  it.each(["in the middle", "at the end"])("may write a word that stays as it is %s of its work", async (when) => {
+    const page = (n: number) => (
+      <p>
+        There are {n} rows since <b>{2026}</b> in all
+      </p>
+    );
+    const { box, show } = open();
+    const shout = async () => {
+      const p = box.querySelector("p")!;
+      const all = Array.from(p.childNodes);
+      const year = textsIn(p).find((text) => text.data === "2026")!;
+      const words = textsIn(p).filter((text) => text !== year);
+      all.forEach((node) => take(node));
+      if (when === "in the middle") write(year, year.data);
+      all.forEach((node) => put(p, node, null));
+      for (const text of words) write(text, text.data.toUpperCase());
+      if (when === "at the end") write(year, year.data);
+      await Promise.resolve();
+    };
+    show(page(204));
+    show(page(19));
+    await Promise.resolve();
+    // so soon after the change this may be a translation of what was there before
+    await shout();
+    expect(box.innerHTML).toBe("<p>There are 19 rows since <b>2026</b> in all</p>");
+    await shout();
+    expect(box.innerHTML).toBe("<p>THERE ARE 19 ROWS SINCE <b>2026</b> IN ALL</p>");
+    show(page(20));
+    expect(box.innerHTML).toBe("<p>There are 20 rows since <b>2026</b> in all</p>");
+  });
+
+  it("may be late twice, the first time at the very moment of the next change", async () => {
+    const page = (n: number) => <p>There are {n} rows</p>;
+    const { box, show } = open();
+    const say = (words: string) => {
+      Array.from(box.firstChild!.childNodes).forEach((node) => take(node));
+      put(box.firstChild!, document.createTextNode(words), null);
+    };
+    show(page(204));
+    show(page(19));
+    await Promise.resolve();
+    say("204 ROWS");
+    show(page(20));
+    await Promise.resolve();
+    say("19 ROWS");
+    await Promise.resolve();
+    expect(box.textContent).toBe("There are 20 rows");
+  });
+
+  it("may be at work, soon after a change, while something changes that it has taken out", async () => {
+    const page = (n: number, m: number) => (
+      <>
+        <p>There are {n} rows</p>
+        <p>Of them {m} are new</p>
+      </>
+    );
+    const { box, show } = open();
+    show(page(204, 3));
+    show(page(19, 3));
+    await Promise.resolve();
+    const [first, second] = Array.from(box.querySelectorAll("p"));
+    for (const text of textsIn(first)) write(text, text.data.toUpperCase());
+    take(second);
+    show(page(19, 4));
+    await Promise.resolve();
+    expect(first.textContent).toBe("There are 19 rows");
+    put(box, second, null);
+    expect(second.textContent).toBe("Of them 4 are new");
+  });
+
+  describe("may show that it is at work before it puts its words in the place of ours", () => {
+    /** Puts a sign into a box, and gives back what happens when the answer is there. */
+    const begin = (place: Element) => {
+      const ours = [...place.childNodes];
+      const its = inOtherWords(place.textContent!);
+      const sign = document.createElement("span");
+      sign.append(document.createElement("i"));
+      put(place, sign, null);
+      return () => {
+        if (!sign.isConnected) return;
+        sign.textContent = its;
+        ours.forEach((text) => text.parentNode && take(text));
+      };
+    };
+
+    it("and the number changes later", async () => {
+      const { box, show } = open();
+      show(<p>There are {204} rows</p>);
+      const answer = begin(box.querySelector("p")!);
+      await Promise.resolve();
+      answer();
+      await Promise.resolve();
+      expect(words(box)).toBe("There are 204 rows");
+      show(<p>There are {19} rows</p>);
+      expect(box.innerHTML).toBe("<p>There are 19 rows</p>");
+    });
+
+    it("and the number changes while it is", async () => {
+      const page = (n: number) => (
+        <p>
+          <span>All rows:</span> <span>{n} of them</span>
+        </p>
+      );
+      const { box, show } = open();
+      show(page(204));
+      const answers = [...box.querySelectorAll("span")].map(begin);
+      await Promise.resolve();
+      show(page(19));
+      for (const answer of answers) {
+        answer();
+        await Promise.resolve();
+      }
+      expect(box.textContent).toBe("All rows: 19 of them");
+    });
+  });
+
+  it("may mark a word, and nobody looks at its sentence again while it works elsewhere", async () => {
+    const page = (n: number) => (
+      <>
+        <p>There are {n} rows</p>
+        <p>And nothing else</p>
+      </>
+    );
+    const { box, show } = open();
+    show(page(204));
+    show(page(19));
+    await Promise.resolve();
+    const [first, second] = Array.from(box.querySelectorAll("p"));
+    const read = vi.fn(() => "There are 19 rows");
+    Object.defineProperty(first, "textContent", { get: read });
+    const rows = textsIn(first).find((text) => text.data === " rows")!;
+    const around = document.createElement("mark");
+    put(first, around, rows);
+    take(rows);
+    put(around, rows, null);
+    await Promise.resolve();
+    expect(read).toHaveBeenCalledTimes(1);
+    write(textsIn(second)[0], "AND NOTHING ELSE");
+    await Promise.resolve();
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it("may mark words again as soon as they change, and that stays", async () => {
+    const page = (n: number) => <p>There are {n} rows</p>;
+    const { box, show } = open();
+    show(page(204));
+    await Promise.resolve();
+    let times = 0;
+    const tool = new MutationObserver(() => {
+      const rows = textsIn(box).find((text) => text.data === " rows")!;
+      if (rows.parentElement!.localName === "mark") return;
+      times++;
+      const around = document.createElement("mark");
+      put(rows.parentNode!, around, rows);
+      take(rows);
+      put(around, rows, null);
+    });
+    tool.observe(box, { childList: true, characterData: true, subtree: true });
+    for (const n of [19, 20, 21]) {
+      show(page(n));
+      await vi.waitFor(() => expect(box.innerHTML).toBe(`<p>There are ${n}<mark> rows</mark></p>`));
+    }
+    tool.disconnect();
+    expect(times).toBe(3);
+  });
+
+  it.each([
+    [
+      "a text of ours",
+      (sentence: Element) => {
+        for (const text of textsIn(sentence)) {
+          const its = document.createElement("span");
+          its.append(inOtherWords(text.data));
+          put(sentence, its, text);
+          write(text, "");
+        }
+      },
+    ],
+    [
+      "an element of ours",
+      (sentence: Element) => {
+        const its = inOtherWords(sentence.textContent!);
+        write(sentence, "", "textContent");
+        put(sentence, document.createTextNode(its), null);
+      },
+    ],
+  ])("may leave nothing in %s, and show its own words", async (_what, translateAll) => {
+    const page = (n: number) => (
+      <Suspense>
+        <p>There are {n} rows</p>
+      </Suspense>
+    );
+    const { box, show } = open();
+    show(page(204));
+    translateAll(box.querySelector("p")!);
+    await Promise.resolve();
+    expect(words(box)).toBe("There are 204 rows");
+    show(page(19));
+    expect(box.textContent).toBe("There are 19 rows");
+  });
+
+  it.each([
+    ["in a text of ours", (ours: Node) => write(ours, "19")],
+    [
+      "in one of its own",
+      (ours: Node) => {
+        put(ours.parentNode!, document.createTextNode("19"), ours);
+        take(ours);
+      },
+    ],
+  ])("may say already what we are to say next, %s", async (_where, say) => {
+    const page = (n: number, what: string) => (
+      <p>
+        There are <b>{n}</b> {what}
+      </p>
+    );
+    const { box, show } = open();
+    show(page(204, "rows"));
+    say(box.querySelector("b")!.firstChild!);
+    await Promise.resolve();
+    show(page(19, "rows"));
+    show(page(19, "lines"));
+    expect(box.textContent).toBe("There are 19 lines");
+  });
+});
+
+describe("a page that React has begun to draw anew, and has not", () => {
+  it("is still the reader's, and a translator's", async () => {
+    const Later = () => {
+      throw new Promise(() => {});
+    };
+    const Line = ({ n }: { n: number }) => (
+      <Suspense>
+        <div>{n < 9 && <p>There are {n} of them</p>}</div>
+        {n === 9 && <Later />}
+      </Suspense>
+    );
+    const { box, show } = open();
+    show(<Line n={1} />);
+    act(() => startTransition(() => show(<Line n={9} />)));
+    expect(box.innerHTML).toBe("<div><p>There are 1 of them</p></div>");
+    within = true; // it works with the same calls as React, which had meant to take the line away
+    await translate(chrome(false), box);
+    show(<Line n={2} />);
+    expect(box.innerHTML).toBe("<div><p>There are 2 of them</p></div>");
+  });
+});
+
+describe("the app", () => {
+  it("outlives a translation on every page", () => {
+    expect(main).toContain("outliveTranslation(container);");
+  });
+
+  it.each(["appendChild", "insertBefore", "removeChild", "textContent", "nodeValue"])(
+    "starts without this where somebody has locked %s",
+    (name) => {
+      const all = Object.getOwnPropertyDescriptors(Node.prototype) as PropertyDescriptorMap;
+      const lock = "value" in all[name] ? { writable: false } : { configurable: false };
+      const page = Object.defineProperties({}, { ...all, [name]: { ...all[name], ...lock } });
+      const before = Object.getOwnPropertyDescriptors(page);
+      vi.stubGlobal("Node", { prototype: page });
+      try {
+        outliveTranslation(document.createElement("div"));
+      } finally {
+        vi.unstubAllGlobals();
+      }
+      expect(Object.getOwnPropertyDescriptors(page)).toEqual(before);
+    },
+  );
+
+  it("does not write into a page in a way that is not known here", () => {
+    const views = import.meta.glob<string>(["../**/*.tsx", "!./**"], {
+      query: "?raw",
+      import: "default",
+      eager: true,
+    });
+    expect(Object.keys(views)).toContain("../App.tsx");
+    expect(Object.keys(views).filter((name) => /innerHTML/i.test(views[name]))).toEqual([]);
   });
 });
 

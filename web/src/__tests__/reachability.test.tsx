@@ -133,6 +133,8 @@ const enter = async (label: string) => {
   await wait();
 };
 const rows = () => [...host.querySelectorAll<HTMLElement>(".reach-row")];
+/** what the keyboard and a screen reader find in a row */
+const opener = (row: HTMLElement) => row.querySelector("td:first-child button")!;
 const count = () => host.querySelector(".pager .num")?.textContent;
 const text = () => host.textContent!;
 
@@ -179,6 +181,22 @@ describe("the visitor's place", () => {
     expect([field("Latitude").value, field("Longitude").value]).toEqual(["34.05", "-118.24"]);
   });
 
+  it("is read from what a map copies, whichever field that is pasted into", async () => {
+    const paste = async (label: string, text: string) => {
+      const event = new Event("paste", { bubbles: true, cancelable: true });
+      Object.assign(event, { clipboardData: { getData: () => text } });
+      await act(async () => field(label).dispatchEvent(event));
+      return [field("Latitude").value, field("Longitude").value, event.defaultPrevented];
+    };
+    await open("/reachability");
+    expect(await paste("Longitude", "52.520008, 13.404954")).toEqual(["52.520008", "13.404954", true]);
+    expect(await paste("Latitude", "\u221233.87")).toEqual(["-33.87", "13.404954", true]);
+    expect(await paste("Longitude", "74.006\u00b0 W")).toEqual(["-33.87", "-74.006", true]);
+    expect(await paste("Latitude", "10.5")).toEqual(["-33.87", "-74.006", false]); // the field's own work
+    await wait(500);
+    expect(sweeps.mock.lastCall!.slice(0, 2)).toEqual([-33.87, -74.01]);
+  });
+
   it("comes back with Back", async () => {
     await open(HOME);
     await type("Latitude", "52.5");
@@ -222,10 +240,10 @@ describe("the sweep", () => {
     await open(HOME);
     await press("Show the highest 200");
     expect(rows()).toHaveLength(200);
-    expect(document.activeElement).toBe(rows()[60]);
+    expect(document.activeElement).toBe(opener(rows()[60]));
     await press("Show all 336");
     expect(rows()).toHaveLength(336);
-    expect(document.activeElement).toBe(rows()[200]);
+    expect(document.activeElement).toBe(opener(rows()[200]));
     expect(count()).toBe("all 336 above 10 degrees");
     expect(button("Show")).toBeUndefined();
   });
@@ -238,6 +256,19 @@ describe("the sweep", () => {
     await wait(61_000);
     expect(count()).toBe("highest 60 of 335 above 10 degrees");
     expect(status.textContent).toBe("highest 60 of 336 above 10 degrees");
+  });
+
+  it("counts the seconds to the next one, which are no work for a browser that translates the page", async () => {
+    await open(HOME);
+    const said = () => {
+      const page = host.cloneNode(true) as HTMLElement;
+      const seconds = [...page.querySelectorAll("[translate=no]")].map((el) => (el.remove(), el.textContent));
+      return [seconds, page.textContent];
+    };
+    const [seconds, rest] = said();
+    expect(rest).toContain("next in ");
+    await wait(3_000);
+    expect(said()).toEqual([[`${parseInt(seconds![0]!) - 3}s`], rest]);
   });
 
   it("reads an older API, which sends no total", async () => {
@@ -438,6 +469,7 @@ describe("a long list of transmitters", () => {
     await press("Show all 41 transmitters");
     expect(host.querySelectorAll(".reach-chosen .tx")).toHaveLength(41);
     expect(document.activeElement).toBe(button("Show the first 6"));
+    expect(button("Show the first 6")!.getAttribute("aria-expanded")).toBe("true");
   });
 });
 
@@ -469,13 +501,22 @@ describe("the panel of the observer", () => {
 });
 
 describe("a row of the sweep", () => {
-  it("opens the schedule under it", async () => {
+  it.each([
+    ["anywhere on it", (row: HTMLElement) => row],
+    ["by its button, which says whether it is open", opener],
+  ])("opens the schedule under it, %s", async (_, pressed) => {
     schedules.mockImplementation(schedule([pass(-3, 4)]));
     await open(HOME);
-    await act(async () => rows()[4].click());
+    const row = rows()[4];
+    // an ordinary row of a table has no such state, and says nothing of being pressed
+    expect([row.getAttribute("aria-expanded"), row.getAttribute("tabindex")]).toEqual([null, null]);
+    expect([opener(row).textContent, opener(row).getAttribute("aria-expanded")]).toEqual(["satellite 5 · 5", "false"]);
+    await act(async () => (pressed(row) as HTMLElement).click());
     await wait();
-    expect(rows()[4].getAttribute("aria-expanded")).toBe("true");
+    expect(opener(rows()[4]).getAttribute("aria-expanded")).toBe("true");
     expect(schedules).toHaveBeenCalledWith(34.05, -118.24, 5, { hours: 24, minElev: 10 });
     expect(host.querySelector(".reach-expand")!.textContent).toContain("Up now: it rose at 14:27:00");
+    await act(async () => (pressed(row) as HTMLElement).click());
+    expect(host.querySelector(".reach-expand")).toBeNull();
   });
 });

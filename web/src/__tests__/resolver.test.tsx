@@ -218,7 +218,8 @@ describe("AssertionLine", () => {
   it("says what a code stands for, behind the code itself", () => {
     const line = (value: string, meaning?: string | null) =>
       renderToStaticMarkup(<AssertionLine a={{ ...claim, attribute: "status", value, meaning }} />);
-    expect(line("O", "in orbit")).toContain('>O<span class="assert-mean">in orbit</span>');
+    // read aloud and copied, it was "Oin orbit"
+    expect(line("O", "in orbit")).toContain('>O <span class="assert-mean">in orbit</span>');
     expect(line("ONEWEB", null)).not.toContain("assert-mean");
     expect(line("O")).not.toContain("assert-mean"); // an older API
   });

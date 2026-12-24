@@ -20,6 +20,7 @@ import { fmtDate, fmtDateTime, fmtNum, fmtYear } from "../lib/format";
 import { idIn } from "../lib/ids";
 import { decayDate, longDate, operatorName, plural } from "../lib/stories";
 import { Panel } from "../components/Panel";
+import { ScrollList } from "../components/ScrollList";
 import { StatusBadge } from "../components/StatusBadge";
 import { SourceBadge } from "../components/SourceBadge";
 import { OwnershipTimeline } from "../components/OwnershipTimeline";
@@ -309,8 +310,7 @@ export function ResultsList({
           <Examples />
         </>
       ) : (
-        // another search has another list, which begins at its first hit
-        <ul className="results" key={found.q}>
+        <ScrollList of={found.q}>
           {found.results.map((r) => (
             <li key={r.satellite_id}>
               <Link
@@ -332,7 +332,7 @@ export function ResultsList({
               </Link>
             </li>
           ))}
-        </ul>
+        </ScrollList>
       )}
     </div>
   );
@@ -347,7 +347,8 @@ export function AssertionLine({ a }: { a: Assertion }) {
     <div className="assert-line">
       <SourceBadge source={a.source} />
       <span className="assert-val">
-        {a.value}
+        {/* the blank keeps the code and its meaning apart where the text is read or copied */}
+        {`${a.value} `}
         {a.meaning ? <span className="assert-mean">{a.meaning}</span> : null}
         {a.phase_end ? <span className="assert-note">end of a phase, not a decay</span> : null}
         {a.tracked_after ? <span className="assert-note">not used: tracked in orbit after this date</span> : null}

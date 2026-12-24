@@ -791,8 +791,12 @@ def history_rows(db, slug: str, kind: str | None = None) -> dict:
                     "snapshots": rows,
                     "continued_as": alias["new_slug"] if alias else None,
                 }
-    if found := _find_group(db, slug, kind):  # new since this month was frozen
-        return {"kind": found[0], "slug": slug, "snapshots": [], "continued_as": None}
+    # No month of its own: a cohort that is new since the last one was frozen, or a slug that was
+    # merged into another one before any was.
+    if found := _find_group(db, slug, kind):
+        kind, live, retired = found
+        return {"kind": kind, "slug": slug, "snapshots": [],
+                "continued_as": live["slug"] if retired else None}
     raise HTTPException(status_code=404, detail="no snapshots for that slug")
 
 

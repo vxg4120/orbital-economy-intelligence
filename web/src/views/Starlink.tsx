@@ -70,10 +70,12 @@ export function StarlinkChart({ s }: { s: StarlinkResponse }) {
   const plotW = Math.max(0, W - mL - mR);
   const band = plotW / months.length;
   const xMid = (i: number) => mL + i * band + band / 2;
-  // year labels: every January, thinned when a year is narrower than its label
+  // year labels: every January, thinned when a year is narrower than its label, and the first month
+  // if there is room before the next January
   const yearEvery = band * 12 >= 40 ? 1 : 2;
+  const firstFits = band * (13 - Number(months[0].month.slice(5))) >= 40;
   const yearLabel = (m: StarlinkMonth, i: number) =>
-    (m.month.endsWith("-01") || i === 0) && Number(m.month.slice(0, 4)) % yearEvery === 0;
+    (m.month.endsWith("-01") || (i === 0 && firstFits)) && Number(m.month.slice(0, 4)) % yearEvery === 0;
 
   // top: in orbit
   const H1 = 200;
@@ -291,10 +293,10 @@ const LAUNCH_COLS: Column<StarlinkLaunch>[] = [
     key: "lead",
     header: "Lead satellite",
     render: (r) => (
-      <>
+      <span className="and-more">
         <Link to={`/resolver/${r.lead_satellite_id}`}>{r.lead_name}</Link>
-        {r.payloads > 1 ? <span className="muted"> and {fmtInt(r.payloads - 1)} more</span> : null}
-      </>
+        {r.payloads > 1 ? <span className="muted">{` and ${fmtInt(r.payloads - 1)} more`}</span> : null}
+      </span>
     ),
   },
   { key: "payloads", header: "Starlink payloads", num: true, render: (r) => fmtInt(r.payloads) },

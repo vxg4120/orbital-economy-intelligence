@@ -375,13 +375,20 @@ describe("the frame around every page", () => {
     expect(exact("conflicts")).toBe(fmtInt(conflicts.status + conflicts.decay + conflicts.stale_owners));
   });
 
-  it("has a clock that goes", async () => {
+  it("has a clock that goes, and is no work for a browser that translates the page", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"], now: new Date("2026-12-23T20:17:58Z") });
     await act(async () => root.render(app("/filings")));
     const clock = () => host.querySelector(".topbar__clock .tele__v")!.textContent;
+    const toTranslate = () => {
+      const page = host.cloneNode(true) as HTMLElement;
+      page.querySelectorAll("[translate=no]").forEach((el) => el.remove());
+      return page.textContent;
+    };
     expect(clock()).toBe("2026-12-23 20:17:58");
+    const texts = toTranslate();
     await act(async () => vi.advanceTimersByTime(3_000));
     expect(clock()).toBe("2026-12-23 20:18:01");
+    expect(toTranslate()).toBe(texts);
   });
 });
 

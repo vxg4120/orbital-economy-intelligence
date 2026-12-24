@@ -24,6 +24,24 @@ export function parseCoord(text: string, bound: number): number | null {
   return Number.isFinite(n) && Math.abs(n) <= bound ? n : null;
 }
 
+const ANGLE = String.raw`([+−-]?)(\d+(?:\.\d+)?)\s*°?\s*([NSEW]?)`;
+/** One angle, or two with a space between them, or with a comma if the second has a point. */
+const PASTED = new RegExp(String.raw`^\s*${ANGLE}(?:(?:[,;]?\s+|[,;](?=[+−-]?\d+\.))${ANGLE})?\s*$`, "i");
+
+/** The latitude and the longitude in a text from a map or an encyclopedia, "52.52, 13.405" or
+    "33.87° S 151.21° E", or one of them, "−33.87" with a real minus sign. A number field drops what
+    it does not know, without a word: it makes one number of two, and loses the hemisphere. null for
+    a number that it reads right, and for anything else: "52,52" is one number with a comma. */
+export function readPasted(text: string): string[] | null {
+  const found = PASTED.exec(text);
+  if (!found) return null;
+  const [, sign, lat, half, sign2, lon, half2] = found;
+  const angle = (s: string, number: string, h: string) => (/[−-]/.test(s) || /[SW]/i.test(h) ? "-" : "") + number;
+  if (lon) return [angle(sign, lat, half), angle(sign2, lon, half2)];
+  const one = angle(sign, lat, half);
+  return one === text.trim() ? null : [one];
+}
+
 /** The place two fields spell, or null while they do not spell one. */
 export function readSpot(lat: string, lon: string): Spot | null {
   const a = parseCoord(lat, 90);

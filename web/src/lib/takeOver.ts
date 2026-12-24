@@ -73,7 +73,6 @@ export function takeOver(root: HTMLElement, draw: () => void): void {
   root.onclick = root.onsubmit = root.oninput = null;
   delete window.firstDrawn;
   delete window.firstPress;
-  delete window.firstText;
 
   // a page that was loaded again goes to where it was left, but not under somebody who reads it
   if (begun) {

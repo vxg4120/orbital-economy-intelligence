@@ -59,7 +59,7 @@ vi.mock("../api/client", async (original) => {
     getConflictsStale: list(170, conflict),
     getFilingsMethodology: never,
     getPendingFilings: async (q: string, _slug: string, limit: number, offset: number) => ({
-      ...(await filings(limit, offset)),
+      ...(q === "nobody" ? { total: 0, rows: [] } : await filings(limit, offset)),
       q,
     }),
     getReviewStats: never,
@@ -151,7 +151,7 @@ describe("a page that is turned to", () => {
     expect(jumps).toEqual([]);
     top = 45; // its first line is half under the top bar
     await press("Next");
-    expect(jumps).toEqual([host.querySelector(list)]);
+    expect(jumps.map((e) => e.matches(list))).toEqual([true]); // the rows still are the old ones
     await press("Prev");
     expect(jumps).toHaveLength(2);
     await navigate(-1); // which leads to where the reader was (useRouteScroll)
@@ -171,6 +171,14 @@ describe("a page that is turned to", () => {
     await navigate("/filings?q=starlink");
     seen.add(host.querySelector(".results"));
     expect(seen.size).toBe(4);
+  });
+
+  it("is a new list for the fleet of the next maker", async () => {
+    await open("/buses/spx");
+    const fleet = () => host.querySelector(".results:not(.results--whole)")!;
+    fleet().scrollTop = 300;
+    await navigate("/buses/plan");
+    expect(fleet().scrollTop).toBe(0);
   });
 });
 
@@ -234,6 +242,16 @@ describe("the open conflict tab", () => {
 });
 
 /** The link to the applicant's own satellites said "FFLY". */
+it("a search of the filings that finds none says so to a screen reader too", async () => {
+  await open("/filings");
+  const status = host.querySelector("[role=status].sr-only")!;
+  expect(status.textContent).toBe(""); // the pager has the rest
+  await navigate("/filings?q=nobody");
+  // it was there before: what comes with its words is not read
+  expect([host.contains(status), status.textContent]).toEqual([true, host.querySelector(".state__msg")!.textContent]);
+  expect(status.textContent).toMatch(/^Nothing matches “nobody”\./);
+});
+
 it("a filing says where the link beside its applicant leads", async () => {
   await open("/filings");
   const links = [...host.querySelectorAll(".filing-row a.chip")];
@@ -452,13 +470,25 @@ describe("the bus leaderboard", () => {
     await open("/buses/spx");
     expect(listed()).toEqual([15, "largest fleet first"]);
     expect(panel().textContent).not.toContain("Show");
+    asked.detail = { constituents: [] };
+    await navigate("/buses/nobody");
+    expect(panel().querySelector(".state__title")!.textContent).toBe("No constituents attributed");
     asked.detail = { constituents: parts(86) };
     await navigate("/buses/lm");
     expect(listed()).toEqual([15, "the 15 with the largest fleets, of 86"]);
     await press("Show all 86");
     expect(listed()).toEqual([86, "largest fleet first"]);
+    expect(panel().querySelector("button")!.getAttribute("aria-expanded")).toBe("true");
+    // whoever looks at one of them after the other finds the list as it was
+    await act(async () => panel().querySelectorAll("tbody a")[40].dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })));
+    expect([address, listed()[0]]).toEqual(["/buses/b-40?kind=bus", 15]);
+    await navigate(-1);
+    expect([address, listed()[0]]).toEqual(["/buses/lm?parts=all", 86]);
+    window.scrollBy = () => {};
     await press("Show the first 15");
-    expect(listed()[0]).toBe(15);
+    expect([address, listed()[0]]).toEqual(["/buses/lm", 15]);
+    await navigate(-1); // opening it was no step of its own
+    expect(address).toBe("/buses/nobody");
   });
 
   it("has the monthly record of the cohort whose figures it shows, also under a slug that has merged", async () => {
@@ -501,6 +531,7 @@ describe("the bus leaderboard", () => {
       asked.wait = "";
       await navigate(-1);
       await act(async () => host.querySelector<HTMLElement>("tbody .receipt-link")!.click());
+      expect(focused()).not.toBe("Receipts"); // their own rows are not there yet
       await come();
       expect(focused()).toBe("Receipts");
     });
@@ -517,12 +548,51 @@ describe("the bus leaderboard", () => {
       await come();
       expect([address, metric(), focused()]).toEqual(["/buses/spx?kind=manufacturer#receipts", "Fleet", "Receipts"]);
       expect(json()).toBe("/api/buses/spx/provenance?metric=fleet&kind=manufacturer");
-      // once more, from another place of the same page
-      await press("Time to operational");
+      // the other numbers, and the same once more, from other places of the page
+      for (const [i, of] of [[2, "Station-keeping"], [1, "Time to operational"]] as const) {
+        number().focus();
+        await act(async () => all(".stat .receipt-link")[i].click());
+        await come();
+        expect([metric(), focused()]).toEqual([of, "Receipts"]);
+      }
+      await press("Lifetime");
       number().focus();
       await act(async () => number().click());
       await come();
       expect([metric(), focused()]).toEqual(["Fleet", "Receipts"]);
+    });
+
+    it("are as they were for whoever comes back to them", async () => {
+      await open("/buses/spx?sort=name");
+      await come();
+      await press("GP coverage");
+      await come();
+      await press("Next");
+      await come();
+      expect(address).toBe("/buses/spx?sort=name&receipts_of=coverage&receipts_page=2");
+      await navigate("/elsewhere");
+      await navigate(-1);
+      await come();
+      expect([metric(), range()]).toEqual(["GP coverage", "16–30 of 40"]);
+      expect(focused()).not.toBe("Receipts");
+      // the numbers of the board below are of the fleet, and so is what they lead to
+      const numbers = all("tbody .receipt-link").map((a) => a.getAttribute("href"));
+      expect(numbers[0]).toBe("/buses/cohort-1?sort=name&kind=manufacturer#receipts");
+      await navigate(-1);
+      await come();
+      expect([metric(), range()]).toEqual(["GP coverage", "1–15 of 40"]);
+      await navigate(-1);
+      await come();
+      expect([address, metric(), range()]).toEqual(["/buses/spx?sort=name", "Fleet", "1–15 of 40"]);
+      // the figure that is open already, by its number: it begins at its first row again
+      await press("Station-keeping");
+      await come();
+      await press("Next");
+      await act(async () => all(".stat .receipt-link")[2].click());
+      await come();
+      expect([address, range(), focused()]).toEqual([
+        "/buses/spx?sort=name&receipts_of=station_keeping#receipts", "1–15 of 40", "Receipts",
+      ]);
     });
 
     it("are not there for a cohort that only the archive has", async () => {
@@ -555,6 +625,25 @@ describe("the bus leaderboard", () => {
     asked.board = { rows: [], total: 0, elsewhere: { group: "bus", total: 0 } };
     await navigate("/buses?q=nowhere");
     expect(state().textContent).toBe("No manufacturer matches nowhereTry a part of the name, or clear the search.");
+  });
+
+  it("speaks of the word that it has looked for, also to a screen reader, while it looks for the next", async () => {
+    const status = () => host.querySelector("[role=status].sr-only")!;
+    await open("/buses");
+    const first = status();
+    expect(first.textContent).toBe(""); // the pager has the rest
+    asked.board = { rows: [], total: 0, elsewhere: { group: "bus", total: 7 } };
+    await navigate("/buses?q=zzzz");
+    const said = () => [status().textContent, host.querySelector(".state")!.textContent];
+    const zzzz = ["No manufacturer matches zzzz", "No manufacturer matches zzzz7 bus models do"];
+    expect(said()).toEqual(zzzz);
+    expect(status()).toBe(first); // what comes with its words is not read
+    asked.wait = "boards";
+    await navigate("/buses?q=spacex");
+    expect(said()).toEqual(zzzz);
+    expect(host.querySelector(".state a")!.getAttribute("href")).toBe("/buses?kind=bus&q=zzzz");
+    await navigate("/buses"); // the word is taken out
+    expect(said()).toEqual(zzzz);
   });
 
   it("starts a column in its own direction and turns it around on the second click", async () => {

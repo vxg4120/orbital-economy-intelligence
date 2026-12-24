@@ -55,16 +55,18 @@ describe("the start of the app", () => {
   it("waits for the script of the page's view, and takes over what was typed until then", async () => {
     let there = () => {};
     app.load = () => new Promise<void>((resolve) => (there = resolve));
+    window.firstText = document.createElement("div");
     await start();
     expect(host.textContent).toBe("the drawing");
+    // from here on index.html does not say that the page did not load completely
+    expect(window.firstText).toBeUndefined();
     host.querySelector("input")!.value = "typed";
     window.firstPress = document.createElement("button");
-    window.firstText = document.createElement("div");
     there();
     await shows("the app");
     expect(host.querySelector("input")!.value).toBe("typed");
     // nothing of the drawing is held on to
-    expect([window.firstDrawn, window.firstPress, window.firstText]).toEqual([undefined, undefined, undefined]);
+    expect([window.firstDrawn, window.firstPress]).toEqual([undefined, undefined]);
   });
 
   it("does not wait for a script that does not come: the app says so then", async () => {
@@ -280,7 +282,7 @@ describe("a page whose app does not come", () => {
     expect(document.querySelectorAll("[role=alert]")).toHaveLength(1);
     open();
     window.dispatchEvent(new Event("beforeunload"));
-    delete document.getElementById("root")!.dataset.drawn; // the app is there after all
+    delete window.firstText; // the app has begun, and fetches its view again (main.tsx, lib/leaving.ts)
     vi.advanceTimersByTime(10_000);
     expect(document.body.textContent).toBe("Loading");
     vi.useRealTimers();

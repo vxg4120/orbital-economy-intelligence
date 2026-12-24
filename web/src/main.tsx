@@ -55,6 +55,8 @@ window.addEventListener("click", ignoreSecondClick, true);
 
 const container = document.getElementById("root");
 if (!container) throw new Error("root element missing");
+// The app is here. What does not come from now on, it says itself (lib/lazyView.tsx), not index.html.
+delete window.firstText;
 outliveTranslation(container);
 
 const root = createRoot(container);

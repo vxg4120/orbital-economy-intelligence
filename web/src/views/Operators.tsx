@@ -19,6 +19,7 @@ import { idIn } from "../lib/ids";
 import { REGIME_ORDER, statusMeta } from "../lib/status";
 import { decayDate, operatorName } from "../lib/stories";
 import { Panel } from "../components/Panel";
+import { ScrollList } from "../components/ScrollList";
 import { StatTile } from "../components/StatTile";
 import { Cell, DataTable, Pager, pastTheEnd, type Column, type SortSpec } from "../components/DataTable";
 import { StatusBadge } from "../components/StatusBadge";
@@ -87,6 +88,12 @@ export function leagueCount(data: OperatorsResponse, q = ""): string | null {
     ? `${owners}.`
     : `${owners}, and ${fmtInt(data.with_on_orbit)} of them still have one in orbit.`;
 }
+
+const noneFound = (q: string) => (
+  <>
+    No operator matches <q className="state__q">{q}</q>
+  </>
+);
 
 /** An operator in the league. The name wraps: on one line the long ones took most of the table,
     and the counts beside them were out of sight. */
@@ -212,13 +219,13 @@ export function Operators() {
               {data.total > 0 && leagueCount(data, data.q) ? (
                 <p className="hint panel__lead">{leagueCount(data, data.q)}</p>
               ) : null}
+              {/* the pager says how many there are, and goes with the last row */}
+              <p className="sr-only" role="status">
+                {data.total === 0 ? noneFound(data.q) : null}
+              </p>
               {data.total === 0 ? (
                 <EmptyState
-                  title={
-                    <>
-                      No operator matches <q className="state__q">{data.q}</q>
-                    </>
-                  }
+                  title={noneFound(data.q)}
                   message="The search covers every name and code the catalogs have for an operator."
                   action={
                     <button type="button" className="chip chip--clear" onClick={box.clear}>
@@ -463,7 +470,7 @@ function OperatorDetailPanel({ detail, href }: { detail: OperatorDetail; href: (
             The catalogs name {operatorName(o.canonical_name)} beside another owner. These count in the owner&apos;s fleet, not
             in the numbers above.
           </p>
-          <ul className="results">
+          <ScrollList of="joint">
             {detail.partner_in.rows.map((s) => (
               <li key={s.satellite_id}>
                 <Link className="result-row" to={`/resolver/${s.satellite_id}`}>
@@ -480,7 +487,7 @@ function OperatorDetailPanel({ detail, href }: { detail: OperatorDetail; href: (
                 </Link>
               </li>
             ))}
-          </ul>
+          </ScrollList>
           {detail.partner_in.total > detail.partner_in.rows.length ? (
             <p className="hint panel__lead">
               And {fmtInt(detail.partner_in.total - detail.partner_in.rows.length)} more.
@@ -540,7 +547,11 @@ function FleetList({ operatorId, byStatus }: { operatorId: number; byStatus: Rec
   const { offset } = list;
   const { status } = list.filters;
   const fleet = useApi(
-    () => getOperatorSatellites(operatorId, status, FLEET.limit, offset),
+    () =>
+      getOperatorSatellites(operatorId, status, FLEET.limit, offset).then((d) => ({
+        ...d,
+        of: `fleet ${status} ${offset}`,
+      })),
     [operatorId, status, offset],
     { keep: true, keepKey: `${operatorId} ${status}` },
   );
@@ -579,8 +590,7 @@ function FleetList({ operatorId, byStatus }: { operatorId: number; byStatus: Rec
                 message="The list changed since it was counted. Go back a page."
               />
             ) : (
-              // a new page is a new list, so it starts at its top and not where the last one was left
-              <ul key={offset} className="results fleet-list">
+              <ScrollList of={data.of} className="results fleet-list">
                 {data.rows.map((s) => (
                   <li key={s.satellite_id}>
                     <Link className="result-row" to={`/resolver/${s.satellite_id}`}>
@@ -590,7 +600,7 @@ function FleetList({ operatorId, byStatus }: { operatorId: number; byStatus: Rec
                     </Link>
                   </li>
                 ))}
-              </ul>
+              </ScrollList>
             )}
             {data.total > 0 ? (
               <Pager

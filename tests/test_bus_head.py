@@ -368,13 +368,16 @@ def test_what_a_maker_builds_and_who_builds_a_model(world):
         return [(p["name"], p["fleet_total"], p["fleet_on_orbit"])
                 for p in buses.detail_payload(world, slug)["constituents"]]
 
+    with world.cursor() as cur:  # on no bus that anybody names
+        _satellite(cur, 990000709, "zzw", "ZZ Works", None, None, "ACTIVE")
     assert parts("zzw") == [("ZZ Star", 5, 4), ("ZZW", 1, 1)]
     assert parts("zz-star") == [("ZZ Works", 5, 4), ("ZZ Other", 1, 1)]
     # the page says how many there are and shows them all when asked, so none is left out here
     with world.cursor() as cur:
         for i in range(16):
             _satellite(cur, 990000710 + i, "zzw", "ZZ Works", f"zz-{i}", f"ZZ {i}", "ACTIVE")
-    assert len(parts("zzw")) == 18
+            _satellite(cur, 990000730 + i, f"zz{i}", f"ZZ Maker {i}", "zz-star", "ZZ Star", "ACTIVE")
+    assert len(parts("zzw")) == len(parts("zz-star")) == 18
 
 
 @pytest.mark.db
@@ -382,9 +385,12 @@ def test_a_page_without_a_frozen_month_has_an_empty_record(world):
     """One that nobody has is a 404; the page of a new maker said the same of its monthly record."""
     def record(slug, kind=None):
         answer = buses.history_rows(world, slug, kind)
-        return answer["kind"], [str(s["snapshot_month"]) for s in answer["snapshots"]]
+        assert answer["slug"] == slug
+        return (answer["kind"], [str(s["snapshot_month"]) for s in answer["snapshots"]],
+                *([answer["continued_as"]] if answer["continued_as"] else []))
 
     assert record("zz-gone") == ("bus", ["2026-08-01"])
+    assert record("zz-old-star") == ("bus", [], "zz-star")  # merged before a month was frozen
     assert record("zzw") == ("manufacturer", [])
     assert record("zzw", "bus") == record("zz-star") == ("bus", [])
     for nobody in (("zz-nobody",), ("zz-star", "manufacturer")):
@@ -422,6 +428,17 @@ def test_a_company_has_its_full_name_where_that_says_more(world):
 
 
 @pytest.mark.db
+def test_the_board_can_leave_out_satellites_that_are_not_in_a_catalog_for_sure(world):
+    """?state=anchored: one that has a place in a launch, but no number yet, may be another."""
+    with world.cursor() as cur:
+        cur.execute("UPDATE satellite_bus SET join_rule = 'provisional_slot' WHERE source_key = 'S990000700'")
+    for state, fleet in (("all", 6), ("anchored", 5)):
+        for group, name, slug in (("manufacturer", "ZZ Works", "zzw"), ("bus", "ZZ Star", "zz-star")):
+            board = buses.leaderboard_rows(world, group, "fleet", 1, 50, 0, slug, state)
+            assert [r["fleet_total"] for r in board["rows"] if r["name"] == name] == [fleet], state
+
+
+@pytest.mark.db
 def test_the_board_finds_a_maker_by_its_name_in_full(world):
     """It lists GCAT's short names, "HEC", and whoever looked for Hughes found nothing."""
     def board(q, group="manufacturer", min_n=1):
@@ -434,12 +451,15 @@ def test_the_board_finds_a_maker_by_its_name_in_full(world):
     # where the short name shows why it is there, no other is given
     assert board("zz works") == ([("ZZ Works", None)], None)
     assert ("ZZ Works", None) in board("zz ")[0]
+    # it has built six
+    assert board("works of test city", min_n=6) == (works, None)
     assert board("works of test city", min_n=7) == ([], {"group": "bus", "total": 0})
     # what the other board has
     assert board("zz star") == ([], {"group": "bus", "total": 1})
     assert board("works of test city", "bus") == ([], {"group": "manufacturer", "total": 1})
     assert board("zz nowhere") == ([], {"group": "bus", "total": 0})
-    assert board("works_of") == board("works%of") == ([], {"group": "bus", "total": 0})
+    for q in ("zz_works", "zz%works", "wor\\ks", "works_of"):  # each sign stands for itself
+        assert board(q) == ([], {"group": "bus", "total": 0}), q
     whole = buses.leaderboard_rows(world, "manufacturer", "fleet", 10**6, 50, 0, " ")
     assert (whole["rows"], whole["elsewhere"]) == ([], None)  # nobody has searched
     # in English, where the pages have an English name for it

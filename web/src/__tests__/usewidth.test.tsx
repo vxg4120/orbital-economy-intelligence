@@ -97,4 +97,15 @@ describe("useWidth", () => {
     act(() => root.unmount());
     expect(rules.size).toBe(0);
   });
+
+  it("goes without that in Safari 13, which cannot tell", () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    stubSize();
+    const box = document.createElement("div");
+    const root = createRoot(box);
+    act(() => root.render(<Plot />));
+    expect(box.textContent).toBe("500");
+    act(() => root.unmount());
+    expect(box.textContent).toBe("");
+  });
 });

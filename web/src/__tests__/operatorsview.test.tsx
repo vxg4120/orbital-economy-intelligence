@@ -331,12 +331,16 @@ describe("the operator search", () => {
     expect(row("Company 7").firstElementChild!.textContent).toBe("Company 7also listed as Hughes Network");
   });
 
-  it("says when it found nothing, and clears", async () => {
+  it("says when it found nothing, also to a screen reader, and clears", async () => {
     await open("/operators");
+    const status = host.querySelector("[role=status].sr-only")!;
+    expect(status.textContent).toBe(""); // the pager has the rest
     await search("nobody");
     expect(host.querySelector(".state__title")!.textContent).toBe("No operator matches nobody");
+    // one that was there before: what comes with its words is not read
+    expect([status.isConnected, status.textContent]).toEqual([true, "No operator matches nobody"]);
     await press("clear search");
-    expect([address, ranges()[0]]).toEqual(["/operators", "1–100 of 130"]);
+    expect([address, ranges()[0], status.textContent]).toEqual(["/operators", "1–100 of 130", ""]);
     expect(document.activeElement).toBe(host.querySelector("input"));
   });
 });
@@ -367,7 +371,12 @@ describe("the fleet of an operator", () => {
   it("is narrowed to a status by a tab that carries its count", async () => {
     await open("/operators/5?page=2&fleet_page=2");
     expect(tabs()).toEqual(["All120", "Active90", "Decayed30"]);
+    host.querySelector(".fleet-list")!.scrollTop = 900;
+    await press("Active");
+    expect(host.querySelector(".fleet-list")!.scrollTop).toBe(0);
+    host.querySelector(".fleet-list")!.scrollTop = 900;
     await press("Decayed");
+    expect(host.querySelector(".fleet-list")!.scrollTop).toBe(0);
     expect(address).toBe("/operators/5?page=2&fleet_status=DECAYED");
     expect(ranges()).toEqual(["101–130 of 130", "1–30 of 30"]);
     expect(rows()[0].textContent).toContain("rocket body");
@@ -383,6 +392,10 @@ describe("the fleet of an operator", () => {
   });
 
   it("starts from its first page for the next operator", async () => {
+    await open("/operators/5?page=2");
+    host.querySelector(".fleet-list")!.scrollTop = 900;
+    await click(row("Company 119"));
+    expect(host.querySelector(".fleet-list")!.scrollTop).toBe(0);
     await open("/operators/5?page=2&fleet_status=ACTIVE&fleet_page=2");
     await click(row("Company 120"));
     expect([address, ranges()[1]]).toEqual(["/operators/120?page=2", "1–50 of 120"]);

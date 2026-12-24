@@ -94,16 +94,7 @@ export function DataTable<Row>({
                       title={c.title ?? `Sort by ${c.header}`}
                     >
                       {c.header}
-                      {active ? (
-                        <span className="sort-caret" aria-hidden="true">
-                          {sort!.dir === "asc" ? "▲" : "▼"}
-                        </span>
-                      ) : (
-                        // a dim ↕ on every other sortable column, so it is clear they sort too
-                        <span className="sort-caret is-idle" aria-hidden="true">
-                          ↕
-                        </span>
-                      )}
+                      <span className="sort-caret" aria-hidden="true" />
                     </button>
                   ) : (
                     c.header

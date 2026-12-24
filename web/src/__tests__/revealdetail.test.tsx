@@ -138,6 +138,19 @@ describe("useRevealDetail", () => {
     expect(focused()).toBe("detail 2");
   });
 
+  it("counts what is under the bar at the top as out of sight, and leaves the bar its room", async () => {
+    const bar = document.createElement("div");
+    bar.className = "topbar";
+    bar.getBoundingClientRect = () => ({ top: 0, bottom: 46 }) as DOMRect;
+    document.body.append(bar);
+    headingAt = 45; // half a line is under it
+    await open("/resolver/1?q=x");
+    await answer("list");
+    await answer("detail 1");
+    expect(scrolls.map((s) => s.top)).toEqual([45 - 46 - 24]);
+    bar.remove();
+  });
+
   it("focuses a heading that is in sight without moving the window", async () => {
     headingAt = 275;
     await open("/resolver/1?q=x");

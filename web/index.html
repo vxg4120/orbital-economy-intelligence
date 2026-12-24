@@ -150,6 +150,7 @@
       if (!text) return;
       text.insertAdjacentHTML("afterbegin",
         '<p role="alert">This page did not load completely. <a href="">Load it again</a></p>');
+      window.firstText = null;
       root.removeAttribute("data-drawn");
       root.replaceChildren(text);
       document.documentElement.classList.remove("js");
@@ -159,12 +160,12 @@
       else show();
     };
     // Who sets out for another page stops the script, and loading this one anew would call them back.
-    // If the drawing still stands after ten seconds, so are they: the link led to a file, or they have
-    // pressed Escape. Only Firefox reports the script as lost then.
+    // If they are still here after ten seconds and the app has not begun (main.tsx), it does not come:
+    // the link led to a file, or they have pressed Escape. Only Firefox reports the script as lost then.
     var leaving = false;
     addEventListener("beforeunload", function () {
       leaving = true;
-      setTimeout(function () { if (document.querySelector("#root[data-drawn]")) tell(); }, 10000);
+      setTimeout(function () { if (window.firstText) tell(); }, 10000);
     });
     // Safari keeps a page as its reader has left it. If the app was still on its way then, it never
     // comes: the way back would lead to a drawing for good.

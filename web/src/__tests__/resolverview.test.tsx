@@ -117,9 +117,12 @@ describe("the resolver's search", () => {
     await enter();
     expect(address).toBe("/resolver?q=voyager");
     expect(rows()[0].getAttribute("href")).toBe("/resolver/10321?q=voyager"); // for a new tab
+    expect(rows()[0].querySelector(".num")!.textContent).toBe("10321");
+    const marked = () => [rows()[0].getAttribute("aria-current"), rows()[0].classList.contains("is-active")];
+    expect(marked()).toEqual([null, false]);
     await act(async () => rows()[0].click());
     expect(address).toBe("/resolver/10321?q=voyager");
-    expect(rows()[0].getAttribute("aria-current")).toBe("true");
+    expect(marked()).toEqual(["true", true]);
     await reload();
     expect(box().value).toBe("voyager");
     expect(rows()).toHaveLength(1);
