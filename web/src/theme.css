@@ -91,6 +91,11 @@ body,
 #root {
   height: 100%;
 }
+/* what the keyboard goes back to, and the first row of a page that was turned, stand clear of the
+   top bar */
+html {
+  scroll-padding-top: calc(var(--topbar-h) + 10px);
+}
 body {
   margin: 0;
   background: var(--void);
@@ -2245,6 +2250,10 @@ button {
   .resolver-grid .results {
     max-height: 340px;
   }
+  /* there is no empty column to fill, and under the results it would be pushed down by them */
+  .resolver-detail--idle {
+    display: none;
+  }
 }
 @media (max-width: 700px) {
   .hierarchy {
@@ -2283,6 +2292,10 @@ button {
      chips go label-beside-value to keep the row short. */
   .app {
     grid-template-rows: auto auto 1fr;
+  }
+  /* the bar has a second row */
+  html {
+    scroll-padding-top: calc(var(--topbar-h) + 44px);
   }
   .topbar {
     flex-wrap: wrap;
@@ -4438,8 +4451,10 @@ main:has(.state--loading, .state--skeleton):not(:has(.searchbar :focus)) > .colo
     vertical-align: bottom;
   }
 }
-/* a night's neighbours, beside its heading */
+/* the way from a night to the list and to its neighbours, in a row of its own: beside the heading
+   the row would move when the neighbours are known */
 .nights {
+  flex-basis: 100%;
   display: flex;
   flex-wrap: wrap;
   gap: 4px 18px;
@@ -4876,14 +4891,29 @@ main:has(.state--loading, .state--skeleton):not(:has(.searchbar :focus)) > .colo
     padding: 5px 7px;
     white-space: normal;
   }
-  /* no row, tile or chart is cut in two by the end of a page, and no title is left behind on one */
+  /* Firefox and Safari break a page badly inside a column of flex items: what moves on to the next
+     sheet lies over what follows. So these are plain blocks here, as far apart as before. */
+  .main,
+  .view,
+  .stack,
+  .lifetrack {
+    display: block;
+  }
+  :is(.main, .view, .stack) > * + * {
+    margin-top: var(--pad) !important;
+  }
+  .lifetrack > * + * {
+    margin-top: 8px;
+  }
+  /* no row, tile or chart is cut in two by the end of a page, and no title is left behind on one:
+     not that of a panel either which is one chart */
   tr,
   li,
   .stat,
   .grid > *,
   .assert-line,
   .colophon,
-  .heatmap,
+  .panel:has(.heatmap, .lifetrack),
   svg {
     break-inside: avoid;
   }

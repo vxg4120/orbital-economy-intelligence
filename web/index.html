@@ -135,13 +135,37 @@
        drawing of the page takes its place (api/first_paint.py) until the app is there. -->
   <style>.prerender { padding: 16px; max-width: 72ch; } .js .prerender { display: none; }</style>
   <script>
+    // Where somebody has set colors of their own, Firefox writes on buttons as on a dark page, and so
+    // with white on their white, unless the page allows for both.
+    if (window.matchMedia && matchMedia("(forced-colors: active)").matches)
+      document.querySelector("meta[name=color-scheme]").content = "light dark";
     // A browser that is too old to read the app, which is built for those of 2021, keeps the text.
     try { new Function("a?.b"); document.documentElement.classList.add("js"); } catch (e) {}
     // The app's script may not come: a deploy has replaced it, or it was lost on the way. Then the
     // page is loaded anew, once a minute at most (web/src/lib/newVersion.ts), or shows the text.
     // An extension can put a script of its own into the page, and losing that one means nothing.
+    var show = function () {
+      var root = document.getElementById("root");
+      var text = window.firstText || root.firstElementChild;
+      if (!text) return;
+      text.insertAdjacentHTML("afterbegin",
+        '<p role="alert">This page did not load completely. <a href="">Load it again</a></p>');
+      root.removeAttribute("data-drawn");
+      root.replaceChildren(text);
+      document.documentElement.classList.remove("js");
+    };
+    var tell = function () {
+      if (document.readyState === "loading") addEventListener("DOMContentLoaded", show);
+      else show();
+    };
+    // Who sets out for another page stops the script, and loading this one anew would call them back.
+    // If the drawing still stands after ten seconds, so are they: the link led to a file, or they have
+    // pressed Escape. Only Firefox reports the script as lost then.
     var leaving = false;
-    addEventListener("beforeunload", function () { leaving = true; });
+    addEventListener("beforeunload", function () {
+      leaving = true;
+      setTimeout(function () { if (document.querySelector("#root[data-drawn]")) tell(); }, 10000);
+    });
     // Safari keeps a page as its reader has left it. If the app was still on its way then, it never
     // comes: the way back would lead to a drawing for good.
     addEventListener("pageshow", function (event) {
@@ -149,23 +173,7 @@
     });
     addEventListener("error", function (event) {
       if (event.target.type !== "module" || !/^\/assets\//.test(event.target.getAttribute("src"))) return;
-      var show = function () {
-        var root = document.getElementById("root");
-        var text = window.firstText || root.firstElementChild;
-        if (!text) return;
-        text.insertAdjacentHTML("afterbegin",
-          '<p role="alert">This page did not load completely. <a href="">Load it again</a></p>');
-        root.removeAttribute("data-drawn");
-        root.replaceChildren(text);
-        document.documentElement.classList.remove("js");
-      };
-      var tell = function () {
-        if (document.readyState === "loading") addEventListener("DOMContentLoaded", show);
-        else show();
-      };
-      // Firefox stops the script as soon as its reader sets out for another page. Loading this one
-      // anew would call them back.
-      if (leaving) return setTimeout(tell, 10000);
+      if (leaving) return;
       try {
         var key = "oei_new_version", now = Date.now();
         if (navigator.onLine && !(now - sessionStorage.getItem(key) < 60000)) {

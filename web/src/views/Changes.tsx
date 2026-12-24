@@ -4,7 +4,7 @@ import type { NightInNumbers, NightResponse } from "../api/types";
 import { useApi } from "../hooks/useApi";
 import { useListParams } from "../hooks/useListParams";
 import { DASH, fmtInt } from "../lib/format";
-import { fullDate, longDate, monthYear, shortDate } from "../lib/stories";
+import { fullDate, monthYear, shortDate } from "../lib/stories";
 import { nightTitle, useDocumentTitle } from "../seo";
 import { DataTable, Pager, pastTheEnd, type Column } from "../components/DataTable";
 import { Panel } from "../components/Panel";
@@ -124,28 +124,27 @@ export function Night() {
 function NightOf({ day }: { day: string }) {
   const night = useApi(() => getNight(day), [day]);
   useDocumentTitle(nightTitle(day));
-  const c = night.data;
-  const listed = !c || [c.cataloged, c.renamed, c.status, c.reentered].some((g) => g.total > 0);
-  // when every catalog was reloaded there is nothing to list and nothing was compared
-  const nothing = c?.feeds.every((f) => f.left_out);
   return (
     <div className="view fadein">
       <header className="vhead">
-        <div>
-          <h1 className="vhead__title">What changed on {fullDate(day)}</h1>
-          {c ? <p className="vhead__desc">{changedLead(c, true)}</p> : null}
-        </div>
-        <Beside c={c} />
+        <h1 className="vhead__title">What changed on {fullDate(day)}</h1>
+        <Beside c={night.data} />
       </header>
       {/^404 /.test(night.error ?? "") ? (
         <EmptyState
           title="No night on that day"
           message="The catalogs were not read then, or this site did not keep its nights yet."
         />
-      ) : nothing ? null : (
-        <Panel title={listed ? "Every object" : "What was read"}>
+      ) : (
+        // what the night brought is said in here: above the panel the words would push it down
+        <Panel title="Catalog reads">
           <Async state={night} loadingLabel="Loading the night" loadingRows={10}>
-            {(data) => <ChangeLists c={data} open={20} />}
+            {(data) => (
+              <>
+                <p className="story__lead">{changedLead(data, true)}</p>
+                <ChangeLists c={data} open={20} />
+              </>
+            )}
           </Async>
         </Panel>
       )}
@@ -153,17 +152,19 @@ function NightOf({ day }: { day: string }) {
   );
 }
 
-/** The way to the nights beside this one, and back to the list. */
+/** The way back to the list, and to the nights beside this one. Those are known only with the night
+    itself, so they come last and push nothing aside. */
 function Beside({ c }: { c: NightResponse | null }) {
-  const other = (day: string) => longDate(day, c?.as_of);
+  // in short, so that all three fit on one line of any phone
+  const other = (day: string) => shortDate(day, c?.as_of);
   return (
     <nav className="nights" aria-label="Nights">
+      <Link to="/changes">Every night</Link>
       {c?.earlier ? (
         <Link to={`/changes/${c.earlier}`} rel="prev">
           ‹ {other(c.earlier)}
         </Link>
       ) : null}
-      <Link to="/changes">Every night</Link>
       {c?.later ? (
         <Link to={`/changes/${c.later}`} rel="next">
           {other(c.later)} ›

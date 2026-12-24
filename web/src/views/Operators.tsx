@@ -15,6 +15,7 @@ import { useOpenInStrip } from "../hooks/useRailScroll";
 import { useSearchBox } from "../hooks/useSearchBox";
 import { operatorTitle, useDocumentTitle } from "../seo";
 import { fmtDate, fmtInt, fmtRangeEnd } from "../lib/format";
+import { idIn } from "../lib/ids";
 import { REGIME_ORDER, statusMeta } from "../lib/status";
 import { decayDate, operatorName } from "../lib/stories";
 import { Panel } from "../components/Panel";
@@ -135,10 +136,7 @@ export function Operators() {
   );
   const congestion = useApi(() => getCongestion(), []);
 
-  // A non-numeric param (e.g. /operators/foo) must not fire GET /api/operators/NaN; treat it as
-  // "not found" (idNum null) rather than issuing a bad request.
-  const parsed = operatorId ? Number(operatorId) : null;
-  const idNum = parsed !== null && Number.isFinite(parsed) ? parsed : null;
+  const idNum = idIn(operatorId);
   const detail = useApi<OperatorDetail | null>(
     () => (idNum !== null ? getOperator(idNum) : Promise.resolve(null)),
     [idNum],
@@ -172,7 +170,7 @@ export function Operators() {
             </div>
           </header>
           {operatorId === undefined ? null : detail.error ? (
-            <ErrorState message={detail.error} onRetry={detail.reload} />
+            <ErrorState main message={detail.error} onRetry={detail.reload} />
           ) : (
             <EmptyState title="Operator not found" message={`No operator with id “${operatorId}”.`} />
           )}

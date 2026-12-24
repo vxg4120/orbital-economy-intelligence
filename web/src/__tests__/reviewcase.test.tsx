@@ -94,6 +94,26 @@ describe("the keyboard on a review case", () => {
   });
 });
 
+describe("a case that does not exist", () => {
+  // the API is not asked for a case that is no number
+  it.each([["99999999", "Nothing in the catalog answers to that address."], ["foo", "No case “foo”."], ["1e3", "No case “1e3”."]])(
+    "has a heading, and the way to the queue: %s",
+    async (no, says) => {
+      await open(`/review/${no}?type=status_conflict`);
+      expect([...host.querySelectorAll("h1")].map((h) => h.textContent)).toEqual([`Case ${no}`]);
+      expect(host.querySelector(".state")!.textContent).toBe(`Not found${says}`);
+      const queue = [...host.querySelectorAll("a")].find((a) => a.textContent === "Queue")!;
+      expect(queue.getAttribute("href")).toBe("/review?type=status_conflict");
+    },
+  );
+
+  it("is not looked for first when it is no number", () => {
+    root = createRoot(host);
+    act(() => root.render(<MemoryRouter initialEntries={["/review/foo"]}><Shell /></MemoryRouter>));
+    expect(host.querySelector(".state")!.textContent).toBe("Not foundNo case “foo”.");
+  });
+});
+
 /** Looking something up in another case must not cost the reviewer what was typed in this one. */
 describe("a verdict that is not submitted yet", () => {
   it("is still there after a visit to the next case, note and all", async () => {

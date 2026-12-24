@@ -152,7 +152,8 @@ export function Filings() {
                   }
                 />
               ) : (
-                <ul className="results">
+                // it scrolls by itself, so another page or search is another list, at its top
+                <ul key={`${offset} ${f.slug} ${f.q}`} className="results">
                   {f.rows.map((r) => (
                     <FilingRow key={r.filing_key} filing={r} />
                   ))}

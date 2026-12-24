@@ -182,7 +182,7 @@ describe("a fault that nothing in the app has caught", () => {
 
 /** The scripts of index.html itself, which run before the app and without it. */
 describe("a page whose app does not come", () => {
-  const [code] = /try \{ new Function[^]*?(?=<\/script>)/.exec(shell)!;
+  const [code] = /if \(window\.matchMedia[^]*?(?=<\/script>)/.exec(shell)!;
   const reload = vi.fn();
   const text = () => document.querySelector(".prerender")!;
   const lost = (what: string, src = "/assets/index-A1b2.js") => {
@@ -266,6 +266,26 @@ describe("a page whose app does not come", () => {
     vi.useRealTimers();
   });
 
+  it("says so in the other browsers too, which drop the script without a word", () => {
+    vi.useFakeTimers();
+    open();
+    window.dispatchEvent(new Event("beforeunload"));
+    vi.advanceTimersByTime(9_999);
+    expect(document.body.textContent).toBe("Loading");
+    vi.advanceTimersByTime(1);
+    expect(text().textContent).toContain("This page did not load completely.");
+    expect(reload).not.toHaveBeenCalled();
+    window.dispatchEvent(new Event("beforeunload")); // "Load it again", on a slow line
+    vi.advanceTimersByTime(10_000);
+    expect(document.querySelectorAll("[role=alert]")).toHaveLength(1);
+    open();
+    window.dispatchEvent(new Event("beforeunload"));
+    delete document.getElementById("root")!.dataset.drawn; // the app is there after all
+    vi.advanceTimersByTime(10_000);
+    expect(document.body.textContent).toBe("Loading");
+    vi.useRealTimers();
+  });
+
   it("is loaded anew for a reader who comes back to it: Safari does not go on with what it has stopped", () => {
     const shown = (persisted: boolean) =>
       window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted }));
@@ -297,6 +317,20 @@ describe("a page whose app does not come", () => {
     window.dispatchEvent(new ErrorEvent("error", { message: "a fault in some script" }));
     expect(reload).not.toHaveBeenCalled();
     expect(document.body.textContent).toBe("Loading");
+  });
+
+  it("takes the reader's own colors for its buttons too, which Firefox does only for a light and dark page", () => {
+    const tag = Object.assign(document.createElement("meta"), { name: "color-scheme", content: "dark" });
+    document.head.append(tag);
+    const scheme = (own: boolean) => {
+      vi.stubGlobal("matchMedia", (what: string) => ({ matches: own && what === "(forced-colors: active)" }));
+      open();
+      vi.unstubAllGlobals();
+      return tag.content;
+    };
+    expect(scheme(false)).toBe("dark");
+    expect(scheme(true)).toBe("light dark");
+    tag.remove();
   });
 
   it("is hidden from no browser that is too old for the app", () => {

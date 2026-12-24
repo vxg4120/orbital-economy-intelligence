@@ -9,14 +9,14 @@ import { Colophon } from "../components/Colophon";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-let stats: Stats;
+let stats: Stats | Promise<Stats>;
 vi.mock("../api/client", () => ({ getStats: () => Promise.resolve(stats) }));
 
 let host: HTMLDivElement;
 let root: Root;
 let mounts = 0;
-const footer = async (over: Partial<Stats>) => {
-  stats = { ...(statsFixture as unknown as Stats), ...over };
+const footer = async (over: Partial<Stats> | Promise<Stats>) => {
+  stats = over instanceof Promise ? over : { ...(statsFixture as unknown as Stats), ...over };
   // a new key each time: it loads once per mount
   await act(async () => root.render(<Colophon key={++mounts} />));
   return host.textContent!;
@@ -69,6 +69,17 @@ describe("the refreshed date", () => {
     expect(await footer({ as_of: undefined, ingest_runs: catalog })).toContain("refreshed 2026-12-12");
     expect(await footer({ as_of: undefined, ingest_runs: [] })).toContain("refreshed —");
   });
+});
+
+/** On a phone the lines broke elsewhere once the two were known, and the footer moved. */
+it("keeps the room of the version and the date until they are known, or known not to be had", async () => {
+  const known = await footer({ as_of: "2026-12-12", bus_methodology: "1.11" });
+  const ahead = await footer(new Promise(() => {}));
+  expect(ahead).toContain("bus benchmark methodology v·.··refreshed ····-··-··sources:");
+  expect(ahead.length).toBe(known.length);
+  expect(await footer(Promise.reject(new Error("Failed to fetch")))).toContain(
+    "bus benchmark methodology v—refreshed —sources:",
+  );
 });
 
 describe("the sources", () => {

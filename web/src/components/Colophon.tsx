@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useState } from "react";
 import { getStats } from "../api/client";
 import type { Stats } from "../api/types";
+import { DASH } from "../lib/format";
 import { SITE_NAME } from "../seo";
 
 /** Where the data comes from, with the credit and licence each owner asks for. CelesTrak and GCAT
@@ -30,22 +31,24 @@ function refreshedOn(s: Stats): string | null {
   return newest ? String(newest).slice(0, 10) : null;
 }
 
+/** Until the two are known, as wide as they will be: on a phone they decide where the lines break. */
+const AHEAD = { version: "·.··", refreshed: "····-··-··" };
+
 /** The plate's edge-notes: every view closes under a double rule with the record's
  *  provenance in one engraved line — methodology version, last good catalog pull, sources,
  *  correction channel. Replaces the idea of a footer with the idea of a colophon. */
 export function Colophon() {
-  const [line, setLine] = useState<{ version: string; refreshed: string } | null>(null);
+  const [line, setLine] = useState(AHEAD);
 
   useEffect(() => {
     let alive = true;
     getStats()
       .then((s) => {
         if (!alive) return;
-        setLine({ version: s.bus_methodology ?? "—", refreshed: refreshedOn(s) ?? "—" });
+        setLine({ version: s.bus_methodology ?? DASH, refreshed: refreshedOn(s) ?? DASH });
       })
-      .catch(() => {
-        /* the colophon is annotation, never an error surface */
-      });
+      // the colophon is annotation, never an error surface
+      .catch(() => void (alive && setLine({ version: DASH, refreshed: DASH })));
     return () => {
       alive = false;
     };
@@ -63,10 +66,10 @@ export function Colophon() {
         >
           bus benchmark methodology
         </a>{" "}
-        <span className="num">v{line?.version ?? "—"}</span>
+        <span className="num">v{line.version}</span>
       </span>
       <span>
-        refreshed <span className="num">{line?.refreshed ?? "—"}</span>
+        refreshed <span className="num">{line.refreshed}</span>
       </span>
       <span>
         sources:{" "}

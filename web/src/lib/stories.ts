@@ -48,10 +48,11 @@ export function fullDate(iso: string): string {
   return `${longDate(iso)}, ${parts(iso)[0]}`;
 }
 
-/** "2026-10-10" -> "Oct 10". */
-export function shortDate(iso: string): string {
-  const [, m, d] = parts(iso);
-  return `${MONTHS[m - 1].slice(0, 3)} ${d}`;
+/** "2026-10-10" -> "Oct 10", with the year when it is not the one of `ref`. */
+export function shortDate(iso: string, ref?: string): string {
+  const [y, m, d] = parts(iso);
+  const sameYear = ref ? parts(ref)[0] === y : true;
+  return `${MONTHS[m - 1].slice(0, 3)} ${d}${sameYear ? "" : `, ${y}`}`;
 }
 
 /** "2026-06" -> "June 2026". */

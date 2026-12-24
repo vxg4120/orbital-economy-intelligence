@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { useLocation } from "react-router-dom";
+import { underTopBar } from "../lib/topBar";
 import { cameBack } from "./useRouteScroll";
 
 type Id = string | number | null | undefined;
@@ -85,7 +86,7 @@ export function useRevealDetail<T extends HTMLElement = HTMLHeadingElement>({
     if (focus !== pick.focus && isControl(focus)) return;
 
     const box = el.getBoundingClientRect();
-    const inset = document.querySelector(".topbar")?.getBoundingClientRect().bottom ?? 0;
+    const inset = underTopBar();
     const moved = Math.abs(window.scrollY - pick.y) > MOVED_PX;
     if (!moved && needsReveal(box.top, box.bottom, inset, window.innerHeight)) {
       const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;

@@ -18,6 +18,7 @@ import { Review } from "../views/Review";
 const asked = vi.hoisted(() => ({
   boards: [] as unknown[][],
   details: [] as unknown[][],
+  records: [] as unknown[][],
   wait: "" as "" | "boards" | "details" | "history",
   /** the receipts asked for: each comes when its turn is called, and else never */
   receipts: [] as (() => void)[],
@@ -57,7 +58,10 @@ vi.mock("../api/client", async (original) => {
     getConflictsDecay: list(3554, conflict),
     getConflictsStale: list(170, conflict),
     getFilingsMethodology: never,
-    getPendingFilings: (_q: string, _slug: string, limit: number, offset: number) => filings(limit, offset),
+    getPendingFilings: async (q: string, _slug: string, limit: number, offset: number) => ({
+      ...(await filings(limit, offset)),
+      q,
+    }),
     getReviewStats: never,
     getReviewCases: (_type: string, _only: string, limit: number, offset: number) => cases(limit, offset),
     getBuses: async (group: "manufacturer" | "bus", sort: string, minN: number, limit: number, offset: number, q?: string, dir?: string) => {
@@ -74,7 +78,10 @@ vi.mock("../api/client", async (original) => {
       return { ...Object.values(busDetail as Record<string, object>)[0], ...asked.detail };
     },
     getBusMethodology: never,
-    getBusHistory: async () => (asked.wait === "history" ? never() : { snapshots: [] }),
+    getBusHistory: async (slug: string, kind?: string) => {
+      asked.records.push([slug, kind]);
+      return asked.wait === "history" ? never() : { snapshots: [] };
+    },
     getBusProvenance: (_slug: string, _metric: string, _kind: string, limit: number, offset: number) =>
       new Promise((answer) => {
         const receipt = (n: number) => ({ ...busReceipts.rows[0], satellite_id: n, canonical_name: `object ${n}` });
@@ -118,6 +125,53 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
+});
+
+/** The window stayed under the last row, so a reader saw the end of the next page first. */
+describe("a page that is turned to", () => {
+  const lists = [
+    ["/conflicts?tab=decay", ".table-wrap"],
+    ["/filings", ".results"],
+    ["/review?only=all", ".case-list"],
+    ["/buses", ".table-wrap"],
+  ];
+  it.each(lists)("begins at its first row, unless that is in sight: %s", async (at, list) => {
+    const bar = document.body.appendChild(document.createElement("div"));
+    bar.className = "topbar";
+    let top = 46;
+    const rect = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      return (this === bar ? { top: 0, bottom: 46 } : { top }) as DOMRect;
+    });
+    const jumps: Element[] = [];
+    Element.prototype.scrollIntoView = function () {
+      jumps.push(this);
+    };
+    await open(at);
+    await press("Next");
+    expect(jumps).toEqual([]);
+    top = 45; // its first line is half under the top bar
+    await press("Next");
+    expect(jumps).toEqual([host.querySelector(list)]);
+    await press("Prev");
+    expect(jumps).toHaveLength(2);
+    await navigate(-1); // which leads to where the reader was (useRouteScroll)
+    expect(jumps).toHaveLength(2);
+    rect.mockRestore();
+    bar.remove();
+    delete (Element.prototype as Partial<Element>).scrollIntoView;
+  });
+
+  it("is a new list where the list scrolls by itself, and so are the hits of a search", async () => {
+    await open("/filings");
+    const seen = new Set([host.querySelector(".results")]);
+    await press("Next");
+    seen.add(host.querySelector(".results"));
+    await navigate(-1);
+    seen.add(host.querySelector(".results"));
+    await navigate("/filings?q=starlink");
+    seen.add(host.querySelector(".results"));
+    expect(seen.size).toBe(4);
+  });
 });
 
 /** Working through a list means opening one row after another, so the page has to be there again
@@ -265,7 +319,7 @@ describe("a row of the review queue", () => {
 /** The board and the cohort opened from it are one page, so they share an address. */
 describe("the bus leaderboard", () => {
   beforeEach(() => {
-    Object.assign(asked, { boards: [], details: [], wait: false, receipts: [], board: {}, detail: {} });
+    Object.assign(asked, { boards: [], details: [], records: [], wait: false, receipts: [], board: {}, detail: {} });
     window.scrollTo = () => {};
     window.matchMedia = (() => ({ matches: true })) as unknown as typeof window.matchMedia;
   });
@@ -405,6 +459,14 @@ describe("the bus leaderboard", () => {
     expect(listed()).toEqual([86, "largest fleet first"]);
     await press("Show the first 15");
     expect(listed()[0]).toBe(15);
+  });
+
+  it("has the monthly record of the cohort whose figures it shows, also under a slug that has merged", async () => {
+    const { benchmark, kind } = Object.values(busDetail as Record<string, { benchmark: { slug: string }; kind: string }>)[0];
+    asked.detail = { aliased_from: "merged" };
+    await open("/buses/merged");
+    expect(host.textContent).toContain("Opened as merged");
+    expect(asked.records).toEqual([[benchmark.slug, kind]]);
   });
 
   it("says what is known of a cohort's lifetimes", async () => {

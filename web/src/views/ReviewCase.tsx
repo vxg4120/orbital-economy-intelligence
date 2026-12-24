@@ -30,6 +30,7 @@ import {
   verdictMeta,
 } from "../lib/reviewStrata";
 import { fmtDate, fmtDateTime } from "../lib/format";
+import { idIn } from "../lib/ids";
 import { dropDraft, keepDraft, openCase } from "../lib/caseDrafts";
 import { guideFor } from "../lib/reviewGuides";
 import { caseKey } from "../lib/reviewKeys";
@@ -124,11 +125,10 @@ export function ReviewCase() {
   // the queue this case was opened from: its filter and page stay in the address from case to case
   const from = useListParams(QUEUE);
   const type = from.filters.type || undefined;
-  const id = caseId ? Number(caseId) : NaN;
-  const idOk = Number.isFinite(id);
+  const id = idIn(caseId);
 
   const detail = useApi<ReviewCaseDetail | null>(
-    () => (idOk ? getReviewCase(id) : Promise.resolve(null)),
+    () => (id !== null ? getReviewCase(id) : Promise.resolve(null)),
     [id],
   );
   const subject = detail.data?.subject_ref;
@@ -141,7 +141,7 @@ export function ReviewCase() {
   const queueHref = from.href("/review");
   const goQueue = () => navigate(queueHref);
 
-  const idx = queueIds.indexOf(id);
+  const idx = queueIds.findIndex((other) => other === id);
   const goPrev = () => {
     if (idx > 0) goTo(queueIds[idx - 1]);
     else if (idx === -1 && queueIds.length) goTo(queueIds[queueIds.length - 1]);
@@ -150,8 +150,6 @@ export function ReviewCase() {
     if (idx >= 0 && idx < queueIds.length - 1) goTo(queueIds[idx + 1]);
     else if (idx === -1 && queueIds.length) goTo(queueIds[0]);
   };
-
-  if (!idOk) return <EmptyState title="Not found" message={`No case “${caseId}”.`} />;
 
   const d = detail.data;
   return (
@@ -172,9 +170,9 @@ export function ReviewCase() {
               </h1>
               {d.verdict !== null ? <VerdictBadge verdict={d.verdict} /> : null}
             </>
-          ) : detail.error ? (
+          ) : detail.error || id === null ? (
             // no kind or subject to name it by, but nothing is loading any more either
-            <h1 className="rc-head__title">Case {id}</h1>
+            <h1 className="rc-head__title">Case {caseId}</h1>
           ) : (
             <span className="skeleton" style={{ width: 220 }} aria-hidden="true" />
           )}
@@ -197,7 +195,7 @@ export function ReviewCase() {
 
       {detail.error ? (
         <ErrorState message={detail.error} onRetry={detail.reload} />
-      ) : detail.loading && d === null ? (
+      ) : detail.loading && id !== null && d === null ? (
         // a skeleton about the height of a case, so the verdict bar's slot does not collapse
         <Loading label="Loading case" rows={14} />
       ) : d ? (
@@ -212,7 +210,7 @@ export function ReviewCase() {
           onDone={goQueue}
         />
       ) : (
-        <EmptyState title="Not found" message={`No case ${id}.`} />
+        <EmptyState title="Not found" message={`No case “${caseId}”.`} />
       )}
     </div>
   );

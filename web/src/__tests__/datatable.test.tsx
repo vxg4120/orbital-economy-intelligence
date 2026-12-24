@@ -1,10 +1,31 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { StaticRouter } from "react-router-dom/server";
 import { DataTable, Pager, pastTheEnd } from "../components/DataTable";
 import { Async } from "../components/States";
 
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
 const noop = () => {};
+
+/** What a pager on this page asks for when its Prev is pressed, and then its Next. */
+function presses(offset: number, total: number, shown: number): number[][] {
+  const asked: number[] = [];
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  act(() =>
+    root.render(<Pager offset={offset} limit={50} total={total} shown={shown} onOffset={(n) => asked.push(n)} />),
+  );
+  const answers = [...host.querySelectorAll("button")].map((button) => {
+    act(() => button.click());
+    return asked.splice(0);
+  });
+  act(() => root.unmount());
+  return answers;
+}
 
 /** The pager prints the range this page really covers; a page past the end (the list shrank
     since it was counted) says so instead of an inverted "51–50". */
@@ -44,32 +65,18 @@ describe("Pager", () => {
     expect(last).toContain('aria-disabled="true">Next ›');
   });
   // an aria-disabled button is still focusable and still fires onClick, so the handlers carry
-  // the guard the disabled attribute used to provide (Pager has no hooks, so it is called as a
-  // plain function here and its buttons' handlers are invoked directly)
+  // the guard the disabled attribute used to provide
   it("ignores activation of an inert end button", () => {
-    const presses = (offset: number) => {
-      const calls: number[] = [];
-      const tree = Pager({ offset, limit: 50, total: 60, shown: 50, onOffset: (n) => calls.push(n) });
-      const [, , prev, next] = tree.props.children;
-      prev.props.onClick();
-      next.props.onClick();
-      return calls;
-    };
-    expect(presses(0)).toEqual([50]);
-    expect(presses(50)).toEqual([0]);
+    expect(presses(0, 60, 50)).toEqual([[], [50]]);
+    expect(presses(50, 60, 10)).toEqual([[0], []]);
   });
   // a page number out of an old link can lie far past the end of a list that has shrunk
   it("goes back from past the end to the last page that has rows", () => {
-    const back = (offset: number, total: number) => {
-      let went = -1;
-      const tree = Pager({ offset, limit: 50, total, shown: 0, onOffset: (n) => (went = n) });
-      tree.props.children[2].props.onClick();
-      return went;
-    };
-    expect(back(4450, 34)).toBe(0);
-    expect(back(4450, 170)).toBe(150);
-    expect(back(200, 200)).toBe(150);
-    expect(back(200, 0)).toBe(0);
+    const back = (offset: number, total: number) => presses(offset, total, 0)[0];
+    expect(back(4450, 34)).toEqual([0]);
+    expect(back(4450, 170)).toEqual([150]);
+    expect(back(200, 200)).toEqual([150]);
+    expect(back(200, 0)).toEqual([0]);
   });
   it("names a page past the end only when the list still has rows", () => {
     expect(pastTheEnd(0, 1435)).toBe(true);

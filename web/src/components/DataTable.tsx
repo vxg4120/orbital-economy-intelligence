@@ -1,6 +1,7 @@
-import type { ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { fmtInt } from "../lib/format";
+import { underTopBar } from "../lib/topBar";
 
 export interface Column<Row> {
   key: string;
@@ -182,7 +183,11 @@ export function pastTheEnd(shown: number, total: number): boolean {
 /** A right-aligned pager for LIMIT/OFFSET endpoints. At either end the button goes inert with
     aria-disabled, not `disabled`: Chromium blurs a control the moment it is disabled, so the
     Prev just pressed to reach page one (or the Next that lands on the last page) would drop the
-    keyboard focus to the body as the page arrives. */
+    keyboard focus to the body as the page arrives.
+
+    A page that is turned to begins at its first row, when that is above the screen. The window
+    stayed where it was, under the last row, so a reader saw the end of the next page first. Back
+    returns to where the reader was (useRouteScroll). */
 export function Pager({
   offset,
   limit,
@@ -205,8 +210,22 @@ export function Pager({
   const canPrev = offset > 0;
   // nothing lies past a page that is already past the end
   const canNext = offset + limit < total && rows !== 0;
+
+  const bar = useRef<HTMLDivElement>(null);
+  const turned = useRef(false);
+  const turnTo = (next: number) => {
+    turned.current = true;
+    onOffset(next);
+  };
+  useLayoutEffect(() => {
+    if (!turned.current) return;
+    turned.current = false;
+    const list = bar.current!.closest(".panel")?.querySelector(".table-wrap, .results, .case-list");
+    if (list && list.getBoundingClientRect().top < underTopBar()) list.scrollIntoView();
+  }, [offset]);
+
   return (
-    <div className="pager">
+    <div className="pager" ref={bar}>
       {/* a status region: a screen reader hears the new range when a page lands (the dimmed
           reload itself is silent) */}
       <span className="num" role="status">
@@ -222,7 +241,7 @@ export function Pager({
           // a page number out of an old link can lie far past the end: back is then the last page
           // that has rows, not another empty one
           const last = Math.floor((total - 1) / limit) * limit;
-          if (canPrev) onOffset(Math.max(0, Math.min(offset - limit, last)));
+          if (canPrev) turnTo(Math.max(0, Math.min(offset - limit, last)));
         }}
       >
         ‹ Prev
@@ -231,7 +250,7 @@ export function Pager({
         className="btn"
         aria-disabled={!canNext || undefined}
         onClick={() => {
-          if (canNext) onOffset(offset + limit);
+          if (canNext) turnTo(offset + limit);
         }}
       >
         Next ›

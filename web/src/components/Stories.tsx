@@ -734,11 +734,8 @@ function ChangeList<T extends ChangedObject>({
 
 /** The four lists of a night, and a note on what they compare. */
 export function ChangeLists({ c, open }: { c: ChangesResponse; open: number }) {
-  // the year only when it is not this one: GCAT still adds objects of the sixties
-  const day = (iso: string) =>
-    iso.slice(0, 4) === c.as_of?.slice(0, 4)
-      ? shortDate(iso)
-      : `${shortDate(iso)}, ${iso.slice(0, 4)}`;
+  // GCAT still adds objects of the sixties
+  const day = (iso: string) => shortDate(iso, c.as_of ?? undefined);
   const compared = comparedReads(c);
   const lists = [
     {
@@ -803,6 +800,13 @@ export function ChangeLists({ c, open }: { c: ChangesResponse; open: number }) {
       ),
     },
   ].filter(({ rows }) => rows > 0);
+  const notes = [
+    compared ? `Each catalog's read is compared with an earlier one: ${compared}.` : "",
+    c.cataloged.total > 0 ? "Newly cataloged means that no catalog listed the object before." : "",
+    lists.length > 0
+      ? "A name that changed only in case or punctuation is not listed. Payloads come first in each list."
+      : "",
+  ].filter(Boolean);
   // a heading and a fold are about as high as a row
   const left = leftColumn(lists.map(({ rows }) => unfolded(rows, open) + (rows > open + 1 ? 2 : 1)));
   return (
@@ -813,13 +817,8 @@ export function ChangeLists({ c, open }: { c: ChangesResponse; open: number }) {
           <div>{lists.slice(left).map(({ list }) => list)}</div>
         </div>
       ) : null}
-      <p className="hint story__hint">
-        {compared ? `Each catalog's read is compared with an earlier one: ${compared}. ` : ""}
-        {c.cataloged.total > 0 ? "Newly cataloged means that no catalog listed the object before. " : ""}
-        {lists.length > 0
-          ? "A name that changed only in case or punctuation is not listed. Payloads come first in each list."
-          : ""}
-      </p>
+      {/* none when every catalog was reloaded: nothing was compared then */}
+      {notes.length > 0 ? <p className="hint story__hint">{notes.join(" ")}</p> : null}
     </>
   );
 }

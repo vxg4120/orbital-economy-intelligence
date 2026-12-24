@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { MemoryRouter, Route, Routes, useLocation, useNavigate, type NavigateFunction } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getSatellite, searchSatellites } from "../api/client";
-import type { SatelliteDetail } from "../api/types";
+import type { SatelliteDetail, SatelliteSummary } from "../api/types";
 import { RouteMeta } from "../components/RouteMeta";
 import { Resolver } from "../views/Resolver";
 
@@ -136,10 +136,38 @@ describe("the resolver's search", () => {
   });
   it("counts the hits, and says nothing over an empty box", async () => {
     await open("/resolver?q=voyager");
-    const meta = () => host.querySelector(".panel__meta")?.textContent;
+    // also to a screen reader, whose user hears nothing of the list below
+    const meta = () => host.querySelector(".panel__meta [role='status']")!.textContent;
+    expect(meta()).toBe("1 hit");
+    vi.mocked(searchSatellites).mockReturnValue(new Promise(() => {}));
+    await act(async () => go("/resolver?q=voyager+2"));
     expect(meta()).toBe("1 hit");
     await act(async () => go("/resolver"));
     expect(meta()).toBe("");
+  });
+  it("keeps the hits until the next ones are there", async () => {
+    await open("/resolver?q=voyager");
+    const list = host.querySelector<HTMLElement>(".results")!;
+    let answer = (_: { results: SatelliteSummary[] }) => {};
+    vi.mocked(searchSatellites).mockReturnValue(new Promise((done) => (answer = done)));
+    await type("voyager 7");
+    await enter();
+    expect(address).toBe("/resolver?q=voyager+7");
+    expect(host.querySelector(".results")).toBe(list);
+    expect(list.closest("[aria-busy]")).not.toBeNull();
+    expect(host.querySelector(".skeleton")).toBeNull();
+    await act(async () => answer({ results: [VOYAGER.satellite, { ...VOYAGER.satellite, satellite_id: 7 }] }));
+    expect(rows()).toHaveLength(2);
+    expect(host.querySelector("[aria-busy]")).toBeNull();
+    // the reader may have been at the end of the other list
+    expect(host.querySelector(".results")).not.toBe(list);
+  });
+  it("leaves out the word on the empty column where there is none", async () => {
+    await open("/resolver");
+    const idle = () => host.querySelector(".resolver-detail--idle")?.textContent;
+    expect(idle()).toContain("Select an object");
+    await act(async () => go("/resolver/10321?q=voyager"));
+    expect(idle()).toBeUndefined();
   });
 });
 
@@ -225,13 +253,45 @@ describe("an open satellite", () => {
     expect(host.querySelector("h1")!.hasAttribute("data-arriving")).toBe(true);
     expect(card()).toBe("····NORAD····COSPAR····Operator····Launch····Decay····");
   });
-  it("is said not to exist under the heading of the search", async () => {
+  it("is said not to exist where its card would be, and nothing moves", async () => {
+    let answer = (_: Error) => {};
+    vi.mocked(getSatellite).mockReturnValue(new Promise((_, no) => (answer = no)));
+    await open("/resolver/99999999");
+    // what stands on the page, from the top
+    const parts = () => [...host.querySelector(".view")!.children].map((e) => e.className || e.tagName);
+    expect(parts()).toEqual(["searchbar", "DIV"]);
+    await act(async () => answer(new Error("404 satellite not found for /satellites/99999999")));
+    expect(parts()).toEqual(["sr-only", "searchbar", "DIV"]); // the first one takes no room
+    const said = () => [headings(), host.querySelector(".resolver-detail .state")!.textContent, panels()];
+    expect(said()).toEqual([["Resolver"], "Not foundNo object with id “99999999”.Search for it", []]);
+    for (const no of ["foo", "1e3", "voyager 1"]) {
+      vi.mocked(getSatellite).mockClear();
+      await reload(`/resolver/${encodeURIComponent(no)}`);
+      expect(said()).toEqual([["Resolver"], `Not foundNo object with id “${no}”.Search for it`, []]);
+      expect(getSatellite).not.toHaveBeenCalled();
+    }
+    // what somebody took for its number here is mostly its number in a catalog
+    await act(async () => host.querySelector<HTMLElement>(".resolver-detail .state a")!.click());
+    expect(address).toBe("/resolver?q=voyager%201");
+    expect(headings()).toEqual(["Resolver"]);
+    expect(host.querySelector(".vhead")).not.toBeNull();
+  });
+  it("is said not to exist beside the hits it was picked from, under the head that is there", async () => {
+    await open("/resolver?q=voyager");
     vi.mocked(getSatellite).mockRejectedValue(new Error("404 satellite not found for /satellites/10321"));
-    const said = () => [headings(), host.querySelector(".resolver-detail h2")!.textContent, panels()];
+    await act(async () => rows()[0].click());
+    expect(headings()).toEqual(["Resolver"]);
+    expect(host.querySelector(".vhead:not(.vhead--aside) h1")!.textContent).toBe("Resolver");
+    expect(host.querySelector(".resolver-detail .state")!.textContent).toBe("Not foundNo object with id “10321”.");
+    expect(rows()).toHaveLength(1);
+  });
+  it("can be asked for again when the API did not answer", async () => {
+    vi.mocked(getSatellite).mockRejectedValueOnce(new Error("Failed to fetch"));
     await open("/resolver/10321");
-    expect(said()).toEqual([["Resolver"], "Not found", ["Results"]]);
-    await reload("/resolver/foo");
-    expect(said()).toEqual([["Resolver"], "Not found", ["Results"]]);
+    expect(headings()).toEqual(["Resolver"]);
+    expect(host.querySelector(".resolver-detail h2")!.textContent).toBe("Signal lost");
+    await act(async () => host.querySelector<HTMLElement>(".resolver-detail button")!.click());
+    expect(headings()).toEqual(["Voyager 77-2"]);
   });
 });
 
@@ -261,7 +321,7 @@ describe("a picked satellite", () => {
     await open("/resolver?q=voyager");
     vi.mocked(getSatellite).mockRejectedValue(new Error("404 satellite not found for /satellites/10321"));
     await act(async () => rows()[0].click());
-    expect(document.activeElement!.textContent).toContain("Nothing in the catalog answers to that address.");
+    expect(document.activeElement!.textContent).toContain("No object with id “10321”.");
     await act(async () => go("/resolver/foo"));
     expect(document.activeElement!.textContent).toContain("No object with id “foo”.");
   });

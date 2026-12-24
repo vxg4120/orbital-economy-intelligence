@@ -259,7 +259,7 @@ export function Buses() {
               </p>
             </div>
           </header>
-          {detail.error ? <ErrorState message={detail.error} onRetry={detail.reload} /> : null}
+          {detail.error ? <ErrorState main message={detail.error} onRetry={detail.reload} /> : null}
         </>
       )}
 
@@ -524,7 +524,8 @@ function BusDetailPanel({ detail, slug }: { detail: BusDetail; slug: string }) {
   const cov = detail.provenance?.metric_coverage ?? null;
   // a metric the provenance does not cover reads as 0 of 0, never as a crash
   const cv = (k: string) => cov?.[k] ?? { n: 0, of: 0 };
-  const history = useApi(() => getBusHistory(slug, detail.kind), [slug, detail.kind]);
+  // of the cohort that the page is about: the record under a slug that has merged ends with it
+  const history = useApi(() => getBusHistory(b.slug, detail.kind), [b.slug, detail.kind]);
 
   return (
     <div className="stack">

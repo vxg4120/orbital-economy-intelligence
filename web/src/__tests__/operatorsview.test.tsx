@@ -280,6 +280,7 @@ describe("an open operator", () => {
 
   it.each([
     ["foo", "Operator not found"],
+    ["1e3", "Operator not found"],
     ["9999", "Nothing in the catalog answers to that address"],
   ])("is said not to exist right under the heading of the league at /operators/%s", async (id, said) => {
     await open(`/operators/${id}`);

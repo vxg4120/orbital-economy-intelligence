@@ -8,7 +8,6 @@ import type {
   Identifier,
   OwnershipSegment,
   SatelliteDetail,
-  SatelliteSummary,
   SearchResponse,
   StatusEvent,
 } from "../api/types";
@@ -18,6 +17,7 @@ import { useRevealDetail } from "../hooks/useRevealDetail";
 import { useSearchBox } from "../hooks/useSearchBox";
 import { satelliteTitle, useDocumentTitle } from "../seo";
 import { fmtDate, fmtDateTime, fmtNum, fmtYear } from "../lib/format";
+import { idIn } from "../lib/ids";
 import { decayDate, longDate, operatorName, plural } from "../lib/stories";
 import { Panel } from "../components/Panel";
 import { StatusBadge } from "../components/StatusBadge";
@@ -107,15 +107,15 @@ export function Resolver() {
 
   const list = useListParams(HITS);
   const box = useSearchBox(list.q, list.search, 180);
-  const search = useApi<SearchResponse | null>(
-    () => (list.q.trim() ? searchSatellites(list.q) : Promise.resolve(null)),
+  // The hits stay while the next search is on its way, with what was searched for, so what is said
+  // about them never describes the one that is still loading.
+  const search = useApi<Found | null>(
+    async () => (list.q.trim() ? { ...(await searchSatellites(list.q)), q: list.q } : null),
     [list.q],
+    { keep: true },
   );
 
-  // A non-numeric param (e.g. /resolver/foo) must not fire GET /api/satellites/NaN; treat it as
-  // "not found" (idNum null) while a missing param stays "no selection" (see gate below).
-  const parsed = satelliteId ? Number(satelliteId) : null;
-  const idNum = parsed !== null && Number.isFinite(parsed) ? parsed : null;
+  const idNum = idIn(satelliteId);
   const detail = useApi<(SatelliteDetail & { asked: number }) | null>(
     async () => (idNum !== null ? { ...(await getSatellite(idNum)), asked: idNum } : null),
     [idNum],
@@ -134,22 +134,25 @@ export function Resolver() {
   // while something is searched the card, or the word that there is none, opens beside the results,
   // and under them on a phone
   const opened = useRevealDetail({ id: satelliteId, ready: !search.loading && !detail.loading });
-  // The page is about the open one: its card comes right after the search, and has the whole width
-  // until somebody searches.
-  const about = idNum !== null && !detail.error;
+  // The page is about the one that is asked for: its card comes right after the search, and has the
+  // whole width until somebody searches. So has the word that there is no such object, and nothing
+  // moves when that comes instead.
+  const about = satelliteId !== undefined;
   const alone = about && !list.q.trim();
+  const missing = about && (idNum === null || /^404 /.test(detail.error ?? ""));
   // So the head of the search is left out when an object is opened alone. One that is there stays
   // while hits are picked and searches typed: without it everything moves up, and the second press
   // of a double click opened another satellite than the first.
-  const [head, setHead] = useState<{ over: number | null; shown: boolean }>({ over: null, shown: true });
-  if (head.over !== idNum || (!about && !head.shown))
-    setHead({ over: idNum, shown: !about || (head.shown && !alone) });
-  const Title = about ? "p" : "h1";
+  const [head, setHead] = useState<{ over?: string; shown: boolean }>({ shown: true });
+  if (head.over !== satelliteId) setHead({ over: satelliteId, shown: !about || (head.shown && !alone) });
+  // the name on the card is the heading of the page
+  const card = idNum !== null && !detail.error;
+  const Title = card ? "p" : "h1";
 
   return (
-    <div className={`view fadein${idNum === null ? "" : " view--open"}`}>
+    <div className={`view fadein${about ? " view--open" : ""}`}>
       {head.shown ? (
-        <header className={`vhead${about ? " vhead--aside" : ""}`}>
+        <header className={`vhead${card ? " vhead--aside" : ""}`}>
           <div>
             <Title className="vhead__title">Resolver</Title>
             <p className="vhead__desc">
@@ -158,7 +161,9 @@ export function Resolver() {
             </p>
           </div>
         </header>
-      ) : null}
+      ) : card ? null : (
+        <h1 className="sr-only">Resolver</h1>
+      )}
 
       <form
         className="searchbar"
@@ -187,32 +192,47 @@ export function Resolver() {
 
       <div className={alone ? undefined : "resolver-grid"}>
         {alone ? null : (
-          <Panel title="Results" meta={hitsLabel(search.data)} flush>
+          <Panel
+            title="Results"
+            meta={<span role="status">{hitsLabel(search.data)}</span>}
+            flush
+          >
             <ResultsList
-              debounced={list.q}
+              q={list.q}
+              found={search.data}
               loading={search.loading}
               error={search.error}
               reload={search.reload}
-              results={search.data?.results ?? []}
               activeId={idNum}
               to={(id) => list.href(`/resolver/${id}`)}
             />
           </Panel>
         )}
 
-        <div className="resolver-detail">
-          {satelliteId === undefined ? (
+        <div className={`resolver-detail${about ? "" : " resolver-detail--idle"}`}>
+          {!about ? (
             <EmptyState
               title="Select an object"
               message="Pick a search result to open its identity card."
             />
-          ) : idNum === null ? (
+          ) : missing ? (
             <div ref={opened}>
-              <EmptyState title="Not found" message={`No object with id “${satelliteId}”.`} />
+              <EmptyState
+                title="Not found"
+                message={`No object with id “${satelliteId}”.`}
+                // the number of a satellite in other catalogs is what an address is guessed with
+                action={
+                  alone ? (
+                    <Link className="btn" to={`/resolver?q=${encodeURIComponent(satelliteId)}`}>
+                      Search for it
+                    </Link>
+                  ) : null
+                }
+              />
             </div>
           ) : detail.error ? (
             <div ref={opened}>
-              <ErrorState message={detail.error} onRetry={detail.reload} />
+              <ErrorState main message={detail.error} onRetry={detail.reload} />
             </div>
           ) : open === null ? (
             <CardAhead
@@ -243,69 +263,78 @@ function Examples() {
   );
 }
 
+/** What a search found, and what was searched for. */
+export type Found = SearchResponse & { q: string };
+
 export function ResultsList({
-  debounced,
+  q,
+  found,
   loading,
   error,
   reload,
-  results,
   activeId,
   to,
 }: {
-  debounced: string;
+  /** what is asked for now */
+  q: string;
+  /** the last answer, which can still be the one to the search before */
+  found: Found | null;
   loading: boolean;
   error: string | null;
   reload: () => void;
-  results: SatelliteSummary[];
   activeId: number | null;
   /** where a result leads: its card, with the search kept beside it */
   to: (id: number) => string;
 }) {
-  if (!debounced.trim()) return <Examples />;
+  if (!q.trim()) return <Examples />;
   // retyping the same query does not re-run the search, so a failure needs its Retry
   if (error) return <ErrorState message={error} onRetry={reload} />;
-  // a skeleton about the height of a short result list, so the panel does not collapse to a
-  // spinner on every keystroke
-  if (loading) return <Loading label="Searching" rows={4} />;
-  if (results.length === 0)
-    // Echo the query (in its own case: the title is uppercased), say which forms resolve, and put
-    // the examples back — the placeholder that listed them is hidden once something is typed.
-    return (
-      <>
-        <EmptyState
-          title={
-            <>
-              No matches for <q className="state__q">{debounced}</q>
-            </>
-          }
-          message="Search takes a name, a NORAD catalog number or a COSPAR designator — e.g. Starlink, 25544, 1998-067A."
-        />
-        <Examples />
-      </>
-    );
-
+  // As high as a phone lets the list become (theme.css), so what is under it stays where it is. Above
+  // an open card it is shorter: nobody can tell how many hits there will be.
+  if (!found) return <Loading label="Searching" rows={activeId === null ? 13 : 4} />;
   return (
-    <ul className="results">
-      {results.map((r) => (
-        <li key={r.satellite_id}>
-          <Link
-            className={`result-row${activeId === r.satellite_id ? " is-active" : ""}`}
-            aria-current={activeId === r.satellite_id ? "true" : undefined}
-            to={to(r.satellite_id)}
-          >
-            <span className="result-row__name">{r.canonical_name}</span>
-            <span className="result-row__meta">
-              {r.matched_name ? (
-                <span className="result-row__alias">also cataloged as {r.matched_name}</span>
-              ) : null}
-              <span className="num">{r.norad_id !== null ? r.norad_id : "—"}</span>
-              <span className="muted"> · {r.operator_name ? operatorName(r.operator_name) : "unattributed"}</span>
-            </span>
-            <StatusBadge status={r.canonical_status} />
-          </Link>
-        </li>
-      ))}
-    </ul>
+    <div className={loading ? "reloading" : undefined} aria-busy={loading || undefined}>
+      {found.results.length === 0 ? (
+        // Echo the query (in its own case: the title is uppercased), say which forms resolve, and put
+        // the examples back — the placeholder that listed them is hidden once something is typed.
+        <>
+          <EmptyState
+            title={
+              <>
+                No matches for <q className="state__q">{found.q}</q>
+              </>
+            }
+            message="Search takes a name, a NORAD catalog number or a COSPAR designator — e.g. Starlink, 25544, 1998-067A."
+          />
+          <Examples />
+        </>
+      ) : (
+        // another search has another list, which begins at its first hit
+        <ul className="results" key={found.q}>
+          {found.results.map((r) => (
+            <li key={r.satellite_id}>
+              <Link
+                className={`result-row${activeId === r.satellite_id ? " is-active" : ""}`}
+                aria-current={activeId === r.satellite_id ? "true" : undefined}
+                to={to(r.satellite_id)}
+              >
+                <span className="result-row__name">{r.canonical_name}</span>
+                <span className="result-row__meta">
+                  {r.matched_name ? (
+                    <span className="result-row__alias">also cataloged as {r.matched_name}</span>
+                  ) : null}
+                  <span className="num">{r.norad_id !== null ? r.norad_id : "—"}</span>
+                  <span className="muted">
+                    {` · ${r.operator_name ? operatorName(r.operator_name) : "unattributed"}`}
+                  </span>
+                </span>
+                <StatusBadge status={r.canonical_status} />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 
