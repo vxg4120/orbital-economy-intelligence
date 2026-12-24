@@ -108,6 +108,13 @@ export function startTour(): void {
     // The library focuses the first button of every step, which is the one that closes the tour, so
     // Enter ended it. Once the library is through, the focus goes to "Next".
     onPopoverRender: ({ nextButton }) => queueMicrotask(() => nextButton.focus()),
+    // The library marks what a step points at as a button that has opened something, also a panel or
+    // the empty place in the middle of the screen, which a screen reader is then told as well.
+    onHighlighted: () => {
+      const at = document.querySelector(".driver-active-element");
+      at?.removeAttribute("aria-haspopup");
+      at?.removeAttribute("aria-expanded");
+    },
     // When the visitor closes the tour, the focus goes back to the "?". The library gives it to a
     // button of the step before, which is gone. On the way to another page it goes to the heading.
     onDestroyed: () => {

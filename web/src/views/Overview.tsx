@@ -110,12 +110,11 @@ export function Overview() {
                   sub={
                     a.since ? (
                       <>
-                        These are payloads launched since{" "}
-                        <span className="num">{shortDate(a.since)}</span> that have only a country
-                        or placeholder owner, or none yet.
+                        launched since <span className="num">{shortDate(a.since)}</span>, owner not
+                        named yet
                       </>
                     ) : (
-                      "These are payloads that have only a country or placeholder owner, or none yet."
+                      "payloads whose owner is not named yet"
                     )
                   }
                 />

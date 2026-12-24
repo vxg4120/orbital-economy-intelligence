@@ -135,6 +135,11 @@ a:hover {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+/* in running text a link is told apart without its color, as in the colophon */
+:where(p, .shells__who, .launch__name) a:where(:not([class], :hover)) {
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
 :focus-visible {
   outline: 1.5px solid var(--signal);
   outline-offset: 1px;
@@ -149,6 +154,8 @@ a:hover {
 .tabs .tab:focus-visible,
 .rail .navlink:focus-visible,
 .results .result-row:focus-visible,
+.topbar__tele:focus-visible,
+.table-wrap:focus-visible,
 .table-wrap tr:focus-visible {
   outline-offset: -2px;
 }
@@ -1508,6 +1515,10 @@ button {
   color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
+/* the maker and its model are two links, one above the other */
+.kv__more:has(a) {
+  margin-top: 4px;
+}
 .kv__more {
   display: block;
   font-size: var(--fs-xs);
@@ -1913,12 +1924,6 @@ button {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 @media (max-width: 560px) {
-  .fleet-tiles {
-    gap: 8px;
-  }
-  .fleet-tiles .stat {
-    padding: 12px 10px;
-  }
   /* the day an object reentered stands last, so the line wraps instead of losing it */
   .fleet-list .result-row__name,
   .fleet-list .result-row__meta {
@@ -2257,8 +2262,14 @@ button {
     --fs-sm: 13px;
     --fs-base: 14px;
   }
-  .grid--stats {
-    grid-template-columns: 1fr;
+  /* the tiles stay side by side, and what they lead to is on the first screen */
+  .grid--stats,
+  .fleet-tiles {
+    gap: 8px;
+  }
+  .grid--stats .stat,
+  .fleet-tiles .stat {
+    padding: 12px 10px;
   }
   /* top bar: drop the sub-line and tighten paddings so brand + clock fit */
   .topbar__sub {
@@ -4687,9 +4698,15 @@ main:has(.state--loading, .state--skeleton):not(:has(.searchbar :focus)) > .colo
     grid-template-columns: 1fr 1fr;
   }
 }
-@media (max-width: 560px) {
+/* on the smallest phones a label such as STATION-KEEPING needs the whole width, and three numbers
+   of five digits stand side by side only when they are smaller */
+@media (max-width: 350px) {
+  .grid--stats,
   .grid--stats-3 {
     grid-template-columns: 1fr;
+  }
+  .fleet-tiles .stat__value {
+    font-size: var(--fs-lg);
   }
 }
 .faq__a + .faq__a {

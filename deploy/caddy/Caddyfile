@@ -11,25 +11,21 @@
 
 # How the logs with Orbital's requests are written. The place a visitor asks about on /reachability is
 # in the address of the page and of its requests, and in the Location of an answer that sends them on.
-# These logs have the visitor's own address too, so they keep each request without the place.
+# These logs have the visitor's own address too, so they keep each request without the place. By a
+# pattern, because the filter for parameters leaves an address as it is that somebody's program has
+# mangled: with an encoded question mark, /reachability%3Flat=, it has none.
 (placeless) {
 	format filter {
 		wrap json
 		fields {
-			request>uri query {
-				delete lat
-				delete lon
-			}
-			request>headers>Referer query {
-				delete lat
-				delete lon
-			}
-			resp_headers>Location query {
-				delete lat
-				delete lon
-			}
+			import no_place request>uri
+			import no_place request>headers>Referer
+			import no_place resp_headers>Location
 		}
 	}
+}
+(no_place) {
+	{args[0]} regexp `(?i)(lat|lon)(=|%(25)*3d)[^&]*&?` ``
 }
 
 {

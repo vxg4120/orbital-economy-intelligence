@@ -229,7 +229,7 @@ script nor the steps below have put in is taken back here too. If the older vers
 any more, because the update has dropped a column or a setting that it needs, say, the newer one
 returns. `docker system prune -a` deletes the older images, and with them this way back. Meant for
 the hour in which the repair is made: the older code would build the bus figures by its own rules at
-the next nightly.
+the next nightly. November's version of Orbital has no `/sitemap.xml` of its own, which was Caddy's.
 
 The same steps by hand, outside the 07:10 and 19:10 UTC windows. A nightly can take more than an
 hour. The last one is over when `grep ===== refresh.log | tail -1`, run in `deploy/`, says `done`:

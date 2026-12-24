@@ -86,8 +86,9 @@ export function Buses() {
   );
   const methodology = useApi(() => getBusMethodology(), []);
 
-  // an address without a kind (a link from the filings) opens whichever kind the slug names
-  const kind = search.get("kind") === null ? undefined : group;
+  // an address without a kind (a link from the filings), or with one that there is not, opens
+  // whichever kind the slug names
+  const kind = search.get("kind") === group ? group : undefined;
   const asked = `${kind}/${slug}`;
   const detail = useApi<(BusDetail & { asked: string }) | null>(
     async () => (slug ? { ...(await getBus(slug, kind)), asked } : null),
@@ -304,7 +305,7 @@ export function Buses() {
               spellCheck={false}
             />
           </form>
-          <div className="tabs tabs--sub" aria-label="Minimum cohort size">
+          <div className="tabs tabs--sub" role="group" aria-label="Minimum cohort size">
             {MIN_N_OPTIONS.map((n) => (
               <button
                 key={n}
@@ -856,6 +857,7 @@ function ReceiptsPanel({ slug, kind }: { slug: string; kind: BusGroup }) {
   const receipts = useApi(
     () => getBusProvenance(slug, metric, kind, limit, offset),
     [slug, kind, metric, offset],
+    { keep: true, keepKey: [slug, kind, metric].join(" ") },
   );
 
   return (
@@ -887,7 +889,13 @@ function ReceiptsPanel({ slug, kind }: { slug: string; kind: BusGroup }) {
           <>
             <ReceiptsTable metric={data.metric} rows={data.rows} />
             <ReceiptsCohort total={data.total} cohort={data.cohort} />
-            <Pager offset={offset} limit={limit} total={data.total} shown={data.rows.length} onOffset={setOffset} />
+            <Pager
+              offset={offset}
+              limit={limit}
+              total={data.total}
+              shown={receipts.loading ? undefined : data.rows.length}
+              onOffset={setOffset}
+            />
           </>
         )}
       </Async>

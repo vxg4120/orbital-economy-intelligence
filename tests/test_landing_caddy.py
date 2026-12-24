@@ -250,6 +250,19 @@ def test_the_log_does_not_keep_the_place_a_visitor_asked_about(landing):
     assert logged["headers"]["Referer"] == [orbital + "/reachability?norad=25544"]
 
 
+@pytest.mark.parametrize(("asked", "path"), [
+    ("%3Flat=51.48&lon=-0.01&norad=25544", "/reachability%3Fnorad=25544"),
+    ("%3Flat%3D51.48%26lon%3D-0.01", "/reachability%3F"),
+    ("%253Flat%253D51.48%2526lon%253D-0.01", "/reachability%253F"),
+    ("?Lat=51.48&LON=-0.01&q=%zz", "/reachability"),
+])
+def test_nor_the_place_in_a_link_that_a_program_has_mangled(landing, asked, path):
+    _, site, orbital, _ = landing
+    host = orbital.removeprefix("http://")
+    _host_get(int(host.split(":")[1]), host, f"/reachability{asked}")
+    _logged(site.parent / "logs/orbital.log", path)
+
+
 def test_the_log_does_not_keep_the_place_that_a_redirect_repeats(landing):
     """The app sends an address that ends in an encoded slash to the one without, place and all."""
     _, site, orbital, _ = landing

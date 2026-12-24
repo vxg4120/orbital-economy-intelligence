@@ -12,6 +12,7 @@ import re
 from decimal import Decimal
 
 import pytest
+from fastapi import HTTPException
 from psycopg.rows import dict_row
 
 from api import bus_head, entity_head, seo, share_card, sitemap
@@ -322,6 +323,33 @@ def test_the_head_says_what_the_page_shows(ask, world):
         assert (page["full_name"] or "") in head.description
         assert ("<h2>" in head.body) == bool(page["constituents"])
         assert ("has its own page" in head.body) == bool(page["also_exists_as"]) == (slug == "zzw")
+
+
+@pytest.mark.db
+def test_what_a_maker_builds_and_who_builds_a_model(world):
+    """The parts' own numbers: how many there were, and how many of them have not come down."""
+    def parts(slug):
+        return [(p["name"], p["fleet_total"], p["fleet_on_orbit"])
+                for p in buses.detail_payload(world, slug)["constituents"]]
+
+    assert parts("zzw") == [("ZZ Star", 5, 4), ("ZZW", 1, 1)]
+    assert parts("zz-star") == [("ZZ Works", 5, 4), ("ZZ Other", 1, 1)]
+
+
+@pytest.mark.db
+def test_a_page_without_a_frozen_month_has_an_empty_record(world):
+    """One that nobody has is a 404; the page of a new maker said the same of its monthly record."""
+    def record(slug, kind=None):
+        answer = buses.history_rows(world, slug, kind)
+        return answer["kind"], [str(s["snapshot_month"]) for s in answer["snapshots"]]
+
+    assert record("zz-gone") == ("bus", ["2026-08-01"])
+    assert record("zzw") == ("manufacturer", [])
+    assert record("zzw", "bus") == record("zz-star") == ("bus", [])
+    for nobody in (("zz-nobody",), ("zz-star", "manufacturer")):
+        with pytest.raises(HTTPException) as refused:
+            record(*nobody)
+        assert refused.value.status_code == 404
 
 
 @pytest.mark.db

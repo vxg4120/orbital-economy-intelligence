@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { MemoryRouter, Route, Routes, useLocation, useNavigate, type NavigateFunction } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import busDetail from "../api/fixtures/bus_detail.json";
+import busReceipts from "../api/fixtures/bus_provenance.json";
 import busBoard from "../api/fixtures/buses.json";
 import { CONFLICT_TABS } from "../lib/conflicts";
 import { Buses } from "../views/Buses";
@@ -18,6 +19,8 @@ const asked = vi.hoisted(() => ({
   boards: [] as unknown[][],
   details: [] as unknown[][],
   wait: "" as "" | "boards" | "details",
+  /** the receipts asked for: each comes when its turn is called, and else never */
+  receipts: [] as (() => void)[],
 }));
 
 // Lists of the live site's length, one numbered row at a time.
@@ -69,7 +72,11 @@ vi.mock("../api/client", async (original) => {
     },
     getBusMethodology: never,
     getBusHistory: never,
-    getBusProvenance: never,
+    getBusProvenance: (_slug: string, _metric: string, _kind: string, limit: number, offset: number) =>
+      new Promise((answer) => {
+        const receipt = (n: number) => ({ ...busReceipts.rows[0], satellite_id: n, canonical_name: `object ${n}` });
+        asked.receipts.push(() => answer({ ...busReceipts, ...page(40, receipt, limit, offset) }));
+      }),
   };
 });
 
@@ -255,7 +262,7 @@ describe("a row of the review queue", () => {
 /** The board and the cohort opened from it are one page, so they share an address. */
 describe("the bus leaderboard", () => {
   beforeEach(() => {
-    Object.assign(asked, { boards: [], details: [], wait: false });
+    Object.assign(asked, { boards: [], details: [], wait: false, receipts: [] });
     window.scrollTo = () => {};
     window.matchMedia = (() => ({ matches: true })) as unknown as typeof window.matchMedia;
   });
@@ -294,6 +301,25 @@ describe("the bus leaderboard", () => {
     await open("/buses/spx");
     expect(all(".ahead")).toEqual([]);
     expect(about()).toEqual(["How soon these spacecraft go to work"]);
+  });
+
+  it("leaves a cohort's receipts and their buttons in place while the next page is on its way", async () => {
+    const come = () => act(async () => asked.receipts.shift()!());
+    const next = () => all(".pager .btn").find((b) => b.textContent!.includes("Next"))!;
+    await open("/buses/spx");
+    await come();
+    const pressed = next();
+    await press("Next");
+    expect(range()).toBe("16–30 of 40");
+    await come();
+    await press("Next");
+    await come();
+    expect(range()).toBe("31–40 of 40");
+    // the button that was pressed: on another one a quick second press would not count
+    // (lib/secondClick.ts), and the keyboard would have lost its place
+    expect(next()).toBe(pressed);
+    await press("Lifetime");
+    expect(all(".state__title").map((t) => t.textContent)).toContain("Loading receipts…");
   });
 
   it("has nothing below it until the rows of a search are there: nobody knows how many it finds", async () => {
@@ -342,6 +368,12 @@ describe("the bus leaderboard", () => {
     await navigate(-1);
     expect(range()).toBe("51–100 of 382");
     expect(headings()).toEqual([name]);
+  });
+
+  it("opens any kind for a kind that there is not, as the server's title does (api/bus_head.py)", async () => {
+    await open("/buses/a2100?kind=foo");
+    await navigate("/buses/spx?kind=");
+    expect(asked.details).toEqual([["a2100", undefined], ["spx", undefined]]);
   });
 
   it("opens the board of the kind the address names, and any kind for an address without one", async () => {

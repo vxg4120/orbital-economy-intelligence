@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import App from "./App";
 import { fetchAhead } from "./lib/fetchAhead";
-import { leaveSearchOnEnter } from "./lib/keyboard";
+import { leaveSearchOnEnter, reachScrollers } from "./lib/keyboard";
 import { reloading } from "./lib/newVersion";
 import { ignoreSecondClick } from "./lib/secondClick";
 import { takeOver, whenAtRest } from "./lib/takeOver";
@@ -51,6 +51,7 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | 
 window.addEventListener("pointerover", fetchAhead); // a finger that comes down counts too
 window.addEventListener("focusin", fetchAhead);
 window.addEventListener("keyup", leaveSearchOnEnter);
+window.addEventListener("keydown", reachScrollers, true);
 window.addEventListener("click", ignoreSecondClick, true);
 
 const container = document.getElementById("root");
