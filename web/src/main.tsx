@@ -7,6 +7,7 @@ import { leaveSearchOnEnter, reachScrollers } from "./lib/keyboard";
 import { reloading } from "./lib/newVersion";
 import { ignoreSecondClick } from "./lib/secondClick";
 import { takeOver, whenAtRest } from "./lib/takeOver";
+import { outliveTranslation } from "./lib/translated";
 import { pageAt } from "./pages";
 import "./fonts/fonts.css";
 import "./theme.css";
@@ -56,6 +57,7 @@ window.addEventListener("click", ignoreSecondClick, true);
 
 const container = document.getElementById("root");
 if (!container) throw new Error("root element missing");
+outliveTranslation(container);
 
 const root = createRoot(container);
 const start = () =>

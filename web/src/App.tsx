@@ -42,7 +42,8 @@ function Clock() {
       )}:${p(now.getUTCMinutes())}:${p(now.getUTCSeconds())}`
     : "····-··-·· ··:··:··";
   return (
-    <div className="topbar__clock">
+    // no work for a browser that translates the page: it would send off every second
+    <div className="topbar__clock" translate="no">
       <span className="tele__k">{MOCK ? "mock · utc" : "live · utc"}</span>
       <span className="tele__v num">{stamp}</span>
     </div>

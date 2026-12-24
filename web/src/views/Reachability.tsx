@@ -299,13 +299,19 @@ export function Reachability() {
     body.current?.querySelectorAll<HTMLElement>(".reach-row")[from]?.focus({ preventScroll: true });
   }, [rows]);
 
-  const sweepMeta = sweep.data
-    ? `${sweep.loading ? "sweeping · " : ""}${count} · computed ${fmtDateTime(
+  // The seconds are no work for a browser that translates the page: it would send them off one by one.
+  const sweepMeta = sweep.data ? (
+    <>
+      {`${sweep.loading ? "sweeping · " : ""}${count} · computed ${fmtDateTime(
         sweep.data.computed_at,
-      )} · ${fmtInt(sweep.data.candidates_screened)} screened · next in ${countdown}s`
-    : spot
-      ? "first sweep"
-      : "waiting for an observer";
+      )} · ${fmtInt(sweep.data.candidates_screened)} screened · next in `}
+      <span translate="no">{`${countdown}s`}</span>
+    </>
+  ) : spot ? (
+    "first sweep"
+  ) : (
+    "waiting for an observer"
+  );
 
   return (
     <div className="view fadein">

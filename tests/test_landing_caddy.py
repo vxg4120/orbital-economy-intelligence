@@ -243,8 +243,7 @@ def test_the_log_does_not_keep_the_place_a_visitor_asked_about(landing):
     _, site, orbital, _ = landing
     request = Request(orbital + "/api/reachability?lat=51.48&lon=-0.01&min_elevation=10",
                       headers={"Referer": orbital + "/reachability?lat=51.48&lon=-0.01&norad=25544"})
-    with pytest.raises(HTTPError):  # the stub answers every /api/ path with a 404
-        urlopen(request, timeout=15)
+    assert _get(request)[0] == 404  # what the stub answers for every /api/ path
     logged = _logged(site.parent / "logs/orbital.log", "/api/reachability")["request"]
     assert logged["uri"] == "/api/reachability?min_elevation=10"
     assert logged["headers"]["Referer"] == [orbital + "/reachability?norad=25544"]
