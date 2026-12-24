@@ -18,9 +18,12 @@ import { Review } from "../views/Review";
 const asked = vi.hoisted(() => ({
   boards: [] as unknown[][],
   details: [] as unknown[][],
-  wait: "" as "" | "boards" | "details",
+  wait: "" as "" | "boards" | "details" | "history",
   /** the receipts asked for: each comes when its turn is called, and else never */
   receipts: [] as (() => void)[],
+  /** what the board, and the cohort that is opened, have in place of the usual */
+  board: {} as object,
+  detail: {} as Record<string, unknown>,
 }));
 
 // Lists of the live site's length, one numbered row at a time.
@@ -62,16 +65,16 @@ vi.mock("../api/client", async (original) => {
       if (asked.wait === "boards") await never();
       const first = busBoard[group].rows[0];
       const rows = page(382, (n) => ({ ...first, slug: `cohort-${n}`, name: `cohort ${n}` }), limit, offset);
-      return { ...busBoard[group], ...rows };
+      return { ...busBoard[group], ...rows, ...asked.board };
     },
     getBus: async (slug: string, kind?: string) => {
       asked.details.push([slug, kind]);
       if (asked.wait === "details") await never();
       if (slug === "none-such") throw new ApiError("404 no such cohort for /buses/none-such", 404);
-      return Object.values(busDetail as Record<string, object>)[0];
+      return { ...Object.values(busDetail as Record<string, object>)[0], ...asked.detail };
     },
     getBusMethodology: never,
-    getBusHistory: never,
+    getBusHistory: async () => (asked.wait === "history" ? never() : { snapshots: [] }),
     getBusProvenance: (_slug: string, _metric: string, _kind: string, limit: number, offset: number) =>
       new Promise((answer) => {
         const receipt = (n: number) => ({ ...busReceipts.rows[0], satellite_id: n, canonical_name: `object ${n}` });
@@ -87,7 +90,7 @@ let address: string;
 function Shell() {
   go = useNavigate();
   const at = useLocation();
-  address = at.pathname + at.search;
+  address = at.pathname + at.search + at.hash;
   return (
     <Routes>
       <Route path="/conflicts" element={<Conflicts />} />
@@ -262,7 +265,7 @@ describe("a row of the review queue", () => {
 /** The board and the cohort opened from it are one page, so they share an address. */
 describe("the bus leaderboard", () => {
   beforeEach(() => {
-    Object.assign(asked, { boards: [], details: [], wait: false, receipts: [] });
+    Object.assign(asked, { boards: [], details: [], wait: false, receipts: [], board: {}, detail: {} });
     window.scrollTo = () => {};
     window.matchMedia = (() => ({ matches: true })) as unknown as typeof window.matchMedia;
   });
@@ -384,6 +387,112 @@ describe("the bus leaderboard", () => {
     expect(asked.details[asked.details.length - 1]).toEqual(["a2100", undefined]);
     await press("Next");
     expect(asked.details[asked.details.length - 1]).toEqual(["a2100", undefined]);
+  });
+
+  it("has every part of a cohort for whoever asks: the largest fifteen stand there first", async () => {
+    const panel = () => all(".panel").find((p) => p.querySelector(".panel__title")!.textContent === "Bus models")!;
+    const listed = () => [panel().querySelectorAll("tbody tr").length, panel().querySelector(".panel__meta")!.textContent];
+    const parts = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({ slug: `b-${i}`, name: `B ${i}`, fleet_total: 99 - i, fleet_on_orbit: 1 }));
+    asked.detail = { constituents: parts(15) };
+    await open("/buses/spx");
+    expect(listed()).toEqual([15, "largest fleet first"]);
+    expect(panel().textContent).not.toContain("Show");
+    asked.detail = { constituents: parts(86) };
+    await navigate("/buses/lm");
+    expect(listed()).toEqual([15, "the 15 with the largest fleets, of 86"]);
+    await press("Show all 86");
+    expect(listed()).toEqual([86, "largest fleet first"]);
+    await press("Show the first 15");
+    expect(listed()[0]).toBe(15);
+  });
+
+  it("says what is known of a cohort's lifetimes", async () => {
+    const told = async (figures: object) => {
+      const { benchmark } = Object.values(busDetail as unknown as Record<string, { benchmark: object }>)[0];
+      asked.detail = { benchmark: { ...benchmark, ...figures } };
+      await navigate(`/buses/c-${asked.details.length}`);
+      return all(".view > .stack .stat")[3].querySelector(".stat__sub")!.textContent;
+    };
+    await open("/buses");
+    expect(await told({ median_lifetime_years: 12.25, decayed_count: 4 })).toBe("median life 12.3 yrs");
+    // half of the fleet had come down, over the words "no decayed cohort"
+    expect(await told({ median_lifetime_years: null, decayed_count: 1, decayed_share_pct: 50 })).toBe("no lifetime on record");
+    expect(await told({ median_lifetime_years: null, decayed_count: 0, decayed_share_pct: 0 })).toBe("none has decayed");
+  });
+
+  /** The number of a fleet opened a page of raw JSON in a new tab. */
+  describe("the satellites behind a number", () => {
+    const come = () => act(async () => asked.receipts.splice(0).forEach((answer) => answer()));
+    const metric = () => all(".tab.is-active").map((t) => t.textContent)[0];
+    const json = () => all("a").find((a) => a.textContent === "as JSON")?.getAttribute("href");
+    const number = () => host.querySelector<HTMLElement>(".stat .receipt-link")!;
+    const focused = () => document.activeElement!.textContent;
+
+    it("are where the board's number leads, once nothing above them moves any more", async () => {
+      await open("/buses?q=space");
+      asked.wait = "history";
+      await act(async () => host.querySelector<HTMLElement>("tbody .receipt-link")!.click());
+      expect(address).toBe("/buses/cohort-1?q=space&kind=manufacturer#receipts");
+      await come();
+      expect(focused()).not.toBe("Receipts");
+      asked.wait = "";
+      await navigate(-1);
+      await act(async () => host.querySelector<HTMLElement>("tbody .receipt-link")!.click());
+      await come();
+      expect(focused()).toBe("Receipts");
+    });
+
+    it("are where the page's own numbers lead, whatever was open there", async () => {
+      await open("/buses/spx?kind=manufacturer");
+      await come();
+      expect(focused()).not.toBe("Receipts"); // nobody has asked for them
+      await press("Next");
+      await press("Lifetime");
+      await come();
+      expect([metric(), json()]).toEqual(["Lifetime", "/api/buses/spx/provenance?metric=lifetime&kind=manufacturer"]);
+      await act(async () => number().click());
+      await come();
+      expect([address, metric(), focused()]).toEqual(["/buses/spx?kind=manufacturer#receipts", "Fleet", "Receipts"]);
+      expect(json()).toBe("/api/buses/spx/provenance?metric=fleet&kind=manufacturer");
+      // once more, from another place of the same page
+      await press("Time to operational");
+      number().focus();
+      await act(async () => number().click());
+      await come();
+      expect([metric(), focused()]).toEqual(["Fleet", "Receipts"]);
+    });
+
+    it("are not there for a cohort that only the archive has", async () => {
+      const retired = { is_retired: true, last_published_month: "2026-08-01", methodology_version: "1.6", explanation: "x" };
+      asked.detail = { retired, provenance: null };
+      await open("/buses/saman?kind=bus");
+      expect(titles()).not.toContain("Receipts");
+      expect(number()).toBeNull();
+      expect(asked.receipts).toEqual([]);
+    });
+  });
+
+  it("says why a search has found a maker, and what the other board has for one that finds none", async () => {
+    const state = () => host.querySelector(".state")!;
+    const row = { ...busBoard.manufacturer.rows[0], slug: "hec", name: "HEC", manufacturer_country: "US" };
+    asked.board = { rows: [{ ...row, found_as: "Hughes Electronics Corp." }], total: 1 };
+    await open("/buses?q=hughes");
+    expect(host.querySelector("tbody td")!.textContent).toBe("HEC · Hughes Electronics Corp. · US");
+    asked.board = { rows: [], total: 0, elsewhere: { group: "bus", total: 7 } };
+    await navigate("/buses?q=A2100&min=25");
+    expect(state().querySelector(".state__title")!.textContent).toBe("No manufacturer matches A2100");
+    expect(state().querySelector("a")!.textContent).toBe("7 bus models do");
+    asked.board = {};
+    await act(async () => state().querySelector("a")!.click());
+    expect(address).toBe("/buses?kind=bus&min=25&q=A2100");
+    expect(lastBoard()).toEqual(["bus", "fleet", "desc", 1, "A2100", 0]);
+    asked.board = { ...busBoard.bus, rows: [], total: 0, elsewhere: { group: "manufacturer", total: 1 } };
+    await navigate("/buses?kind=bus&q=hughes");
+    expect(state().textContent).toBe("No bus model matches hughes1 manufacturer does");
+    asked.board = { rows: [], total: 0, elsewhere: { group: "bus", total: 0 } };
+    await navigate("/buses?q=nowhere");
+    expect(state().textContent).toBe("No manufacturer matches nowhereTry a part of the name, or clear the search.");
   });
 
   it("starts a column in its own direction and turns it around on the second click", async () => {

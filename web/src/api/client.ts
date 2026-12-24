@@ -843,11 +843,11 @@ export function getBuses(
 }
 
 export function getBus(slug: string, kind?: BusGroup): Promise<BusDetail> {
-  if (MOCK) {
-    const d = busDetailMap[slug];
-    if (!d) return Promise.reject(new ApiError("no manufacturer or bus with that slug", 404));
-    return delay(d);
+  // the API has the methodology under the address that a cohort of that name would have
+  if (slug === "methodology" || (MOCK && !busDetailMap[slug])) {
+    return Promise.reject(new ApiError(`404 no manufacturer or bus with that slug for /buses/${slug}`, 404));
   }
+  if (MOCK) return delay(busDetailMap[slug]);
   const params: Record<string, string | number> = {};
   if (kind) params.kind = kind;
   return realGet<BusDetail>(`/buses/${slug}`, params);

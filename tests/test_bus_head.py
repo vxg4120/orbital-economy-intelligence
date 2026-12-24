@@ -73,6 +73,31 @@ def test_a_page_is_called_what_it_is_about():
                                        "Cubesat 3U")
 
 
+def test_a_maker_that_nobody_names_is_no_company():
+    """GCAT files what it does not know the maker of under "Unknown (US)"."""
+    row = _maker(name="Unknown (US)", full_name=None)
+    head = bus_head.head(row, ORIGIN, SITE)
+    # web/src/seo.ts busTitle writes the same (web/src/__tests__/seo.test.ts)
+    assert head.title == "Unknown (US) · Satellites without a named maker · Orbital Economy Terminal"
+    assert bus_head.lead(row) == ("1,194 cataloged payloads whose maker GCAT lists as unknown "
+                                  "(United States): 6 active and 150 still in orbit.")
+    assert bus_head.lead(_maker(name="Unknown", full_name=None, manufacturer_country=None)
+                         ).startswith("1,194 cataloged payloads whose maker GCAT lists as unknown: 6 ")
+    assert "about" not in head.jsonld
+    assert (head.card.status, head.card.line) == ("Satellites without a named maker", "United States")
+    for name in ("Unknown (US)", "Unknown (I-EU)", "Unknown"):
+        assert buses.unnamed(name), name
+    for name in ("Unknown Worlds", "The Unknown (US)", "UNK", "", None):
+        assert not buses.unnamed(name), name
+
+
+def test_a_model_is_by_no_maker_that_nobody_names():
+    for many in (1, 3):
+        row = _bus(name="Adv ORION", primary_manufacturer="Unknown (US)", manufacturer_count=many)
+        assert bus_head.lead(row).startswith("Adv ORION is a satellite bus, with 1,536 ")
+        assert bus_head.head(row, ORIGIN, SITE).card.line == ""
+
+
 @pytest.mark.parametrize("row, said", [
     (_maker(), "HEC (Hughes Electronics Corp., United States) built 1,194 cataloged payloads: 6 "
                "active and 150 still in orbit."),
@@ -131,6 +156,11 @@ def test_a_reader_without_script_gets_the_figures_and_the_way_on():
     assert '<a href="/buses?kind=bus">Every bus model</a>' in body
     alone = bus_head.head(_bus(), ORIGIN, SITE).body
     assert "<h2>" not in alone and "its own page" not in alone
+    # a size of cubesat has some 270 makers
+    for makers, said in ((15, None), (16, "These are the 15 with the largest fleets, of 16.")):
+        body = bus_head.head(_bus(parts=[maker] * makers), ORIGIN, SITE).body
+        assert body.count(">Planet</a>") == 15 and ("largest" in body) == bool(said)
+        assert said is None or f"</ul>\n<p>{said}</p>" in body
     # 29 slugs are those of a company and of a bus
     body = bus_head.head(_maker(other={"slug": "hec", "name": "HE&C"}), ORIGIN, SITE).body
     assert ('<p>The bus model <a href="/buses/hec?kind=bus">HE&amp;C</a> has its own page.</p>'
@@ -220,6 +250,24 @@ def test_the_head_says_which_address_it_was_written_for():
 # ---- against a database ---------------------------------------------------------------------
 
 
+def _satellite(cur, norad, maker, name, bus, model, status):
+    cur.execute("INSERT INTO satellite (norad_id, canonical_name, object_type) VALUES "
+                "(%s, %s, 'PAYLOAD') RETURNING satellite_id", (norad, f"TEST {norad}"))
+    sat = cur.fetchone()
+    sat = sat["satellite_id"] if isinstance(sat, dict) else sat[0]
+    cur.execute("INSERT INTO satellite_status_history (satellite_id, canonical_status, "
+                "observed_at, source) VALUES (%s, %s, now(), 'satcat')", (sat, status))
+    cur.execute(
+        "INSERT INTO satellite_bus (satellite_id, bus_raw, bus_model, bus_slug, "
+        "manufacturer_raw, manufacturer_code, manufacturer_codes, manufacturer_org_name, "
+        "manufacturer_group_code, manufacturer_name, manufacturer_slug, "
+        "manufacturer_country, rollup_source, source_key, ingest_run_id) VALUES "
+        "(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'Testland', 'leaf', %s, "
+        "(SELECT max(ingest_run_id) FROM ingest_run))",
+        (sat, model, model, bus, *[maker.upper()] * 2, [maker.upper()], name, maker.upper(),
+         name, maker, f"S{norad}"))
+
+
 @pytest.fixture
 def world(db_conn):
     """Satellites 1 to 5 of ZZ Works (its full name in GCAT's list) on the bus "ZZ Star", the sixth
@@ -235,19 +283,7 @@ def world(db_conn):
                 ("zzw", "ZZ Works", "zz-star", "ZZ Star", "DECAYED"),
                 ("zzw", "ZZ Works", "zzw", "ZZW", "INACTIVE"),
                 ("zzo", "ZZ Other", "zz-star", "ZZ Star", "ACTIVE"))):
-            cur.execute("INSERT INTO satellite (norad_id, canonical_name, object_type) VALUES "
-                        "(%s, %s, 'PAYLOAD') RETURNING satellite_id", (990000700 + i, f"TEST {i}"))
-            sat = cur.fetchone()[0]
-            cur.execute("INSERT INTO satellite_status_history (satellite_id, canonical_status, "
-                        "observed_at, source) VALUES (%s, %s, now(), 'satcat')", (sat, status))
-            cur.execute(
-                "INSERT INTO satellite_bus (satellite_id, bus_raw, bus_model, bus_slug, "
-                "manufacturer_raw, manufacturer_code, manufacturer_codes, manufacturer_org_name, "
-                "manufacturer_group_code, manufacturer_name, manufacturer_slug, "
-                "manufacturer_country, rollup_source, source_key, ingest_run_id) VALUES "
-                "(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'Testland', 'leaf', %s, %s)",
-                (sat, model, model, bus, *[maker.upper()] * 2, [maker.upper()], name, maker.upper(),
-                 name, maker, f"S{990000700 + i}", run))
+            _satellite(cur, 990000700 + i, maker, name, bus, model, status)
         cur.execute("INSERT INTO benchmark_slug_alias (kind, old_slug, new_slug, reason) VALUES "
                     "('bus', 'zz-old-star', 'zz-star', 'test')")
         for kind, slug, name, figures in (
@@ -334,6 +370,11 @@ def test_what_a_maker_builds_and_who_builds_a_model(world):
 
     assert parts("zzw") == [("ZZ Star", 5, 4), ("ZZW", 1, 1)]
     assert parts("zz-star") == [("ZZ Works", 5, 4), ("ZZ Other", 1, 1)]
+    # the page says how many there are and shows them all when asked, so none is left out here
+    with world.cursor() as cur:
+        for i in range(16):
+            _satellite(cur, 990000710 + i, "zzw", "ZZ Works", f"zz-{i}", f"ZZ {i}", "ACTIVE")
+    assert len(parts("zzw")) == 18
 
 
 @pytest.mark.db
@@ -377,6 +418,36 @@ def test_a_company_has_its_full_name_where_that_says_more(world):
         assert buses.full_name(cur, {"manufacturer_group_code": "ZZW", "name": "ZZ by hand"}) is None
         assert buses.full_name(cur, {"manufacturer_group_code": "ZZNO", "name": "ZZ No"}) is None
         assert buses.full_name(cur, {"name": "ZZ Star"}) is None
+    assert full("Unknown maker (US)", "Unknown (US)") is None  # GCAT's word for nobody
+
+
+@pytest.mark.db
+def test_the_board_finds_a_maker_by_its_name_in_full(world):
+    """It lists GCAT's short names, "HEC", and whoever looked for Hughes found nothing."""
+    def board(q, group="manufacturer", min_n=1):
+        found = buses.leaderboard_rows(world, group, "fleet", min_n, 50, 0, q)
+        assert found["total"] == len(found["rows"])
+        return [(r["name"], r.get("found_as")) for r in found["rows"]], found["elsewhere"]
+
+    works = [("ZZ Works", "ZZ Satellite Works of Test City")]
+    assert board("works of test CITY ") == (works, None)
+    # where the short name shows why it is there, no other is given
+    assert board("zz works") == ([("ZZ Works", None)], None)
+    assert ("ZZ Works", None) in board("zz ")[0]
+    assert board("works of test city", min_n=7) == ([], {"group": "bus", "total": 0})
+    # what the other board has
+    assert board("zz star") == ([], {"group": "bus", "total": 1})
+    assert board("works of test city", "bus") == ([], {"group": "manufacturer", "total": 1})
+    assert board("zz nowhere") == ([], {"group": "bus", "total": 0})
+    assert board("works_of") == board("works%of") == ([], {"group": "bus", "total": 0})
+    whole = buses.leaderboard_rows(world, "manufacturer", "fleet", 10**6, 50, 0, " ")
+    assert (whole["rows"], whole["elsewhere"]) == ([], None)  # nobody has searched
+    # in English, where the pages have an English name for it
+    with world.cursor() as cur:
+        cur.execute("UPDATE raw_gcat_orgs SET name = 'Zhongguo Weixing Wangluo Jituan YG' "
+                    "WHERE code = 'ZZW'")
+    assert board("satellite network gr") == ([("ZZ Works", "China Satellite Network Group")], None)
+    assert board("wangluo") == ([("ZZ Works", "Zhongguo Weixing Wangluo Jituan YG")], None)
 
 
 @pytest.mark.db

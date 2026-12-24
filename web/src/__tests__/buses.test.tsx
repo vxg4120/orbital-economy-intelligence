@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { StaticRouter } from "react-router-dom/server";
+import { getBus } from "../api/client";
 import { BusPage, MethodologyPanel, MonthlyRecord, ReceiptsCohort, ReceiptsTable } from "../views/Buses";
 import type { BusDetail, BusMethodology, BusProvenanceResponse, BusSnapshot } from "../api/types";
 import detailFixture from "../api/fixtures/bus_detail.json";
@@ -105,6 +106,11 @@ describe("BusPage", () => {
     expect(head({ full_name: full })).toContain("<span>Space Exploration Technologies &amp; Co</span>");
     expect(head({ full_name: null })).toBe(head({}));
   });
+  it("says of a maker that nobody names that it is no company", () => {
+    const named = (name: string) => head({ benchmark: { ...spacex.benchmark, name } });
+    expect(named("Unknown (US)")).toContain("GCAT lists the maker of these satellites as unknown.");
+    expect(named("Unknown Worlds")).not.toContain("GCAT lists");
+  });
   it("leads to what else has its slug", () => {
     expect(head({})).not.toContain("its own page");
     const other = { slug: "spx", name: "SPX", fleet_total: 3 };
@@ -115,6 +121,18 @@ describe("BusPage", () => {
       'The manufacturer <a href="/buses/spx?kind=manufacturer">SPX</a> has its own page.',
     );
   });
+});
+
+/** The API has the methodology at /api/buses/methodology, and its page fell over that. */
+it("has no cohort by the name of methodology", async () => {
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  try {
+    await expect(getBus("methodology")).rejects.toMatchObject({ status: 404, message: /^404 / });
+    expect(fetch).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 describe("MethodologyPanel", () => {

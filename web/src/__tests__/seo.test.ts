@@ -122,6 +122,14 @@ describe("entity titles", () => {
     // api/bus_head.py bus_title writes the same (tests/test_bus_head.py)
     expect(busTitle("HEC", "manufacturer")).toBe("HEC · Satellite manufacturer · Orbital Economy Terminal");
     expect(busTitle("Cubesat 3U", "bus")).toBe("Cubesat 3U · Satellite bus · Orbital Economy Terminal");
+    // GCAT's placeholders for a maker that it does not know
+    for (const name of ["Unknown (US)", "Unknown (I-EU)", "Unknown"]) {
+      expect(busTitle(name, "manufacturer")).toBe(
+        `${name} · Satellites without a named maker · Orbital Economy Terminal`,
+      );
+    }
+    expect(busTitle("Unknown Worlds", "manufacturer")).toContain("· Satellite manufacturer ·");
+    expect(busTitle("Unknown (US)", "bus")).toContain("· Satellite bus ·");
   });
   it("dates a night in full", () => {
     // api/nights_head.py night_title writes the same (tests/test_nights.py)

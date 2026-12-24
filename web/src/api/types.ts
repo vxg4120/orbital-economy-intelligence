@@ -602,6 +602,8 @@ export interface BusRow {
   slug: string;
   name: string;
   manufacturer_country?: string | null; // manufacturer rows
+  /** manufacturer rows of a search: the longer name that it found, "Hughes …" for HEC */
+  found_as?: string | null;
   org_count?: number;
   bus_model_count?: number;
   primary_manufacturer?: string | null; // bus rows
@@ -630,6 +632,8 @@ export interface BusesResponse extends Paginated<BusRow> {
   sort: string;
   dir?: "asc" | "desc"; // the direction actually applied (the key's natural one when unsent)
   min_n: number;
+  /** for a search that finds nothing: how many the other board has */
+  elsewhere?: { group: BusGroup; total: number } | null;
 }
 
 /* ---- GET /api/buses/{slug} ---- */

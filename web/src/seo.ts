@@ -188,11 +188,15 @@ export function operatorTitle(catalogName: string, operatorClass: string | null)
     : `${name} · Satellite operator · ${SITE_NAME}`;
 }
 
+/** GCAT's placeholder for a maker that it does not know, "Unknown (US)", which stands among the
+ *  makers and is none. api/routers/buses.py unnamed asks the same. */
+export const isUnnamed = (maker: string): boolean => /^Unknown( \([\w-]+\))?$/.test(maker);
+
 /** The tab title of a company that builds satellites, or of a satellite bus; api/bus_head.py
  *  bus_title writes the same string. */
 export function busTitle(name: string, kind: "manufacturer" | "bus"): string {
-  const what = kind === "manufacturer" ? "Satellite manufacturer" : "Satellite bus";
-  return `${name} · ${what} · ${SITE_NAME}`;
+  const maker = isUnnamed(name) ? "Satellites without a named maker" : "Satellite manufacturer";
+  return `${name} · ${kind === "manufacturer" ? maker : "Satellite bus"} · ${SITE_NAME}`;
 }
 
 /** The tab title of a night; api/nights_head.py night_title writes the same string. */

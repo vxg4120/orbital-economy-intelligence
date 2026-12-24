@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   getBus,
   getBusHistory,
@@ -17,10 +17,12 @@ import type {
 } from "../api/types";
 import { useApi } from "../hooks/useApi";
 import { useListParams, writeList } from "../hooks/useListParams";
+import { useRevealDetail } from "../hooks/useRevealDetail";
 import { useSearchBox } from "../hooks/useSearchBox";
-import { busTitle, useDocumentTitle } from "../seo";
+import { busTitle, isUnnamed, useDocumentTitle } from "../seo";
 import { fmtDate, fmtInt, fmtNum, fmtPct } from "../lib/format";
 import { naturalDir } from "../lib/busSort";
+import { plural } from "../lib/stories";
 import { Panel } from "../components/Panel";
 import { Cell, DataTable, Pager, pastTheEnd, type Column, type SortSpec } from "../components/DataTable";
 import { Name } from "../components/Name";
@@ -56,6 +58,9 @@ const BOARD = {
 /** Why no cohort has a disposal rate (methodology 5.6). */
 const NO_DISPOSAL_VERDICT =
   "No disposal verdict before July 2031: a satellite is judged once five years have passed since it was last seen active, and the status history here starts in July 2026";
+
+/** Where a cohort's page has the satellites behind its numbers. */
+const RECEIPTS = "#receipts";
 
 /** "n of m observed" caption for a behavior metric, so no number hides its denominator. */
 function nOf(n: number, of: number): string {
@@ -102,11 +107,13 @@ export function Buses() {
   const onSort = (key: string) => list.sortBy(key.replace("sort:", "") as typeof sort);
   // The other board, from its first page in its natural order. An open cohort belongs to the board
   // it was picked from (its slug may name nothing on the other), so it closes; Back opens it again.
-  const pickGroup = (g: BusGroup) => {
-    if (g === group) return;
+  const boardOf = (g: BusGroup) => {
     const filters = { ...list.filters, kind: g };
     const at = writeList({ page: 1, sort: "fleet", dir: "desc", q, filters }, BOARD).toString();
-    navigate(at ? `/buses?${at}` : "/buses");
+    return at ? `/buses?${at}` : "/buses";
+  };
+  const pickGroup = (g: BusGroup) => {
+    if (g !== group) navigate(boardOf(g));
   };
 
   // The columns read the group from the board itself (BusesResponse.group), not from the toggle,
@@ -120,6 +127,12 @@ export function Buses() {
       render: (r) => (
         <span>
           <span className="mono-hi">{r.name}</span>
+          {r.found_as ? (
+            <span className="name-note muted">
+              <span className="name-note__dot"> · </span>
+              {r.found_as}
+            </span>
+          ) : null}
           {g === "manufacturer" && r.manufacturer_country ? (
             <span className="name-note muted">
               <span className="name-note__dot"> · </span>
@@ -141,16 +154,14 @@ export function Buses() {
       num: true,
       sortable: true,
       render: (r) => (
-        <a
+        <Link
           className="receipt-link"
-          href={`/api/buses/${r.slug}/provenance?metric=fleet&kind=${g}`}
-          target="_blank"
-          rel="noreferrer"
+          to={list.href(`/buses/${r.slug}`, { kind: g }) + RECEIPTS}
           onClick={(e) => e.stopPropagation()}
-          title={`Reconciles against ${fmtInt(r.fleet_total)} receipt rows, one per satellite · role=prime`}
+          title="The satellites behind this number"
         >
           {fmtInt(r.fleet_total)}
-        </a>
+        </Link>
       ),
     },
     { key: "sort:on_orbit", header: "On-orbit", num: true, sortable: true, render: (r) => fmtInt(r.fleet_on_orbit) },
@@ -336,16 +347,25 @@ export function Buses() {
                   title={
                     searching ? (
                       <>
-                        No cohorts match <q className="state__q">{q.trim()}</q>
+                        No {data.group === "bus" ? "bus model" : "manufacturer"} matches{" "}
+                        <q className="state__q">{q.trim()}</q>
                       </>
                     ) : (
                       "No cohorts at this floor"
                     )
                   }
                   message={
-                    searching
-                      ? "Try a manufacturer or bus-model name, or clear the search."
-                      : "Lower the cohort floor to see smaller fleets."
+                    !searching ? (
+                      "Lower the cohort floor to see smaller fleets."
+                    ) : data.elsewhere?.total ? (
+                      <Link to={boardOf(data.elsewhere.group)}>
+                        {data.elsewhere.group === "bus"
+                          ? plural(data.elsewhere.total, "bus model does", "bus models do")
+                          : plural(data.elsewhere.total, "manufacturer does", "manufacturers do")}
+                      </Link>
+                    ) : (
+                      "Try a part of the name, or clear the search."
+                    )
                   }
                 />
               ) : (
@@ -362,13 +382,16 @@ export function Buses() {
                 />
               )}
               {data.total > 0 ? (
-                <Pager
-                  offset={offset}
-                  limit={LIMIT}
-                  total={data.total}
-                  shown={board.loading ? undefined : data.rows.length}
-                  onOffset={list.setOffset}
-                />
+                <>
+                  <Pager
+                    offset={offset}
+                    limit={LIMIT}
+                    total={data.total}
+                    shown={board.loading ? undefined : data.rows.length}
+                    onOffset={list.setOffset}
+                  />
+                  <p className="hint panel__lead">§ leads to the satellites behind a number.</p>
+                </>
               ) : null}
             </>
           )}
@@ -436,6 +459,11 @@ export function BusPage({
             last, measured from public orbit data. The methodology at the end of the page defines
             every figure.
           </p>
+          {b && its === "manufacturer" && isUnnamed(b.name) ? (
+            <p className="idhead__note">
+              GCAT lists the maker of these satellites as unknown. All they share is the country.
+            </p>
+          ) : null}
           {other ? (
             <p className="idhead__note">
               The {other.kind === "bus" ? "bus model" : "manufacturer"}{" "}
@@ -467,8 +495,29 @@ function BusAhead() {
   );
 }
 
+/** How many of a cohort's parts are listed before anybody asks for the rest. */
+const PARTS_SHOWN = 15;
+
 function BusDetailPanel({ detail, slug }: { detail: BusDetail; slug: string }) {
   const b = detail.benchmark;
+  const [allParts, setAllParts] = useState(false);
+  const parts = detail.constituents;
+  const [receipts, setReceipts] = useState(FLEET);
+  const { search } = useLocation();
+  /** A number that leads to the satellites behind it. Nothing has them for a retired cohort. */
+  const traced = (metric: string, value: string) =>
+    retired ? (
+      value
+    ) : (
+      <Link
+        className="receipt-link"
+        to={{ search, hash: RECEIPTS }}
+        onClick={() => setReceipts({ metric, offset: 0 })}
+        title="The satellites behind this number"
+      >
+        {value}
+      </Link>
+    );
   // A retired cohort has no live provenance: it is served from its archived snapshot, so every
   // section that reads live receipts is skipped rather than rendered against nothing.
   const retired = detail.retired ?? null;
@@ -500,17 +549,7 @@ function BusDetailPanel({ detail, slug }: { detail: BusDetail; slug: string }) {
         <StatTile
           lead
           label="Fleet"
-          value={
-            <a
-              className="receipt-link"
-              href={`/api/buses/${slug}/provenance?metric=fleet&kind=${detail.kind}`}
-              target="_blank"
-              rel="noreferrer"
-              title={`Reconciles against ${fmtInt(b.fleet_total)} receipt rows, one per satellite`}
-            >
-              {fmtInt(b.fleet_total)}
-            </a>
-          }
+          value={traced("fleet", fmtInt(b.fleet_total))}
           sub={
             <>
               on-orbit <span className="num">{fmtInt(b.fleet_on_orbit)}</span> · active{" "}
@@ -529,12 +568,20 @@ function BusDetailPanel({ detail, slug }: { detail: BusDetail; slug: string }) {
         />
         <StatTile
           label="Time to operational"
-          value={b.median_days_to_operational !== null ? `${fmtNum(b.median_days_to_operational, 0)} d` : "no data"}
+          value={
+            b.median_days_to_operational !== null
+              ? traced("tto", `${fmtNum(b.median_days_to_operational, 0)} d`)
+              : "no data"
+          }
           sub={nOf(b.tto_n, b.fleet_total)}
         />
         <StatTile
           label="Station-keeping share"
-          value={b.station_keeping_share_pct !== null ? fmtPct(b.station_keeping_share_pct) : "no data"}
+          value={
+            b.station_keeping_share_pct !== null
+              ? traced("station_keeping", fmtPct(b.station_keeping_share_pct))
+              : "no data"
+          }
           sub={
             <>
               {nOf(b.sk_n, b.fleet_total)}
@@ -554,8 +601,10 @@ function BusDetailPanel({ detail, slug }: { detail: BusDetail; slug: string }) {
               <>
                 median life <span className="num">{fmtNum(b.median_lifetime_years, 1)} yrs</span>
               </>
+            ) : b.decayed_count || b.decayed_share_pct ? (
+              "no lifetime on record"
             ) : (
-              "no decayed cohort"
+              "none has decayed"
             )
           }
         />
@@ -564,10 +613,14 @@ function BusDetailPanel({ detail, slug }: { detail: BusDetail; slug: string }) {
       <div className="grid grid--2">
         <Panel
           title={detail.kind === "manufacturer" ? "Bus models" : "Manufacturers"}
-          meta="constituents"
+          meta={
+            parts.length > PARTS_SHOWN && !allParts
+              ? `the ${PARTS_SHOWN} with the largest fleets, of ${fmtInt(parts.length)}`
+              : "largest fleet first"
+          }
           flush
         >
-          {detail.constituents.length === 0 ? (
+          {parts.length === 0 ? (
             <EmptyState title="No constituents attributed" />
           ) : (
             <div className="table-wrap">
@@ -580,7 +633,7 @@ function BusDetailPanel({ detail, slug }: { detail: BusDetail; slug: string }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {detail.constituents.map((c) => (
+                  {(allParts ? parts : parts.slice(0, PARTS_SHOWN)).map((c) => (
                     <tr key={c.slug ?? "none"}>
                       <td>
                         {c.slug ? (
@@ -602,6 +655,18 @@ function BusDetailPanel({ detail, slug }: { detail: BusDetail; slug: string }) {
               </table>
             </div>
           )}
+          {parts.length > PARTS_SHOWN ? (
+            <div className="panel__lead">
+              <button
+                type="button"
+                className="chip chip--clear"
+                aria-expanded={allParts}
+                onClick={() => setAllParts((all) => !all)}
+              >
+                {allParts ? `Show the first ${PARTS_SHOWN}` : `Show all ${fmtInt(parts.length)}`}
+              </button>
+            </div>
+          ) : null}
           {detail.orgs.length > 0 ? (
             <div className="panel__body" style={{ borderTop: "1px solid var(--rule)" }}>
               <span className="label">Constituent GCAT orgs</span>
@@ -726,7 +791,15 @@ function BusDetailPanel({ detail, slug }: { detail: BusDetail; slug: string }) {
         </Panel>
       </div>
 
-      <ReceiptsPanel slug={slug} kind={detail.kind} />
+      {retired ? null : (
+        <ReceiptsPanel
+          slug={slug}
+          kind={detail.kind}
+          at={receipts}
+          onAt={setReceipts}
+          settled={!history.loading}
+        />
+      )}
     </div>
   );
 }
@@ -778,6 +851,13 @@ export function MonthlyRecord({ snapshots }: { snapshots: BusSnapshot[] }) {
     </>
   );
 }
+
+/** Which receipts are open: the satellites behind one figure, from this row on. */
+interface ReceiptsAt {
+  metric: string;
+  offset: number;
+}
+const FLEET: ReceiptsAt = { metric: "fleet", offset: 0 };
 
 /** `value` heads the column of each satellite's own figure. The fleet's is the status, which has a
     column already. */
@@ -849,21 +929,46 @@ export function ReceiptsTable({ metric, rows }: { metric: string; rows: BusRecei
   );
 }
 
-/** The receipts: per-satellite rows behind one headline metric, straight from the API. */
-function ReceiptsPanel({ slug, kind }: { slug: string; kind: BusGroup }) {
-  const [metric, setMetric] = useState("fleet");
-  const [offset, setOffset] = useState(0);
+/** The receipts: per-satellite rows behind one headline metric, straight from the API. A number that
+    leads here opens them at that metric. */
+function ReceiptsPanel({
+  slug,
+  kind,
+  at: { metric, offset },
+  onAt,
+  settled,
+}: {
+  slug: string;
+  kind: BusGroup;
+  at: ReceiptsAt;
+  onAt: (at: ReceiptsAt) => void;
+  /** whether the panels above have what they show, and will not push this one down */
+  settled: boolean;
+}) {
   const limit = 15;
   const receipts = useApi(
     () => getBusProvenance(slug, metric, kind, limit, offset),
     [slug, kind, metric, offset],
     { keep: true, keepKey: [slug, kind, metric].join(" ") },
   );
+  const { hash } = useLocation();
+  const heading = useRevealDetail({
+    id: hash === RECEIPTS ? slug : null,
+    ready: settled && !receipts.loading,
+  });
 
   return (
     <Panel
       title="Receipts"
-      meta="every number traces to source rows"
+      heading={heading}
+      meta={
+        <>
+          every number traces to source rows ·{" "}
+          <a href={`/api/buses/${slug}/provenance?metric=${metric}&kind=${kind}`} target="_blank" rel="noreferrer">
+            as JSON
+          </a>
+        </>
+      }
       flush
     >
       <div className="review-filters">
@@ -874,10 +979,7 @@ function ReceiptsPanel({ slug, kind }: { slug: string; kind: BusGroup }) {
               type="button"
               className={`tab${metric === m.key ? " is-active" : ""}`}
               aria-pressed={metric === m.key}
-              onClick={() => {
-                setMetric(m.key);
-                setOffset(0);
-              }}
+              onClick={() => onAt({ metric: m.key, offset: 0 })}
             >
               {m.label}
             </button>
@@ -894,7 +996,7 @@ function ReceiptsPanel({ slug, kind }: { slug: string; kind: BusGroup }) {
               limit={limit}
               total={data.total}
               shown={receipts.loading ? undefined : data.rows.length}
-              onOffset={setOffset}
+              onOffset={(next) => onAt({ metric, offset: next })}
             />
           </>
         )}

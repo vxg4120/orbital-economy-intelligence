@@ -28,6 +28,9 @@ from api.seo import EntityHead
 
 PATH = "/buses"
 WHAT = {"manufacturer": "Satellite manufacturer", "bus": "Satellite bus"}
+# GCAT's "Unknown (US)" is on the board, and its page is about satellites and not about a company
+UNNAMED = "Satellites without a named maker"
+PARTS = 15  # of a maker's bus models, or of a bus model's makers
 DESCRIPTION_BUDGET = 160  # what a result snippet shows, as in api/entity_head.py
 _TAIL = "Lifetime, time to operational and station-keeping, from public catalogs."
 _SLUG = re.compile(r"[a-z0-9-]{1,100}")
@@ -71,9 +74,13 @@ def find(conn: psycopg.Connection, asked: tuple[str, str | None]) -> dict[str, A
 # ---- what it says ---------------------------------------------------------------------------
 
 
+def _what(name: str, kind: str) -> str:
+    return UNNAMED if kind == "manufacturer" and buses.unnamed(name) else WHAT[kind]
+
+
 def bus_title(name: str, kind: str, site_name: str) -> str:
     """web/src/seo.ts busTitle writes the same string."""
-    return f"{name} · {WHAT[kind]} · {site_name}"
+    return f"{name} · {_what(name, kind)} · {site_name}"
 
 
 def _month(archived: dict[str, Any]) -> str:
@@ -87,7 +94,7 @@ def _count(n: int, one: str, many: str) -> str:
 def _makers(figures: dict[str, Any]) -> str:
     """Who builds a bus. A size of cubesat is built by hundreds, and named after none of them."""
     first, many = figures.get("primary_manufacturer"), figures.get("manufacturer_count") or 0
-    if not first:
+    if not first or buses.unnamed(first):
         return ""
     return f"by {first}" if many < 2 else f"from {many:,} manufacturers, most often {first}"
 
@@ -96,14 +103,17 @@ def lead(row: dict[str, Any]) -> str:
     """Who or what it is, and its fleet."""
     figures = row["figures"]
     name, total = figures["name"], int(figures["fleet_total"])
-    fleet = (f"{_count(total, 'cataloged payload', 'cataloged payloads')}: "
-             f"{int(figures['fleet_active']):,} active and "
+    payloads = _count(total, "cataloged payload", "cataloged payloads")
+    fleet = (f"{int(figures['fleet_active']):,} active and "
              f"{int(figures['fleet_on_orbit']):,} still in orbit")
     if row["kind"] == "manufacturer":
         about = ", ".join(filter(None, (row["full_name"], figures.get("manufacturer_country"))))
-        said = f"{name}{f' ({about})' if about else ''} built {fleet}."
+        about = f" ({about})" if about else ""
+        said = (f"{payloads} whose maker GCAT lists as unknown{about}: {fleet}." if buses.unnamed(name)
+                else f"{name}{about} built {payloads}: {fleet}.")
     else:
-        said = f"{' '.join(filter(None, (name, 'is a satellite bus', _makers(figures))))}, with {fleet}."
+        said = (f"{' '.join(filter(None, (name, 'is a satellite bus', _makers(figures))))}, with "
+                f"{payloads}: {fleet}.")
     if row["archived"]:
         return (f"As last published in {_month(row['archived'])}, and no longer current: {said}")
     return said
@@ -152,9 +162,11 @@ def body(row: dict[str, Any]) -> str:
     parts = "".join(
         f'<li><a href="{escape(f"{PATH}/{part["slug"]}?kind={other}")}">{escape(part["name"])}</a>: '
         f"{_count(part['fleet_total'], 'payload', 'payloads')}, {part['fleet_on_orbit']:,} in orbit"
-        "</li>" for part in row["parts"])
+        "</li>" for part in row["parts"][:PARTS])
     if parts:
         parts = f"<h2>{'Bus models' if other == 'bus' else 'Manufacturers'}</h2>\n<ul>{parts}</ul>\n"
+    if len(row["parts"]) > PARTS:
+        parts += f"<p>These are the {PARTS} with the largest fleets, of {len(row['parts'])}.</p>\n"
     if namesake := row["other"]:
         parts += (f"<p>The {'bus model' if other == 'bus' else 'manufacturer'} "
                   f'<a href="{PATH}/{namesake["slug"]}?kind={other}">{escape(namesake["name"])}</a> '
@@ -170,6 +182,7 @@ def head(row: dict[str, Any], origin: str, site_name: str) -> EntityHead:
     name, url = figures["name"], origin + row["path"]
     title, description = bus_title(name, kind, site_name), bus_description(row)
     about: dict[str, Any] = {"@type": "Thing", "@id": f"{url}#bus", "name": name}
+    nobody = kind == "manufacturer" and buses.unnamed(name)
     if kind == "manufacturer":
         about |= {"@type": "Organization", "@id": f"{url}#organization"}
         if row["full_name"]:
@@ -182,11 +195,11 @@ def head(row: dict[str, Any], origin: str, site_name: str) -> EntityHead:
         "name": title,
         "description": description,
         "isPartOf": {"@id": f"{origin}/#website"},
-        "about": about,
+        **({} if nobody else {"about": about}),
     }
     return EntityHead(
         title, description, row["path"], ld, body=body(row), name=name,
         card=share_card.bus_card(
-            WHAT[kind], figures, full_name=row["full_name"],
+            _what(name, kind), figures, full_name=row["full_name"],
             makers=_makers(figures) if kind == "bus" else None,
             archived=_month(row["archived"]) if row["archived"] else None))
