@@ -340,7 +340,7 @@ def _not_found(shell: str, routes: Routes, marker: str = "") -> str:
 
 
 def _apply_text(shell: str, title: str, description: str) -> str:
-    out = _TITLE.sub(f"<title>{html.escape(title)}</title>", shell, count=1)
+    out = _TITLE.sub(lambda _m: f"<title>{html.escape(title)}</title>", shell, count=1)
     out = _set(out, "description", description)
     out = _set(out, "og:title", title)
     out = _set(out, "og:description", description)

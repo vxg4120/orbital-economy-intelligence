@@ -1,4 +1,5 @@
 import { lazy, type ComponentType, type LazyExoticComponent } from "react";
+import { whileHere } from "./leaving";
 import { loadNewVersion } from "./newVersion";
 
 /** A view whose script is fetched when it is opened, or before that by `load`. From then on it is
@@ -9,7 +10,7 @@ type Module = { default: ComponentType };
 
 export function lazyView(fetchView: () => Promise<ComponentType>): View {
   let ready: Module | undefined;
-  const load = () => fetchView().then((view) => (ready = { default: view }));
+  const load = () => whileHere(fetchView).then((view) => (ready = { default: view }));
   // React takes anything with a `then`, and calls it while it renders. This one answers at once, where
   // a promise would answer a moment later, and React would put the fallback in between.
   const atOnce = { then: (use: (m: Module) => void) => use(ready!) } as Promise<Module>;

@@ -3,6 +3,7 @@ import { StaticRouter } from "react-router-dom/server";
 import App from "./App";
 import { OPEN_LINK, toMiddle } from "./hooks/useRailScroll";
 import { fullDate } from "./lib/stories";
+import { watch } from "./lib/takeOver";
 import { FRAME_ASKS, PAGES } from "./pages";
 
 /* What a visitor sees before any script has run. The build calls firstPaints() (vite.config.ts) and
@@ -20,7 +21,8 @@ export interface FirstPaint {
   asks: string[];
   /** Where the page tells its name or its address, it says NAME, and the server puts it there. */
   html: string;
-  /** A line of script for when that stands: what the app does to the strip of views. */
+  /** Script for when that stands: it does to the strip of views what the app does, and keeps note of
+      what a visitor does until the app is there. */
   settle: string;
 }
 
@@ -56,7 +58,9 @@ export async function firstPaints(): Promise<FirstPaint[]> {
         // its own first: they are what the reader waits for
         asks: [...asks, ...FRAME_ASKS].map((ask) => `/api${ask}`),
         html: says ? html.replaceAll(says, NAME) : html,
-        settle: `(${toMiddle})(document.querySelector(".rail"),${JSON.stringify(OPEN_LINK)})`,
+        settle:
+          `(${toMiddle})(document.querySelector(".rail"),${JSON.stringify(OPEN_LINK)});` +
+          `(${watch})(document.getElementById("root"))`,
       };
     });
   } finally {

@@ -122,7 +122,7 @@ export function StarlinkChart({ s }: { s: StarlinkResponse }) {
       <div ref={ref} className="story-chart">
         {W > 0 ? (
           <>
-            <svg width={W} height={H1} role="img" aria-label={summary}>
+            <svg width={W} height={H1} viewBox={`0 0 ${W} ${H1}`} role="img" aria-label={summary}>
               {ticks1.map((t) => (
                 <g key={t}>
                   <line x1={mL} x2={W - mR} y1={y1(t)} y2={y1(t)} className="story-chart__grid" />
@@ -178,6 +178,7 @@ export function StarlinkChart({ s }: { s: StarlinkResponse }) {
             <svg
               width={W}
               height={H2}
+              viewBox={`0 0 ${W} ${H2}`}
               role="img"
               aria-label={`Starlink satellites launched and reentered per month, ${monthYear(
                 months[0].month,

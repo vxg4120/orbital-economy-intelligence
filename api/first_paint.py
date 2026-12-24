@@ -44,8 +44,8 @@ ROOT_END = "<!-- /prerender --></div></div>"
 # Where the drawing says what the page is about.
 NAME = "{name}"
 
-# Only where the app will run: index.html takes the class away in a browser without modules, which
-# keeps the text.
+# Only where the app will run: index.html gives the class to a browser that can read the app, and
+# any other keeps the text.
 _WITH_APP = 'if(document.documentElement.classList.contains("js"))'
 
 # What a link carries for whoever counts visits. No page looks at it.
@@ -118,9 +118,8 @@ def _drawing(first: dict[str, Any], name: str | None, sure: str) -> str:
             known = f"window.firstName={_literal(name)};"
         drawn = drawn.replace(NAME, html.escape(name or ""))
     return (
-        f"\n<script>{_WITH_APP}(function(root){{{known}root.dataset.drawn={_literal(sure)};"
-        f"root.innerHTML={_literal(drawn)};{first['settle']};"
-        "root.onclick=function(event){window.firstPress=event.target};"
+        f"\n<script>{_WITH_APP}(function(root){{{known}window.firstText=root.firstElementChild;"
+        f"root.dataset.drawn={_literal(sure)};root.innerHTML={_literal(drawn)};{first['settle']};"
         f"{_literal(first['scripts'])}.forEach(function(src){{"
         'var link=document.createElement("link");link.rel="modulepreload";'
         'link.crossOrigin="";link.href=src;document.head.append(link)})'

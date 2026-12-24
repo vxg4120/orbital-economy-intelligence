@@ -329,7 +329,7 @@ function OperatorAhead() {
         <StatTile label="On orbit" />
         <StatTile label="Active" />
       </div>
-      <Loading label="Loading operator" rows={12} />
+      <Loading label="Loading operator" rows={40} />
     </div>
   );
 }

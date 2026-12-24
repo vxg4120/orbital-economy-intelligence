@@ -1,6 +1,7 @@
 The site's two typefaces as static TrueType files, for the share cards (api/share_card.py). The
-pages load Fraunces from npm (web/package.json) as WOFF2 and leave the mono type to the reader's
-system. The server that draws the cards has neither, so each weight they use is cut out here.
+pages load Fraunces as WOFF2, its Latin letters from web/src/fonts and the others from npm, and leave
+the mono type to the reader's system. The server that draws the cards has neither, so each weight
+they use is cut out here.
 
 | File | Cut from | Setting |
 |---|---|---|

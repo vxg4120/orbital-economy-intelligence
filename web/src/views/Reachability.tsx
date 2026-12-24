@@ -361,6 +361,7 @@ export function Reachability() {
               onChange={(e) => setLatText(e.target.value)}
               placeholder="34.05"
               aria-label="Latitude in decimal degrees"
+              autoComplete="off"
             />
           </label>
           <label className="reach-coord">
@@ -375,6 +376,7 @@ export function Reachability() {
               onChange={(e) => setLonText(e.target.value)}
               placeholder="-118.24"
               aria-label="Longitude in decimal degrees"
+              autoComplete="off"
             />
           </label>
           <div className="reach-floor">

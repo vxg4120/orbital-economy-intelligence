@@ -11,7 +11,8 @@ import { readSession, writeSession } from "../lib/session";
    React Router's own ScrollRestoration needs a data router, and the app runs on BrowserRouter.
 
    - A link to another page opens it at the top, and so does one to the page that is open.
-   - A change of the query alone (a tab, a page of a list, a search) moves nothing.
+   - A change of the query alone (a tab, a page of a list, a search) moves nothing, unless it opens
+     something else: a maker and a bus can have one address but for the kind.
    - Picking a hit of the resolver's search moves nothing either: the card opens on the same page,
      beside the hits or under them, and useRevealDetail brings it into sight.
    - Back, Forward and a reload return to the place that was left, as soon as the page is tall
@@ -29,8 +30,10 @@ export function scrollRule(action: `${NavigationType}`, from: string, to: string
   if (action === "POP") return "return";
   const [[wasPath, was = ""], [isPath, is = ""]] = [from.split("?"), to.split("?")];
   const [a, b] = [segments(wasPath), segments(isPath)];
-  if (a[0] === "resolver" && b[0] === "resolver" && b.length > 1 && new URLSearchParams(is).has("q")) return "stay";
-  return a.join("/") === b.join("/") && was !== is ? "stay" : "top";
+  const said = (name: string, query: string) => new URLSearchParams(query).get(name);
+  if (a[0] === "resolver" && b[0] === "resolver" && b.length > 1 && said("q", is) !== null) return "stay";
+  if (a.join("/") !== b.join("/") || was === is) return "top";
+  return b[0] === "buses" && b.length > 1 && said("kind", was) !== said("kind", is) ? "top" : "stay";
 }
 
 const STORE = "oei_scroll";
@@ -53,6 +56,9 @@ let target: number | null = null;
 let returned = false;
 let stopReturn = () => {};
 let stopFocus = () => {};
+
+/** The reader has begun before the app was there (lib/takeOver.ts), and stays where they are. */
+export const letGo = (): void => stopReturn();
 
 /** Whether the page on screen is one the reader came back to and whose place was given back.
     useRevealDetail leaves the window alone then. */

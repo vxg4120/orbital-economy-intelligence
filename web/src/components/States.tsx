@@ -5,11 +5,20 @@ import type { AsyncState } from "../hooks/useApi";
 const SKELETON_WIDTHS = [92, 78, 86, 64, 90, 72, 82, 58];
 
 /** Loading state. With `rows`, a skeleton block about the height of what it replaces,
-    so the page does not jump when data lands; without, the compact spinner. */
-export function Loading({ label = "Fetching", rows }: { label?: string; rows?: number }) {
+    so the page does not jump when data lands; without, the compact spinner. A `tall` one stands
+    for the main part of a page, and what follows is left out until that is there (theme.css). */
+export function Loading({
+  label = "Fetching",
+  rows,
+  tall,
+}: {
+  label?: string;
+  rows?: number;
+  tall?: boolean;
+}) {
   if (rows && rows > 0) {
     return (
-      <div className="state state--skeleton" role="status" aria-live="polite">
+      <div className={`state state--skeleton${tall ? " ahead" : ""}`} role="status" aria-live="polite">
         <span className="state__title">{label}…</span>
         {Array.from({ length: rows }, (_, i) => (
           <span
@@ -129,18 +138,20 @@ export function Async<T>({
   state,
   loadingLabel,
   loadingRows,
+  loadingTall,
   children,
 }: {
   state: AsyncState<T>;
   loadingLabel?: string;
   /** skeleton lines while loading (see Loading); omit for the spinner */
   loadingRows?: number;
+  loadingTall?: boolean;
   children: (data: T) => ReactNode;
 }) {
   if (state.error)
     return <ErrorState message={state.error} onRetry={state.reload} focusRetry={Boolean(state.keep)} />;
   if (state.loading && state.data === null)
-    return <Loading label={loadingLabel} rows={loadingRows} />;
+    return <Loading label={loadingLabel} rows={loadingRows} tall={loadingTall} />;
   if (state.data === null) return <EmptyState title="No data" />;
   // a list that keeps its last page through a reload (useApi keep) renders inside one wrapper
   // that is there whether or not it is loading: the same element means the same subtree, so

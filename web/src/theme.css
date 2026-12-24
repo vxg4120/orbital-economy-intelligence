@@ -442,14 +442,19 @@ button {
   display: flex;
   flex-direction: column;
   gap: var(--pad);
-  /* plates number per view: the counter restarts with each routed page */
-  counter-reset: plate;
 }
 .view {
   display: flex;
   flex-direction: column;
   gap: var(--pad);
   min-width: 0;
+  /* plates number per view */
+  counter-reset: plate;
+}
+/* This one names a second counter, which nothing uses. Without a new value here Chromium does not
+   count again when an item is closed, and the list that remains begins at plate 6. */
+.view--open {
+  counter-reset: plate opened;
 }
 
 /* view header */
@@ -480,12 +485,11 @@ button {
   margin: 4px 0 0;
   max-width: 72ch;
 }
-.vhead .idhead__badges {
+.vhead .idhead__badges,
+.idhead__badges + .vhead__desc {
   margin-top: 8px;
 }
-/* a page about one thing: the way to the list it stands in, and the frame until its data is there.
-   That frame is a screen tall, so that what follows below does not come into sight just to be pushed
-   out of it again */
+/* a page about one thing: the way to the list it stands in */
 .vhead__up {
   font-size: var(--fs-sm);
   padding: 6px 0;
@@ -493,8 +497,11 @@ button {
 .vhead:has(> .vhead__up, > .nights) {
   row-gap: 4px;
 }
-.ahead {
-  min-height: 100vh;
+/* on a phone it always has its own line, or it would leave the one of a name that is still short */
+@media (max-width: 640px) {
+  .vhead > .vhead__up {
+    flex-basis: 100%;
+  }
 }
 .skeleton--name {
   display: inline-block;
@@ -509,7 +516,7 @@ button {
 .panel {
   border: 1px solid var(--rule);
   background: var(--surface);
-  /* plates are numbered per view (counter reset on <main>) */
+  /* plates are numbered per view (counter reset on .view) */
   counter-increment: plate;
 }
 .panel__head {
@@ -2024,6 +2031,19 @@ button {
 .state--skeleton .skeleton {
   display: block;
   max-width: 100%;
+}
+/* What holds the place of the main part of a page until its data is there: two screens, so that
+   somebody can scroll meanwhile. What follows is left out until then. It would be pushed out of sight
+   again, and the browser would hold on to it and take the reader down with it. */
+.ahead {
+  min-height: 200vh;
+  justify-content: flex-start;
+}
+.view > .ahead ~ * {
+  display: none;
+}
+.idcard.ahead {
+  min-height: 100vh;
 }
 .spinner {
   width: 16px;
@@ -4677,14 +4697,41 @@ main:has(.state--loading, .state--skeleton):not(:has(.searchbar :focus)) > .colo
 }
 
 /* =============================================================================
-   Paper: ink on white, without the instrument around it. Browsers print no dark
-   backgrounds and keep the pale text that stood on them, so a printed page came
-   out as light gray values between black rules, with a black map in the middle.
+   Contrast themes: the browser puts the visitor's own colors in the place of text, lines and
+   backgrounds, and leaves the drawings as they are.
    ============================================================================= */
-@media print {
-  @page {
-    margin: 13mm 12mm;
+@media (forced-colors: active) {
+  /* a mark that is made of a background keeps its color: the bars, the dots, the keys of the
+     legends. All of them are elements with nothing in them. */
+  :is(div, span, i):empty {
+    forced-color-adjust: none;
   }
+  /* a transparent line only holds the place of the one that marks what is open: here both show */
+  .navlink:not(.is-active),
+  .tab:not(.is-active) {
+    border-color: Canvas;
+  }
+  .result-row:not(.is-active),
+  .assert-group:not(.is-conflict),
+  .case-row:not(:hover) {
+    border-left-color: Canvas;
+  }
+  /* what else is marked by a background or a shadow */
+  .stratum-meter.is-active,
+  .reach-row.is-open td {
+    border-color: Highlight;
+  }
+  .verdict-btn.is-active {
+    forced-color-adjust: none; /* or a plate in the page's color lies behind its text */
+    background: Highlight;
+    color: HighlightText;
+  }
+  .verdict-btn.is-active .verdict-btn__key {
+    color: inherit;
+  }
+}
+/* the drawings and the marks on a light background: on paper, and in a light contrast theme */
+@media print, (forced-colors: active) and (prefers-color-scheme: light) {
   :root {
     --void: #fff;
     --surface: #fff;
@@ -4717,6 +4764,19 @@ main:has(.state--loading, .state--skeleton):not(:has(.searchbar :focus)) > .colo
     --seq-4: #6592bf;
     --seq-5: #3a71a6;
     --seq-6: #1d4f80;
+  }
+}
+
+/* =============================================================================
+   Paper: ink on white, without the instrument around it. Browsers print no dark
+   backgrounds and keep the pale text that stood on them, so a printed page came
+   out as light gray values between black rules, with a black map in the middle.
+   ============================================================================= */
+@media print {
+  @page {
+    margin: 13mm 12mm;
+  }
+  :root {
     /* sizes for paper: about 8 pt for a value and 7 pt for a label */
     --fs-micro: 9px;
     --fs-xs: 10px;
@@ -4758,6 +4818,7 @@ main:has(.state--loading, .state--skeleton):not(:has(.searchbar :focus)) > .colo
   }
   /* with one satellite, operator or bus open, the page is about that one: the search, the league
      and the whole field around it stay on the screen, and the bus methodology comes along */
+  .vhead--aside,
   .view--open > .panel:not(.panel--keep),
   .view--open .resolver-grid > .panel {
     display: none;
@@ -4773,6 +4834,15 @@ main:has(.state--loading, .state--skeleton):not(:has(.searchbar :focus)) > .colo
   .main {
     padding: 0;
     overflow: visible;
+  }
+  /* A chart is drawn to the width of a sheet (hooks/useWidth.ts). One that finds less room shrinks:
+     otherwise everything on the page did. */
+  main svg {
+    max-width: 100%;
+    height: auto;
+  }
+  .lifetrack__plot {
+    height: auto !important;
   }
   /* a table is as wide as the paper, and a list as long as it is: nothing scrolls */
   .table-wrap,

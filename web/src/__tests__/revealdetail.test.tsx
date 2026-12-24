@@ -33,6 +33,7 @@ function Hits() {
   return (
     <>
       <input />
+      <a href="#1">a link</a>
       <h1>Hits</h1>
       {detail.data ? <h2 ref={heading}>{detail.data}</h2> : null}
     </>
@@ -202,13 +203,46 @@ describe("useRevealDetail", () => {
     expect(focused()).toBe("detail 1");
   });
 
-  it("does not pull a visitor out of a field they moved into meanwhile", async () => {
+  it("does not move the window back under a visitor who has scrolled meanwhile", async () => {
+    await open("/resolver/1?q=x");
+    window.scrollTo(0, 400);
+    await answer("list");
+    await answer("detail 1");
+    expect([window.scrollY, scrolls, focused()]).toEqual([400, [], "detail 1"]);
+    await navigate("/resolver/2?q=x");
+    window.scrollTo(0, 900);
+    await answer("detail 2");
+    expect([window.scrollY, scrolls, focused()]).toEqual([900, [], "detail 2"]);
+    // the next pick is shown again, from where the visitor is
+    await navigate("/resolver/3?q=x");
+    await answer("detail 3");
+    expect(scrolls).toHaveLength(1);
+  });
+
+  it("does not either where they had scrolled before the app was there", async () => {
+    window.scrollTo(0, 400);
+    await open("/resolver/1?q=x");
+    await answer("list");
+    await answer("detail 1");
+    expect([window.scrollY, scrolls, focused()]).toEqual([400, [], "detail 1"]);
+  });
+
+  it.each(["input", "a"])("does not pull a visitor away from the %s they moved on to meanwhile", async (control) => {
     await open("/resolver?q=x");
     await answer("list");
     await navigate("/resolver/1?q=x");
-    host.querySelector("input")!.focus();
+    host.querySelector<HTMLElement>(control)!.focus();
     await answer("detail 1");
     expect(scrolls).toEqual([]);
-    expect(document.activeElement!.tagName).toBe("INPUT");
+    expect(document.activeElement!.localName).toBe(control);
+  });
+
+  it("does not either on the page they came to first", async () => {
+    await open("/resolver/1?q=x");
+    await answer("list");
+    host.querySelector("a")!.focus();
+    await answer("detail 1");
+    expect(scrolls).toEqual([]);
+    expect(focused()).toBe("a link");
   });
 });

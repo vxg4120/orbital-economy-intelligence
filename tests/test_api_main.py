@@ -108,6 +108,7 @@ def test_head_is_rewritten_for_the_api_only():
     ("//operators/1", "/operators/1"),
     ("/operators//1?fleet_page=2", "/operators/1?fleet_page=2"),
     ("/operators/1%2F", "/operators/1"),
+    ("/operators%2F1", "/operators/1"),
     ("/index.html", "/"),
     ("//", "/"),
     ("//elsewhere.example/x", "/elsewhere.example/x"),

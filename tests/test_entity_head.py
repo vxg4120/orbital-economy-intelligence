@@ -494,7 +494,7 @@ def test_a_satellite_head_is_written_into_the_shell():
 
 
 def test_every_value_is_escaped_in_the_head_and_the_json_ld():
-    evil = '</script><script>alert(1)</script>"&<b>'
+    evil = r'\1\u</script><script>alert(1)</script>"&<b>'  # what a pattern would replace, too
     head = entity_head.satellite_head(
         {**ISS, "canonical_name": evil, "operator_name": evil,
          "claims": [_claim("satcat", "name", f"{evil} 2")]}, ORIGIN, SITE)

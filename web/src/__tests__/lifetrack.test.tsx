@@ -104,6 +104,15 @@ describe("the life track", () => {
     expect(xs(".lifetrack__line")).toEqual([0, 50, 450, 500].map((x) => LEFT + x));
   });
 
+  it("has room for the altitudes of a craft that goes far, and the line starts after them", () => {
+    draw({ ...FELL, points: [point("2026-01-01", 1_250), point("2026-04-11", 348_000)] });
+    const labels = [...host.querySelectorAll<SVGTextElement>("svg text")].filter((t) => /^[\d,]+$/.test(t.textContent!));
+    expect(labels.map((t) => t.textContent)).toContain("400,000");
+    // a digit is 6.6 px wide
+    for (const t of labels) expect(Number(t.getAttribute("x")) - 6.6 * t.textContent!.length).toBeGreaterThan(0);
+    expect(xs(".lifetrack__line")[0]).toBeGreaterThan(Number(labels[0].getAttribute("x")));
+  });
+
   it("shades from the perigee to the apogee, there and back", () => {
     draw(FELL);
     const there = [0, 50, 450, 500].map((x) => LEFT + x);

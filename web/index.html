@@ -134,9 +134,43 @@
        for crawlers that run no script (api/seo.py). Where the app will run it stays hidden, and a
        drawing of the page takes its place (api/first_paint.py) until the app is there. -->
   <style>.prerender { padding: 16px; max-width: 72ch; } .js .prerender { display: none; }</style>
-  <script>document.documentElement.classList.add("js");</script>
-  <!-- a browser without module support never mounts the app, so it keeps the prerender -->
-  <script nomodule>document.documentElement.classList.remove("js");</script>
+  <script>
+    // A browser that is too old to read the app, which is built for those of 2021, keeps the text.
+    try { new Function("a?.b"); document.documentElement.classList.add("js"); } catch (e) {}
+    // The app's script may not come: a deploy has replaced it, or it was lost on the way. Then the
+    // page is loaded anew, once a minute at most (web/src/lib/newVersion.ts), or shows the text.
+    // An extension can put a script of its own into the page, and losing that one means nothing.
+    var leaving = false;
+    addEventListener("beforeunload", function () { leaving = true; });
+    addEventListener("error", function (event) {
+      if (event.target.type !== "module" || !/^\/assets\//.test(event.target.getAttribute("src"))) return;
+      var show = function () {
+        var root = document.getElementById("root");
+        var text = window.firstText || root.firstElementChild;
+        if (!text) return;
+        text.insertAdjacentHTML("afterbegin",
+          '<p role="alert">This page did not load completely. <a href="">Load it again</a></p>');
+        root.removeAttribute("data-drawn");
+        root.replaceChildren(text);
+        document.documentElement.classList.remove("js");
+      };
+      var tell = function () {
+        if (document.readyState === "loading") addEventListener("DOMContentLoaded", show);
+        else show();
+      };
+      // Firefox stops the script as soon as its reader sets out for another page. Loading this one
+      // anew would call them back.
+      if (leaving) return setTimeout(tell, 10000);
+      try {
+        var key = "oei_new_version", now = Date.now();
+        if (navigator.onLine && !(now - sessionStorage.getItem(key) < 60000)) {
+          sessionStorage.setItem(key, now);
+          if (Number(sessionStorage.getItem(key)) === now) return location.reload();
+        }
+      } catch (e) { /* a tab that cannot remember its last try does not try */ }
+      tell();
+    }, true);
+  </script>
   <!-- where the server puts the page's first requests (api/first_paint.py) -->
   <!-- first-paint -->
   <script>

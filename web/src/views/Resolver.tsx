@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, type RefObject } from "react";
+import { Fragment, useEffect, useMemo, useState, type RefObject } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { MOCK, getSatellite, getSatelliteTrack, searchSatellites } from "../api/client";
 import type {
@@ -138,20 +138,27 @@ export function Resolver() {
   // until somebody searches.
   const about = idNum !== null && !detail.error;
   const alone = about && !list.q.trim();
+  // So the head of the search is left out when an object is opened alone. One that is there stays
+  // while hits are picked and searches typed: without it everything moves up, and the second press
+  // of a double click opened another satellite than the first.
+  const [head, setHead] = useState<{ over: number | null; shown: boolean }>({ over: null, shown: true });
+  if (head.over !== idNum || (!about && !head.shown))
+    setHead({ over: idNum, shown: !about || (head.shown && !alone) });
+  const Title = about ? "p" : "h1";
 
   return (
     <div className={`view fadein${idNum === null ? "" : " view--open"}`}>
-      {about ? null : (
-        <header className="vhead">
+      {head.shown ? (
+        <header className={`vhead${about ? " vhead--aside" : ""}`}>
           <div>
-            <h1 className="vhead__title">Resolver</h1>
+            <Title className="vhead__title">Resolver</Title>
             <p className="vhead__desc">
               Search the resolved catalog, then read one object's full identity: every source's
               crosswalk, its temporal ownership, and where the sources disagree.
             </p>
           </div>
         </header>
-      )}
+      ) : null}
 
       <form
         className="searchbar"

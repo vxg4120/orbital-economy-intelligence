@@ -5,7 +5,8 @@ import App from "./App";
 import { fetchAhead } from "./lib/fetchAhead";
 import { leaveSearchOnEnter } from "./lib/keyboard";
 import { reloading } from "./lib/newVersion";
-import { takeOver } from "./lib/takeOver";
+import { ignoreSecondClick } from "./lib/secondClick";
+import { takeOver, whenAtRest } from "./lib/takeOver";
 import { pageAt } from "./pages";
 import "./fonts/fonts.css";
 import "./theme.css";
@@ -50,6 +51,7 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | 
 window.addEventListener("pointerover", fetchAhead); // a finger that comes down counts too
 window.addEventListener("focusin", fetchAhead);
 window.addEventListener("keyup", leaveSearchOnEnter);
+window.addEventListener("click", ignoreSecondClick, true);
 
 const container = document.getElementById("root");
 if (!container) throw new Error("root element missing");
@@ -71,4 +73,7 @@ const start = () =>
 // The page that the server drew stays until the app can show all of it, the view included. Without
 // one (the development server) the frame comes first, as after a click.
 if (container.dataset.drawn === undefined) start();
-else pageAt(window.location.pathname).View.load().then(start, start);
+else {
+  const ready = () => whenAtRest(container, start);
+  pageAt(window.location.pathname).View.load().then(ready, ready);
+}

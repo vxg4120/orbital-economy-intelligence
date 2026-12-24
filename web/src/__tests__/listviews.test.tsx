@@ -14,7 +14,11 @@ import { Review } from "../views/Review";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 /** What the bus page asked the API for: boards by group, sort and offset, details by slug and kind. */
-const asked = vi.hoisted(() => ({ boards: [] as unknown[][], details: [] as unknown[][], wait: false }));
+const asked = vi.hoisted(() => ({
+  boards: [] as unknown[][],
+  details: [] as unknown[][],
+  wait: "" as "" | "boards" | "details",
+}));
 
 // Lists of the live site's length, one numbered row at a time.
 vi.mock("../api/client", async (original) => {
@@ -52,13 +56,14 @@ vi.mock("../api/client", async (original) => {
     getReviewCases: (_type: string, _only: string, limit: number, offset: number) => cases(limit, offset),
     getBuses: async (group: "manufacturer" | "bus", sort: string, minN: number, limit: number, offset: number, q?: string, dir?: string) => {
       asked.boards.push([group, sort, dir, minN, q, offset]);
+      if (asked.wait === "boards") await never();
       const first = busBoard[group].rows[0];
       const rows = page(382, (n) => ({ ...first, slug: `cohort-${n}`, name: `cohort ${n}` }), limit, offset);
       return { ...busBoard[group], ...rows };
     },
     getBus: async (slug: string, kind?: string) => {
       asked.details.push([slug, kind]);
-      if (asked.wait) await never();
+      if (asked.wait === "details") await never();
       if (slug === "none-such") throw new ApiError("404 no such cohort for /buses/none-such", 404);
       return Object.values(busDetail as Record<string, object>)[0];
     },
@@ -276,12 +281,31 @@ describe("the bus leaderboard", () => {
     expect([address, range()]).toEqual(["/buses?sort=decayed_share&page=2", "51–100 of 382"]);
   });
 
-  it("gives the name of a cohort before its numbers are there", async () => {
+  it("gives the name of a cohort before its numbers are there, and says what the page is about", async () => {
+    const about = () => all(".vhead__desc").map((p) => p.textContent!.split(",")[0]);
     await open("/buses");
-    asked.wait = true;
+    expect(about()).toEqual(["An independent"]);
+    asked.wait = "details";
     await pick();
     expect(headings()).toEqual(["cohort 1"]);
-    expect(all(".ahead .stat__value").map((v) => v.textContent)).toEqual(["····", "····", "····", "····"]);
+    expect(all(".view > .ahead .stat__value").map((v) => v.textContent)).toEqual(["····", "····", "····", "····"]);
+    expect(about()).toEqual(["How soon these spacecraft go to work"]);
+    asked.wait = "";
+    await open("/buses/spx");
+    expect(all(".ahead")).toEqual([]);
+    expect(about()).toEqual(["How soon these spacecraft go to work"]);
+  });
+
+  it("has nothing below it until the rows of a search are there: nobody knows how many it finds", async () => {
+    const loading = () => all(".state__title").map((t) => t.textContent);
+    asked.wait = "boards";
+    await open("/buses");
+    expect(loading()).toEqual(["Loading leaderboard…", "Loading methodology…"]);
+    await open("/buses?q=space");
+    expect(loading()).toEqual(["Loading leaderboard…"]);
+    asked.wait = "";
+    await open("/buses?q=space");
+    expect(loading()).toEqual(["Loading methodology…"]);
   });
 
   it("is of the kind of the open cohort when the address names none", async () => {

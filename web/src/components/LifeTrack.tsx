@@ -9,8 +9,11 @@ const EARTH_RADIUS_KM = 6378.137; // sma is a radius; subtract to plot it on the
 /** The compact chart's height, so a slot held for it while it loads is the same size. */
 export const LIFETRACK_COMPACT_H = 220;
 const FULL_H = 360;
-/** Around the plot: the altitudes stand on its left, the months under it. */
+/** Around the plot: the altitudes stand on its left, the months under it. "35,790" fits there, and
+    the altitudes of a craft that goes farther get more room. */
 const EDGE = { top: 8, right: 14, bottom: 34, left: 50 };
+/** The most that a character of the axes takes. */
+const CHAR_W = 7;
 /** The room that the box with a day's numbers needs. */
 const TIP = { w: 214, h: 136 };
 
@@ -121,9 +124,10 @@ export function LifeTrack({
     const ticks = heights.length > 0 ? altitudeTicks(Math.min(...heights), Math.max(...heights)) : [0, 1];
     const [lo, hi] = [ticks[0], ticks[ticks.length - 1]];
     const [first, last] = [rows[0].day, rows[rows.length - 1].day];
-    const [wide, high] = [W - EDGE.left - EDGE.right, H - EDGE.top - EDGE.bottom];
+    const left = Math.max(EDGE.left, 8 + CHAR_W * Math.max(...ticks.map((km) => fmtInt(km).length)));
+    const [wide, high] = [W - left - EDGE.right, H - EDGE.top - EDGE.bottom];
     const span = daysBetween(first, last);
-    const x = (day: string) => EDGE.left + wide * (span === 0 ? 0.5 : daysBetween(first, day) / span);
+    const x = (day: string) => left + wide * (span === 0 ? 0.5 : daysBetween(first, day) / span);
     const y = (km: number) => EDGE.top + high * (1 - (km - lo) / (hi - lo));
     const path = (points: [string, number][]) =>
       points.map(([day, km], i) => `${i ? "L" : "M"}${x(day).toFixed(1)},${y(km).toFixed(1)}`).join("");
@@ -132,6 +136,7 @@ export function LifeTrack({
     const band = [...edge("apogee"), ...edge("perigee").reverse()];
     const days = dayTicks(first, last, Math.floor(wide / (variant === "compact" ? 80 : 96)) + 1);
     return {
+      left,
       ticks,
       days,
       x,
@@ -186,26 +191,26 @@ export function LifeTrack({
         onPointerCancel={() => setRead(null)}
       >
         {drawn ? (
-          <svg width={W} height={H} role="img" aria-label={drawn.words}>
+          <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={drawn.words}>
             {drawn.ticks.map((km, i) => (
               <g key={km}>
                 <line
-                  x1={EDGE.left}
+                  x1={drawn.left}
                   x2={W - EDGE.right}
                   y1={drawn.y(km)}
                   y2={drawn.y(km)}
                   className={i === 0 ? "lifetrack__axis" : "lifetrack__grid"}
                 />
-                <text x={EDGE.left - 8} y={drawn.y(km) + 3.5} textAnchor="end">
+                <text x={drawn.left - 8} y={drawn.y(km) + 3.5} textAnchor="end">
                   {fmtInt(km)}
                 </text>
               </g>
             ))}
             {drawn.days.map(({ day, label }) => (
-              // the last one stays inside the picture: a character is up to 7 px wide
+              // the last one stays inside the picture
               <text
                 key={day}
-                x={Math.min(drawn.x(day), W - label.length * 3.5)}
+                x={Math.min(drawn.x(day), W - (label.length * CHAR_W) / 2)}
                 y={H - EDGE.bottom + 16}
                 textAnchor="middle"
               >

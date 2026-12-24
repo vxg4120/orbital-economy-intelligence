@@ -9,6 +9,8 @@ type Id = string | number | null | undefined;
 const ROOM_PX = 120;
 /** Air above the heading once the window has moved, so the edge of its panel shows too. */
 const GAP_PX = 24;
+/** A window that is further than this from where it was at the pick was moved by the reader. */
+const MOVED_PX = 8;
 
 /** Whether a heading at `top` to `bottom` in the window is out of sight, under the sticky top bar
     (`inset`) or too low to be noticed. */
@@ -16,8 +18,8 @@ export function needsReveal(top: number, bottom: number, inset: number, viewport
   return top < inset || bottom + ROOM_PX > viewport;
 }
 
-const isTextField = (el: Element | null) =>
-  el instanceof HTMLElement && el.matches("input, textarea, select, [contenteditable]");
+/** Whether the keyboard leads to it, and not only a script, as to a heading. */
+const isControl = (el: Element | null) => el instanceof HTMLElement && el.tabIndex >= 0;
 
 /**
  * Show the detail a visitor picked from a list that stays on the page above it (the resolver's hits,
@@ -42,8 +44,9 @@ const isTextField = (el: Element | null) =>
  * to show "not found" can put it on the wrapper around the detail and its error.
  *
  * It leaves the window alone when the visitor came back to the page (useRouteScroll returns them to
- * the place they left), and when they have moved on to a text field while the detail loaded. The
- * route's own scroll and focus run before this in the same navigation, so the two never compete.
+ * the place they left), and when they have scrolled, or moved on to another control, while the detail
+ * loaded. The route's own scroll and focus run before this in the same navigation, so the two never
+ * compete.
  */
 export function useRevealDetail<T extends HTMLElement = HTMLHeadingElement>({
   id,
@@ -59,14 +62,17 @@ export function useRevealDetail<T extends HTMLElement = HTMLHeadingElement>({
   // The pick that is still to be shown. It is state and not a ref because `ready` is stale in the
   // render that changes the id: useApi drops the old detail one render later, so the pick is only
   // looked at from the next render on.
-  const [pick, setPick] = useState<{ id: Id; focus: Element | null } | null>(null);
+  const [pick, setPick] = useState<{ id: Id; focus: Element | null; y: number } | null>(null);
 
   useEffect(() => {
     const before = last.current;
     last.current = { id, key, address };
     const again = before !== null && before.key !== key && before.address === address;
     if (before === null || before.id !== id || again) {
-      setPick(id === null || id === undefined ? null : { id, focus: document.activeElement });
+      // A page opens at its top. One that is further down already was scrolled before the app was
+      // there (lib/takeOver.ts).
+      const y = before === null ? 0 : window.scrollY;
+      setPick(id === null || id === undefined ? null : { id, focus: document.activeElement, y });
     }
   }, [id, key, address]);
 
@@ -76,11 +82,12 @@ export function useRevealDetail<T extends HTMLElement = HTMLHeadingElement>({
     setPick(null);
     if (cameBack()) return;
     const focus = document.activeElement;
-    if (focus !== pick.focus && isTextField(focus)) return;
+    if (focus !== pick.focus && isControl(focus)) return;
 
     const box = el.getBoundingClientRect();
     const inset = document.querySelector(".topbar")?.getBoundingClientRect().bottom ?? 0;
-    if (needsReveal(box.top, box.bottom, inset, window.innerHeight)) {
+    const moved = Math.abs(window.scrollY - pick.y) > MOVED_PX;
+    if (!moved && needsReveal(box.top, box.bottom, inset, window.innerHeight)) {
       const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       window.scrollTo({
         top: window.scrollY + box.top - inset - GAP_PX,

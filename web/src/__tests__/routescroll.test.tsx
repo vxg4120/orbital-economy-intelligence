@@ -149,6 +149,9 @@ describe("scrollRule", () => {
     expect(scrollRule("PUSH", "/operators?page=2", "/operators/1?page=2")).toBe("top");
     expect(scrollRule("PUSH", "/operators/1?page=2", "/operators/2?page=2")).toBe("top");
     expect(scrollRule("PUSH", "/buses", "/buses/spx")).toBe("top");
+    // a maker and its bus, and the row of the open one, whose address had left the kind out
+    expect(scrollRule("PUSH", "/buses/iceye?kind=manufacturer", "/buses/iceye?kind=bus")).toBe("top");
+    expect(scrollRule("PUSH", "/buses/spx", "/buses/spx?kind=manufacturer&page=2")).toBe("top");
     expect(scrollRule("PUSH", "/resolver/20580", "/resolver/25544")).toBe("top"); // a craft and its station
     expect(scrollRule("REPLACE", "/operators/1?page=2", "/operators/1?page=2")).toBe("top");
     expect(scrollRule("REPLACE", "/conflicts", "/conflicts")).toBe("top");
@@ -156,6 +159,8 @@ describe("scrollRule", () => {
   it("stays for a change of the query, and for a hit picked in the resolver's search", () => {
     expect(scrollRule("PUSH", "/conflicts", "/conflicts?tab=decay")).toBe("stay");
     expect(scrollRule("PUSH", "/operators/1", "/operators/1?page=2")).toBe("stay");
+    expect(scrollRule("PUSH", "/buses", "/buses?kind=bus")).toBe("stay");
+    expect(scrollRule("PUSH", "/buses/spx?kind=manufacturer", "/buses/spx?kind=manufacturer&page=2")).toBe("stay");
     expect(scrollRule("REPLACE", "/resolver/", "/resolver?q=iss")).toBe("stay");
     expect(scrollRule("PUSH", "/resolver?q=iss", "/resolver/25544?q=iss")).toBe("stay");
     expect(scrollRule("PUSH", "/resolver/25544?q=iss", "/resolver/49044?q=iss")).toBe("stay");

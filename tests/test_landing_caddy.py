@@ -260,6 +260,21 @@ def test_the_log_does_not_keep_the_place_that_a_redirect_repeats(landing):
     assert logged["resp_headers"]["Location"] == ["/reachability?norad=25544"]
 
 
+def test_caddys_own_log_does_not_keep_it_either_when_the_app_is_away(landing):
+    """exo's app is down in this fixture, and each request to it is an error in Caddy's own log."""
+    _, site, _, exo = landing
+    host = exo.removeprefix("http://")
+    asked = "/reachability?lat=51.48&lon=-0.01&norad=25544"
+    assert _host_get(int(host.split(":")[1]), host, asked)[0] == 502
+    log = site.parent / "caddy.log"
+    for _ in range(100):
+        if "norad=25544" in (text := log.read_text()):
+            assert "51.48" not in text and "-0.01" not in text
+            return
+        time.sleep(0.05)
+    pytest.fail("Caddy said nothing about it")
+
+
 def test_only_a_real_bundle_is_cached_for_a_year(landing):
     """Bundles are content-hashed, so a year of caching can never serve a stale one. But a
     missing bundle comes back as the SPA shell with a 200; cached immutably under its hashed

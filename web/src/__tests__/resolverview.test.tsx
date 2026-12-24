@@ -192,6 +192,29 @@ describe("an open satellite", () => {
     await enter();
     expect([address, panels().includes("Results")]).toEqual(["/resolver/10321", false]);
   });
+  // the search and the hits move up without it, and the second press of a double click opened another
+  // satellite than the first
+  it("leaves the head of the search where it is while hits are picked and searches typed", async () => {
+    const head = () => host.querySelector(".vhead .vhead__title")?.outerHTML.replace(/ class="[^"]*"/, "");
+    const onPaper = () => host.querySelector(".vhead:not(.vhead--aside)") !== null;
+    vi.mocked(getSatellite).mockImplementation(async (id) => detail({}, { satellite_id: id }));
+    await open("/resolver?q=voyager");
+    expect([head(), onPaper()]).toEqual(["<h1>Resolver</h1>", true]);
+    await act(async () => rows()[0].click());
+    expect([head(), headings(), onPaper()]).toEqual(["<p>Resolver</p>", ["Voyager 77-2"], false]);
+    await type("");
+    await enter();
+    expect([address, head()]).toEqual(["/resolver/10321", "<p>Resolver</p>"]);
+    // another one, from a link on the card
+    await act(async () => go("/resolver/25544"));
+    expect([address, head(), headings()]).toEqual(["/resolver/25544", undefined, ["Voyager 77-2"]]);
+    await type("voyager");
+    await enter();
+    await act(async () => rows()[0].click());
+    expect([address, head()]).toEqual(["/resolver/10321?q=voyager", undefined]);
+    await act(async () => go("/resolver?q=voyager"));
+    expect(head()).toBe("<h1>Resolver</h1>");
+  });
   it("has its name from the results before its card is there, and else a gap in its place", async () => {
     vi.mocked(getSatellite).mockReturnValue(new Promise(() => {}));
     await open("/resolver?q=voyager");

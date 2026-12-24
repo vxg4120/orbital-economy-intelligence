@@ -127,7 +127,7 @@ export function LaunchTempo({ s }: { s: StoriesResponse }) {
       </div>
       <div ref={ref} className="story-chart">
         {W > 0 ? (
-          <svg width={W} height={H} role="img" aria-label={summary}>
+          <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={summary}>
             <defs>
               <pattern
                 id={hatch}
@@ -869,7 +869,7 @@ function MiniSeries({
   return (
     <div ref={ref} className="race__chart">
       {W > 0 && n > 0 ? (
-        <svg width={W} height={H} role="img" aria-label={label}>
+        <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label}>
           <line x1={0} x2={W} y1={y(0)} y2={y(0)} className="story-chart__axis" />
           <path d={area} fill="var(--signal)" opacity={0.1} />
           <path

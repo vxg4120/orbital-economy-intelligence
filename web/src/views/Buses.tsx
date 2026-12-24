@@ -320,7 +320,7 @@ export function Buses() {
             ))}
           </div>
         </div>
-        <Async state={board} loadingLabel="Loading leaderboard" loadingRows={10}>
+        <Async state={board} loadingLabel="Loading leaderboard" loadingRows={searching ? 10 : 40}>
           {(data) => (
             <>
               {pastTheEnd(data.rows.length, data.total) ? (
@@ -374,9 +374,12 @@ export function Buses() {
         </Async>
       </Panel>
 
-      <Async state={methodology} loadingLabel="Loading methodology">
-        {(m) => <MethodologyPanel m={m} />}
-      </Async>
+      {searching && board.loading && !board.data ? null : (
+        // nobody knows yet how many rows a search finds, so what stands below them waits for them
+        <Async state={methodology} loadingLabel="Loading methodology">
+          {(m) => <MethodologyPanel m={m} />}
+        </Async>
+      )}
     </div>
   );
 }
@@ -427,6 +430,11 @@ export function BusPage({
               </span>
             ) : null}
           </div>
+          <p className="vhead__desc">
+            How soon these spacecraft go to work, how well they hold their orbit and how long they
+            last, measured from public orbit data. The methodology at the end of the page defines
+            every figure.
+          </p>
           {other ? (
             <p className="idhead__note">
               The {other.kind === "bus" ? "bus model" : "manufacturer"}{" "}
@@ -453,7 +461,7 @@ function BusAhead() {
         <StatTile label="Station-keeping share" />
         <StatTile label="Decayed share" />
       </div>
-      <Loading label="Loading the benchmarks" rows={12} />
+      <Loading label="Loading the benchmarks" rows={40} />
     </div>
   );
 }

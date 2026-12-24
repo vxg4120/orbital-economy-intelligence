@@ -273,7 +273,8 @@ the middle of a file is safe too: the database undoes the file, and the next sta
   forward. What one added stays, which the older code can read, though a row it added to a mapping
   counts there too; what one dropped or rewrote has to come back from a backup image or a dump.
 
-**Logs:** `docker compose logs -f oei-api` (or `exo-api`, `caddy`, `db`).
+**Logs:** `docker compose logs -f oei-api` (or `exo-api`, `caddy`, `db`). The requests to the sites
+are in Caddy's access logs, which `deploy/visitors.sh` sums up.
 
 ### Disk and snapshot retention
 

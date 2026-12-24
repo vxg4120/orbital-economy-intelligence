@@ -9,36 +9,45 @@
 # old subdomain to the new apex) live in move/<app>-on.caddy and are imported only when that
 # app's *_MOVE flag is "on" (bottom of this file). deploy/README.md "Domain move" has the order.
 
-{
-	email {$ACME_EMAIL}
+# How the logs with Orbital's requests are written. The place a visitor asks about on /reachability is
+# in the address of the page and of its requests, and in the Location of an answer that sends them on.
+# These logs have the visitor's own address too, so they keep each request without the place.
+(placeless) {
+	format filter {
+		wrap json
+		fields {
+			request>uri query {
+				delete lat
+				delete lon
+			}
+			request>headers>Referer query {
+				delete lat
+				delete lon
+			}
+			resp_headers>Location query {
+				delete lat
+				delete lon
+			}
+		}
+	}
 }
 
-# Orbital's access log; {args[0]} is the file's name. The place a visitor asks about on /reachability
-# is in the address of the page and of its requests, and in the Location of an answer that sends
-# them on. The log has the visitor's own address too, so it keeps each request without the place.
+{
+	email {$ACME_EMAIL}
+	# Caddy's own log: a request that the app did not answer is in it as well
+	log {
+		import placeless
+	}
+}
+
+# Orbital's access log; {args[0]} is the file's name
 (orbital_log) {
 	log {
 		output file /data/access/{args[0]}.log {
 			roll_size 25MiB
 			roll_keep 5
 		}
-		format filter {
-			wrap json
-			fields {
-				request>uri query {
-					delete lat
-					delete lon
-				}
-				request>headers>Referer query {
-					delete lat
-					delete lon
-				}
-				resp_headers>Location query {
-					delete lat
-					delete lon
-				}
-			}
-		}
+		import placeless
 	}
 }
 

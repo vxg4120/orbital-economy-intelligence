@@ -91,6 +91,7 @@ import starlinkFixture from "./fixtures/starlink.json";
 import upcomingReentriesFixture from "./fixtures/reentries_upcoming.json";
 
 import { naturalDir, type SortDir } from "../lib/busSort";
+import { whileHere } from "../lib/leaving";
 import { operatorName } from "../lib/stories";
 
 export const MOCK = import.meta.env.VITE_API_MOCK === "1";
@@ -133,7 +134,10 @@ function ask(url: string, init: RequestInit): Promise<Response> {
   return sent.catch(() => fetch(url, init));
 }
 
-async function realGet<T>(path: string, params: Record<string, string | number> = {}): Promise<T> {
+const realGet = <T,>(path: string, params?: Record<string, string | number>): Promise<T> =>
+  whileHere(() => getOnce<T>(path, params));
+
+async function getOnce<T>(path: string, params: Record<string, string | number> = {}): Promise<T> {
   const wants = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)])).toString();
   // no lone "?": what the page has asked for ahead is found by its address
   const qs = wants && `?${wants}`;
@@ -155,9 +159,6 @@ async function realGet<T>(path: string, params: Record<string, string | number> 
       }),
     );
     if (!res.ok) {
-      // whatever ailed the API then, the other answers from that moment say nothing of what holds
-      // when somebody presses Retry
-      delete window.firstData;
       // the API's own words when it gave any (a 422 names the bad parameter); the status line
       // otherwise, which visitorMessage turns into a sentence
       let detail = `${res.status} ${res.statusText} for ${path}`;
@@ -176,6 +177,9 @@ async function realGet<T>(path: string, params: Record<string, string | number> 
       throw new ApiError(`Not JSON from the API for ${path}`, res.status);
     }
   } catch (err) {
+    // whatever ailed the API then, the other answers from that moment say nothing of what holds when
+    // somebody presses Retry
+    delete window.firstData;
     if (controller.signal.aborted) {
       throw new ApiError(
         `No answer from the API within ${REQUEST_TIMEOUT_MS / 1000}s for ${path}`,
