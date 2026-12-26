@@ -1410,8 +1410,15 @@ to refute them, and the same twice more for what had changed by then. Real, and 
 - [x] Safari 13 showed the fault panel on every page with a chart, because of one listener that it lacks. In a
       contrast theme the page shone through the bar at the top and through that of a review case.
 - [ ] Not tried on a real phone.
-- [ ] A last review of the final version of web/src/lib/translated.ts was stopped before it reported, and the
-      practice server has not run the final commits, only those of the night before.
+- [x] A last review of web/src/lib/translated.ts found a dozen more cases in which a tool that is part of the page
+      was taken for React. One that wrote "…" into a number's box until its words were there never came to an end,
+      and a late answer, or the way back to the first words, left an old number standing. React writes what its
+      account says once: that is struck off now, and who writes it again is somebody else. In 120,000 random runs of
+      tools in the page and beside it no wrong word was left, where the version before had 65 in 30,000 of each
+      kind.
+- [ ] A tool that shows its own words first and takes ours away a moment later leaves both standing or loses its own
+      at the next change, and a badge of an extension that comes empty and is filled later goes with a translated
+      sentence's next change.
 - [ ] Google's translator has a second way to work, which is switched off today. A page translated with it is right,
       but after "Show original" a sentence that had changed in between lacks words until it changes again.
 - [ ] Text that somebody is composing with an input method at the very moment of the change stands there twice.

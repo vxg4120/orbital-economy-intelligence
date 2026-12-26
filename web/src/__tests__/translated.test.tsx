@@ -941,6 +941,305 @@ describe.each([false, true])("a tool (from within: %s)", (isWithin) => {
   });
 });
 
+describe.each([false, true])("what a tool may do long after a change, or late (from within: %s)", (isWithin) => {
+  let later = 0;
+  const pass = (ms: number) => (later += ms);
+  beforeEach(() => {
+    within = isWithin;
+    later = 0;
+    const now = performance.now.bind(performance);
+    vi.spyOn(performance, "now").mockImplementation(() => now() + later);
+  });
+  const heard = () => new Promise((done) => setTimeout(done));
+  const page = (n: number) => <p>There are {n} rows</p>;
+  const all = (box: Node) => box.textContent!.replace(/[«»]/g, "");
+
+  it.each([
+    ["a text among others", page, "There are 19 rows"],
+    ["the only text of its box", (n: number) => <p>There are <b>{n}</b> rows</p>, "There are 19 rows"],
+  ])("answer with the old number, which nobody translates: %s", async (_, draw, right) => {
+    const { box, show } = open();
+    show(draw(7));
+    show(draw(204));
+    const asked = textsIn(box).map((text) => [text, text.data] as const);
+    show(draw(19));
+    await heard();
+    for (const [text, was] of asked) write(text, /^\d+$/.test(was) ? was : `«${was}»`);
+    await heard();
+    expect(box.textContent).toBe(right);
+  });
+
+  it("write the words of whole elements, of which one stays the same", async () => {
+    const list = (n: number) => <p><span>All rows:</span> <b>{n}</b></p>;
+    const { box, show } = open();
+    show(list(204));
+    pass(40_000);
+    let rounds = 0;
+    const fill = () => {
+      if (rounds++ > 50) return;
+      tool.disconnect();
+      for (const one of box.querySelectorAll("span, b"))
+        write(one, one.textContent!.replace("rows", "lines"), "textContent");
+      tool.observe(box, { childList: true, characterData: true, subtree: true });
+    };
+    const tool = new MutationObserver(fill);
+    fill();
+    await heard();
+    expect(box.textContent).toBe("All lines: 204");
+    show(list(19));
+    await heard();
+    tool.disconnect();
+    expect(box.textContent).toBe("All lines: 19");
+    expect(rounds).toBeLessThan(10);
+  });
+
+  it("write … until the words are there, in a box that holds only a number", async () => {
+    const { box, show } = open();
+    show(<p>There are <b>{204}</b> rows</p>);
+    pass(40_000);
+    const wrote = new WeakMap<Text, string>();
+    const say = (text: Text, what: string) => {
+      wrote.set(text, what);
+      write(text, what);
+    };
+    let rounds = 0;
+    const go = async () => {
+      const fresh = textsIn(box).filter((text) => wrote.get(text) !== text.data);
+      if (!fresh.length || rounds++ > 50) return;
+      const was = fresh.map((text) => text.data);
+      fresh.forEach((text) => say(text, "…"));
+      await heard();
+      fresh.forEach((text, i) => say(text, /[a-z]/.test(was[i]) ? `«${was[i]}»` : was[i]));
+    };
+    const tool = new MutationObserver(() => void go());
+    tool.observe(box, { childList: true, characterData: true, subtree: true });
+    await go();
+    for (let i = 0; i < 100; i++) await heard();
+    tool.disconnect();
+    expect(all(box)).toBe("There are 204 rows");
+    expect(rounds).toBeLessThan(5);
+  });
+
+  it("give back the first words of texts that have changed since", async () => {
+    const { box, show } = open();
+    show(page(204));
+    const said = new Map<Text, string>();
+    const wrote = new Map<Text, string>();
+    const go = () => {
+      for (const text of textsIn(box).filter((one) => wrote.get(one) !== one.data)) {
+        said.set(text, text.data);
+        const its = /[a-z]/.test(text.data) ? `«${text.data}»` : text.data;
+        wrote.set(text, its);
+        write(text, its);
+      }
+    };
+    const tool = new MutationObserver(go);
+    tool.observe(box, { childList: true, characterData: true, subtree: true });
+    go();
+    await heard();
+    show(page(19));
+    for (let i = 0; i < 5; i++) await heard();
+    expect(all(box)).toBe("There are 19 rows");
+    tool.disconnect();
+    said.forEach((was, text) => write(text, was));
+    await heard();
+    expect(box.textContent).toBe("There are 19 rows");
+  });
+
+  it("put the first nodes back, of which one has changed since", async () => {
+    const { box, show } = open();
+    show(page(204));
+    pass(40_000);
+    const p = box.firstChild!;
+    const first = Array.from(p.childNodes);
+    const its = document.createElement("span");
+    its.append("«There are 204 rows»");
+    first.forEach(take);
+    put(p, its, null);
+    await heard();
+    pass(40_000);
+    show(page(19));
+    await heard();
+    pass(40_000);
+    Array.from(p.childNodes).forEach(take);
+    first.forEach((node) => put(p, node, null));
+    await heard();
+    expect(box.textContent).toBe("There are 19 rows");
+    show(page(20));
+    expect(box.textContent).toBe("There are 20 rows");
+  });
+
+  it("empty a box that held a text, then nothing, then an element", async () => {
+    const { box, show } = open();
+    show(<p>Loading</p>);
+    show(<p>{null}</p>);
+    show(<p><b>{204} rows</b></p>);
+    await heard();
+    pass(40_000);
+    write(box.firstChild!, "", "textContent");
+    put(box.firstChild!, document.createTextNode("«204 rows»"), null);
+    await heard();
+    expect(box.textContent).toBe("«204 rows»");
+    show(<p><b>{19} rows</b></p>);
+    expect(box.textContent).toBe("19 rows");
+  });
+
+  it("take somebody's note out and put it in again", async () => {
+    const { box, show } = open();
+    show(page(204));
+    const p = box.firstChild!;
+    const note = document.createElement("span");
+    note.append("a note");
+    put(p, note, null);
+    await heard();
+    pass(40_000);
+    const parts = Array.from(p.childNodes);
+    parts.forEach(take);
+    parts.forEach((node) => put(p, node, null));
+    write(textsIn(p)[0], "THERE ARE ");
+    await heard();
+    show(page(19));
+    expect(box.textContent).toBe("There are 19 rowsa note");
+  });
+
+  it("put a mark in one of our elements around it", async () => {
+    const link = (n: number) => <p>See <a href="#x">{`${n} rows`}</a> here</p>;
+    const { box, show } = open();
+    show(link(204));
+    await heard();
+    pass(40_000);
+    const p = box.firstChild!;
+    const a = box.querySelector("a")!;
+    const text = a.firstChild!;
+    const mark = document.createElement("mark");
+    put(a, mark, text);
+    take(text);
+    put(mark, text, null);
+    await heard();
+    const next = a.nextSibling;
+    take(a);
+    take(text);
+    take(mark);
+    put(a, text, null);
+    put(p, mark, next);
+    put(mark, a, null);
+    await heard();
+    show(link(19));
+    expect(box.innerHTML).toBe('<p>See <a href="#x">19 rows</a> here</p>');
+  });
+
+  it("let words and elements change places, and back", async () => {
+    const nested = (n: number) => <p>All <b><i>{`${n} rows`}</i></b> here</p>;
+    const { box, show } = open();
+    show(nested(204));
+    await heard();
+    pass(40_000);
+    const p = box.firstChild!;
+    const [b, i] = ["b", "i"].map((name) => box.querySelector(name)!);
+    const text = i.firstChild!;
+    take(text);
+    take(i);
+    put(p, i, b);
+    take(b);
+    put(i, b, null);
+    put(b, text, null);
+    await heard();
+    expect(box.innerHTML).toBe("<p>All <i><b>204 rows</b></i> here</p>");
+    take(b);
+    take(text);
+    put(p, b, i);
+    take(i);
+    put(b, i, null);
+    put(i, text, null);
+    await heard();
+    show(nested(19));
+    expect(box.innerHTML).toBe("<p>All <b><i>19 rows</i></b> here</p>");
+  });
+
+  it("change two texts for each other", async () => {
+    const two = (n: number) => <p>There are <b>{`${n} rows`}</b> here</p>;
+    const { box, show } = open();
+    show(two(204));
+    await heard();
+    pass(40_000);
+    const b = box.querySelector("b")!;
+    const [rows, here] = [b.firstChild!, b.nextSibling!];
+    take(rows);
+    put(b.parentNode!, rows, null);
+    take(here);
+    put(b, here, null);
+    await heard();
+    for (const n of [19, 20]) {
+      show(two(n));
+      expect(box.innerHTML).toBe(`<p>There are <b>${n} rows</b> here</p>`);
+    }
+  });
+
+  it("move an element into a box of its own, without the texts that were in it", async () => {
+    const two = (n: number) => <p>There are <b>{n} rows</b> here</p>;
+    const { box, show } = open();
+    show(two(204));
+    await heard();
+    pass(40_000);
+    const b = box.querySelector("b")!;
+    const its = document.createElement("span");
+    put(b.parentNode!, its, b);
+    await heard();
+    const first = Array.from(b.childNodes);
+    put(b, document.createTextNode("«204 rows»"), first[0]);
+    first.forEach(take);
+    take(b);
+    put(its, b, null);
+    await heard();
+    for (const n of [19, 20]) {
+      show(two(n));
+      expect(box.innerHTML).toBe(`<p>There are <b>${n} rows</b> here</p>`);
+    }
+  });
+
+  it("take a translated sentence out of the page while it changes", async () => {
+    const { box, show } = open();
+    show(<div>{page(204)}</div>);
+    await heard();
+    pass(40_000);
+    const p = box.querySelector("p")!;
+    for (const text of textsIn(p)) {
+      const its = document.createElement("font");
+      its.append(inOtherWords(text.data));
+      put(p, its, text);
+      take(text);
+    }
+    await heard();
+    const home = p.parentNode!;
+    take(p);
+    await heard();
+    show(<div>{page(19)}</div>);
+    await heard();
+    put(home, p, null);
+    await heard();
+    expect(all(box)).toBe("There are 19 rows");
+    show(<div>{page(20)}</div>);
+    expect(box.textContent).toBe("There are 20 rows");
+  });
+
+  it("take a line out, let the app draw, and put it back at once", async () => {
+    const line = (n: number, more: string) => <div><p>There are {n} rows {more}</p></div>;
+    const { box, show } = open();
+    show(line(204, "a"));
+    show(line(19, "a"));
+    await heard();
+    const p = box.querySelector("p")!;
+    const home = p.parentNode!;
+    take(p);
+    show(line(20, "a"));
+    put(home, p, null);
+    await heard();
+    expect(box.textContent).toBe("There are 20 rows a");
+    show(line(20, "b"));
+    expect(box.textContent).toBe("There are 20 rows b");
+  });
+});
+
 describe("a page that React has begun to draw anew, and has not", () => {
   it("is still the reader's, and a translator's", async () => {
     const Later = () => {

@@ -83,3 +83,6 @@ code, but the push happened before I knew that.)
   nodes away that they were just working with, and they put their words beside ours.
 - What a browser's engine does on paper is not what it does on the screen: Safari's asks the window how wide the sheet
   is, Firefox moves a grid on as a whole. Print each page in each engine and look for words that lie over others.
+- An account that tells who is writing has to be struck off once the writing is done, or whoever writes the same thing
+  next is taken for the same one. Try every tool twice: once with an answer that comes late, and once with one that
+  goes back to the first words.

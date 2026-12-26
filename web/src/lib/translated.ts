@@ -25,6 +25,7 @@ type Fiber = {
   memoizedProps: { children?: unknown } | string | null;
 };
 const PLACEMENT = 2;
+const UPDATE = 4;
 const CONTENT_RESET = 32;
 const PORTAL = 4;
 /** What <Suspense> puts around all that stands in it. */
@@ -70,13 +71,22 @@ export function outliveTranslation(root: Node): void {
     return [own, own?.alternate].some((one) => {
       if (!one) return false;
       const says = typeof one.memoizedProps === "string" ? one.memoizedProps : one.memoizedProps?.children;
-      return text === "" ? says === "" || isEmptied(one) : typeof says !== "object" && text === String(says);
+      if (text === "") return says === "" || isEmptied(one);
+      // the account goes on saying what React has written, and its other half what was there before
+      return typeof says !== "object" && text === String(says) && (!!(one.flags & UPDATE) || isHidden(one));
     });
+  };
+  /** React has written what its account said: who writes that again is somebody else. */
+  const isWritten = (node: Node | null) => {
+    const own = node && accountOf(node);
+    for (const one of [own, own?.alternate]) if (one) one.flags &= ~(UPDATE | CONTENT_RESET);
   };
   /** React empties the box of the app before the app comes, an element for what comes into it next, and a
       text to hide it for a while: one that stands in <Suspense> itself, and in no element there. */
   const isEmptied = (own: Fiber) => {
-    if (!own.return || own.flags & CONTENT_RESET) return true;
+    return !own.return || !!(own.flags & CONTENT_RESET) || isHidden(own);
+  };
+  const isHidden = (own: Fiber) => {
     let up = typeof own.memoizedProps === "string" ? own.return : null;
     while (up && up.tag !== OFFSCREEN && typeof up.type !== "string") up = up.return;
     return up?.tag === OFFSCREEN;
@@ -124,15 +134,17 @@ export function outliveTranslation(root: Node): void {
     if (!undone) return;
     notes.delete(sentence);
     suspects.delete(sentence);
+    const isGone = (node: Node) => theirs.has(node) && !sentence.contains(node);
+    // what others had put there and taken away again before
+    const gone = undone.flatMap(({ removedNodes }) => Array.from(removedNodes).filter(isGone));
     for (const { type, target, oldValue, addedNodes, removedNodes, nextSibling } of undone) {
       if (type === "characterData") nodeValue.set!.call(target, oldValue);
       addedNodes.forEach((node) => node.parentNode === target && removeChild.call(target, node));
       const next = nextSibling?.parentNode === target ? nextSibling : null;
-      removedNodes.forEach((node) => insertBefore.call(target, node, next));
+      // what of theirs is around ours now was in it before
+      removedNodes.forEach((node) => node.contains(target) || insertBefore.call(target, node, next));
     }
-    // what others had put there and taken away again before
-    for (const { removedNodes } of undone)
-      removedNodes.forEach((node) => theirs.has(node) && node.parentNode && removeChild.call(node.parentNode, node));
+    for (const node of gone) if (node.parentNode) removeChild.call(node.parentNode, node);
     renew(sentence);
   };
   const renew = (box: Node) => {
@@ -169,7 +181,7 @@ export function outliveTranslation(root: Node): void {
     // First of all whose is what, and where ours belongs: a text can be cut and then taken out in one go,
     // and only the later record says where that was.
     for (const { target, addedNodes, removedNodes } of records) {
-      if (sentenceOf(target)) removedNodes.forEach((node) => boxes.set(node, target));
+      if (accountOf(target)) removedNodes.forEach((node) => boxes.has(node) || boxes.set(node, target));
       addedNodes.forEach((node) => {
         if (boxes.has(node) || accountOf(node)) return;
         theirs.add(node);
@@ -229,10 +241,10 @@ export function outliveTranslation(root: Node): void {
     if (!unread.size) queueMicrotask(read); // before anybody else hears of the change
     note(observer.takeRecords());
     const sentence = box && sentenceOf(box);
-    // what is not in the page yet, nobody has seen
-    if (!sentence?.isConnected) return change();
-    restore(sentence);
+    if (sentence) restore(sentence);
     change();
+    // what is not in the page yet, nobody has seen
+    if (!sentence?.isConnected) return void observer.takeRecords();
     changed.set(sentence, { at: performance.now() });
     unread.add(sentence);
     observer.takeRecords();
@@ -259,7 +271,12 @@ export function outliveTranslation(root: Node): void {
   Object.defineProperty(page, "textContent", {
     ...textContent,
     set(this: Node, text: string | null) {
-      if (!isReactIn(this, text)) return void textContent.set!.call(this, text);
+      const only = this.firstChild;
+      const isText = (node: Node | null) => node?.nodeType === 3;
+      // into a lone text React writes itself: these words are somebody else's, the same or not
+      if (isText(this) || (text && isText(only) && only === this.lastChild) || !isReactIn(this, text))
+        return void textContent.set!.call(this, text);
+      isWritten(this);
       byReact(this, () => textContent.set!.call(this, text));
     },
   });
@@ -267,11 +284,17 @@ export function outliveTranslation(root: Node): void {
     ...nodeValue,
     set(this: Node, text: string | null) {
       // the only text of an element has no account of its own: it is the element that is to say this
-      const into = accountOf(this) ? this : this.parentNode;
+      const into = isReactIn(this, text) ? this : this.parentNode;
       if (!isReactIn(into, text)) return void nodeValue.set!.call(this, text);
       note(observer.takeRecords()); // it may have been taken out just now
-      if (isOldNews(inPage(this), text)) return void nodeValue.set!.call(this, text);
-      if (into === this) return byReact(boxOf(inPage(this)), () => nodeValue.set!.call(inPage(this), text));
+      if (isOldNews(inPage(this), text)) return void nodeValue.set!.call(inPage(this), text);
+      isWritten(into);
+      if (into === this)
+        return byReact(boxOf(inPage(this)), () => {
+          nodeValue.set!.call(inPage(this), text);
+          // some translators keep the first text, and put it back when their reader asks for it
+          if (inPage(this) !== this) nodeValue.set!.call(this, text);
+        });
       byReact(into, () => {
         // unless what React has seen in there was somebody else's
         if (this.parentNode === into && !theirs.has(this)) nodeValue.set!.call(this, text);
