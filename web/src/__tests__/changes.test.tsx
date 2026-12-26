@@ -73,6 +73,12 @@ describe("the lead", () => {
       "The catalogs read on October 16 brought 38 new objects, 3 new names, 3 changes of status and word of 4 objects that came down or broke up.",
     );
   });
+  it("names each day on which one of them was read", () => {
+    const late = withFeed(base, "satcat", { as_of: "2026-10-14" });
+    expect(changedLead(late)).toMatch(/^The catalogs read on October 14 and October 16 brought 38 new/);
+    const reload = withFeed(base, "satcat", { as_of: "2026-10-14", left_out: "bulk" });
+    expect(changedLead(reload)).toMatch(/^The catalogs read on October 16 brought 38 new/);
+  });
   it("says one in the singular and leaves out what did not happen", () => {
     const one = { total: 1, payloads: 1 };
     expect(

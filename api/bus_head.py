@@ -32,7 +32,9 @@ WHAT = {"manufacturer": "Satellite manufacturer", "bus": "Satellite bus"}
 UNNAMED = "Satellites without a named maker"
 PARTS = 15  # of a maker's bus models, or of a bus model's makers
 DESCRIPTION_BUDGET = 160  # what a result snippet shows, as in api/entity_head.py
-_TAIL = "Lifetime, time to operational and station-keeping, from public catalogs."
+_MEASURED = (("lifetime", "median_lifetime_years"),
+             ("time to operational", "median_days_to_operational"),
+             ("station-keeping", "station_keeping_share_pct"))
 _SLUG = re.compile(r"[a-z0-9-]{1,100}")
 
 
@@ -91,9 +93,12 @@ def _count(n: int, one: str, many: str) -> str:
     return f"{n:,} {one if n == 1 else many}"
 
 
-def _makers(figures: dict[str, Any]) -> str:
-    """Who builds a bus. A size of cubesat is built by hundreds, and named after none of them."""
+def _makers(row: dict[str, Any]) -> str:
+    """Who builds a bus. A size of cubesat is built by hundreds, and named after none of them. The
+    figures count "Unknown (US)" as one of them."""
+    figures = row["figures"]
     first, many = figures.get("primary_manufacturer"), figures.get("manufacturer_count") or 0
+    many -= sum(buses.unnamed(part["name"]) for part in row["parts"])
     if not first or buses.unnamed(first):
         return ""
     return f"by {first}" if many < 2 else f"from {many:,} manufacturers, most often {first}"
@@ -112,7 +117,7 @@ def lead(row: dict[str, Any]) -> str:
         said = (f"{payloads} whose maker GCAT lists as unknown{about}: {fleet}." if buses.unnamed(name)
                 else f"{name}{about} built {payloads}: {fleet}.")
     else:
-        said = (f"{' '.join(filter(None, (name, 'is a satellite bus', _makers(figures))))}, with "
+        said = (f"{' '.join(filter(None, (name, 'is a satellite bus', _makers(row))))}, with "
                 f"{payloads}: {fleet}.")
     if row["archived"]:
         return (f"As last published in {_month(row['archived'])}, and no longer current: {said}")
@@ -120,8 +125,11 @@ def lead(row: dict[str, Any]) -> str:
 
 
 def bus_description(row: dict[str, Any]) -> str:
+    """And which figures the page has, where they are known."""
     said = lead(row)
-    return f"{said} {_TAIL}" if len(said) + 1 + len(_TAIL) <= DESCRIPTION_BUDGET else said
+    known = [what for what, column in _MEASURED if row["figures"].get(column) is not None]
+    tail = f" {share_card._join(known).capitalize()}, from public catalogs." if known else ""
+    return said + tail if len(said) + len(tail) <= DESCRIPTION_BUDGET else said
 
 
 def _rounded(value: Any, digits: int) -> str:
@@ -201,5 +209,5 @@ def head(row: dict[str, Any], origin: str, site_name: str) -> EntityHead:
         title, description, row["path"], ld, body=body(row), name=name,
         card=share_card.bus_card(
             _what(name, kind), figures, full_name=row["full_name"],
-            makers=_makers(figures) if kind == "bus" else None,
+            makers=_makers(row) if kind == "bus" else None,
             archived=_month(row["archived"]) if row["archived"] else None))

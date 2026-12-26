@@ -1422,3 +1422,11 @@ to refute them, and the same twice more for what had changed by then. Real, and 
 - [ ] Google's translator has a second way to work, which is switched off today. A page translated with it is right,
       but after "Show original" a sentence that had changed in between lacks words until it changes again.
 - [ ] Text that somebody is composing with an input method at the very moment of the change stands there twice.
+- [x] The other session read both pull requests once more. The share card of a maker says of how many satellites its
+      median is, and gives none of fewer than five; a page's description promises only figures that it has; "Unknown
+      (US)" is not counted as a manufacturer; the sentence about a night names each day on which a catalog was read;
+      Bahrain's agency and the GFZ have their new names; the guide says how the places are taken out of the logs
+      that are on the server already (tried with the real Caddy).
+- [x] The tests of deploy/update.sh went red on GitHub's machines, whose bash 5.3 says which command was killed.
+- [ ] EUMETSAT, AsiaSat and Arabsat each stand twice in the list of operators, because the catalogs have them under
+      two names. It was so before; the English names show it. Whether they are one is a decision about the data.

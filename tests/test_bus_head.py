@@ -98,6 +98,29 @@ def test_a_model_is_by_no_maker_that_nobody_names():
         assert bus_head.head(row, ORIGIN, SITE).card.line == ""
 
 
+def test_nor_does_it_count_as_one():
+    parts = [{**HS_601, "name": name} for name in ("Unknown (US)", "Boeing", "Unknown")]
+    row = _bus(name="HS-376", primary_manufacturer="Boeing", manufacturer_count=3, parts=parts)
+    assert bus_head.lead(row).startswith("HS-376 is a satellite bus by Boeing, with ")
+    assert bus_head.head(row, ORIGIN, SITE).card.line == "by Boeing"
+    row["figures"]["manufacturer_count"] = 5
+    assert "from 3 manufacturers, most often Boeing" in bus_head.lead(row)
+
+
+def test_a_description_promises_only_figures_that_there_are():
+    def tail(**figures):
+        row = _maker(full_name=None, manufacturer_country=None, fleet_total=8, **figures)
+        return bus_head.bus_description(row).removeprefix(bus_head.lead(row)).strip()
+
+    none = {"median_lifetime_years": None, "median_days_to_operational": None,
+            "station_keeping_share_pct": None}
+    assert tail() == "Lifetime, time to operational and station-keeping, from public catalogs."
+    assert tail(**{**none, "median_lifetime_years": 3.1}) == "Lifetime, from public catalogs."
+    assert tail(**{**none, "median_days_to_operational": 40, "station_keeping_share_pct": 0}) == (
+        "Time to operational and station-keeping, from public catalogs.")
+    assert tail(**none) == ""
+
+
 @pytest.mark.parametrize("row, said", [
     (_maker(), "HEC (Hughes Electronics Corp., United States) built 1,194 cataloged payloads: 6 "
                "active and 150 still in orbit."),
@@ -195,7 +218,10 @@ def test_its_card_has_the_fleet_and_who_builds_it():
     assert shown(bus_head.head(_maker(), ORIGIN, SITE).card) == (
         "HEC", "Satellite manufacturer", "United States · Hughes Electronics Corp.",
         [("1,194", "payloads"), ("150", "today"), ("6", "in the catalogs")],
-        "Operational 73 days after launch, by the median")
+        "Median of 7 satellites: operational 73 days after launch")
+    # one satellite is no median
+    few = bus_head.head(_maker(tto_n=4), ORIGIN, SITE).card
+    assert few.note == "Fleet counted from one resolved record per satellite"
     card = bus_head.head(_bus(), ORIGIN, SITE).card
     assert shown(card) == (
         "Cubesat 3U", "Satellite bus", "from 270 manufacturers, most often Planet",

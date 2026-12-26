@@ -270,6 +270,9 @@ def operator_card(row: dict) -> Card:
     )
 
 
+FEW = 5  # satellites that a median takes at least on a card, as on the leaderboard
+
+
 def bus_card(what: str, figures: dict, *, full_name: str | None = None, makers: str | None = None,
              archived: str | None = None) -> Card:
     """The card for a company that builds satellites or for a satellite bus (``what``), from the
@@ -285,9 +288,10 @@ def bus_card(what: str, figures: dict, *, full_name: str | None = None, makers: 
         facts = [Fact(f.label, f.value, f"in {archived}" if f.unit != payloads else f.unit,
                       f.said.replace(" today", "")) for f in facts]
         note = f"Last published in {archived}, no longer current"
-    elif days is not None:
+    elif days is not None and figures["tto_n"] >= FEW:
         # rounded as the page rounds it: 72.5 is 73, and 72 to Python
-        note = f"Operational {int(float(days) + 0.5):,} days after launch, by the median"
+        note = (f"Median of {figures['tto_n']:,} satellites: operational "
+                f"{int(float(days) + 0.5):,} days after launch")
     else:
         note = "Fleet counted from one resolved record per satellite"
     return Card(

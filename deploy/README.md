@@ -276,6 +276,14 @@ the middle of a file is safe too: the database undoes the file, and the next sta
 **Logs:** `docker compose logs -f oei-api` (or `exo-api`, `caddy`, `db`). The requests to the sites
 are in Caddy's access logs, which `deploy/visitors.sh` sums up.
 
+Until December 2026 some of Caddy's logs kept the place that a visitor asked about on `/reachability`,
+beside the visitor's address. To take the places out of what is there already, once, after the update,
+in `deploy/` (the sites are away for some seconds, and `docker compose logs caddy` begins anew):
+
+```bash
+docker compose exec -T caddy sh -c 'cd /data/access && for f in orbital*.gz; do [ ! -e "$f" ] || gunzip "$f"; done; sed -E -i "s/(lat|lon)(=|%(25)*3d)[^&\"\\ ]*&?//gI" orbital*.log' && docker compose up -d --force-recreate caddy
+```
+
 ### Disk and snapshot retention
 
 Every ingest run lands a full copy of its source in the `raw_*` tables. The nightly's last oei

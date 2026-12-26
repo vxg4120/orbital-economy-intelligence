@@ -444,7 +444,13 @@ export function BusPage({
           <Name name={b?.name ?? name} />
           <div className="idhead__badges">
             <span className="badge">
-              {detail ? (detail.kind === "manufacturer" ? "manufacturer" : "bus model") : "····"}
+              {!detail
+                ? "····"
+                : detail.kind === "bus"
+                  ? "bus model"
+                  : b && isUnnamed(b.name)
+                    ? "without a named maker"
+                    : "manufacturer"}
             </span>
             {retired ? <span className="badge badge--conflict">retired</span> : null}
             {b && detail.kind === "manufacturer" && b.manufacturer_country ? (

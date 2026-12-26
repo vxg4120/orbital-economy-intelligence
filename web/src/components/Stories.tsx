@@ -615,7 +615,10 @@ export function changedLead(c: ChangesResponse, kept = false): string {
   const out: string[] = [];
   if (parts.length > 0) {
     const noCatalog = andList(told) === FEED_NAMES.spacetrack_decay;
-    out.push(`${noCatalog ? andList(told) : "The catalogs"} read on ${day} brought ${andList(parts)}.`);
+    // a catalog whose read no build has told yet can come with a later one of another
+    const days = [...new Set(c.feeds.filter((f) => !f.left_out).map((f) => f.as_of))].sort();
+    const read = days.length > 1 ? andList(days.map((d) => longDate(d, c.as_of ?? undefined))) : day;
+    out.push(`${noCatalog ? andList(told) : "The catalogs"} read on ${read} brought ${andList(parts)}.`);
     if (kept) out.push(changesSince(c));
   } else if (told.length > 0)
     out.push(
