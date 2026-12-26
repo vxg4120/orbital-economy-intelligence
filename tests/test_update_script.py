@@ -1655,7 +1655,9 @@ def test_ctrl_c_does_not_answer_for_docker(cloned, args, env, at, signal):
     assert cloned.called(at)
     if args:   # an update stops only when it knows what there is to undo
         assert done.returncode == 1 and not done.stderr
-        assert done.stdout.removeprefix("Terminated\n") == "\n!! Stopped. Both apps are as they were.\n"
+        # bash says itself that a command was killed, since 5.3 with the command behind it
+        said = re.sub(r"\ATerminated( +docker .*)?\n", "", done.stdout)
+        assert said == "\n!! Stopped. Both apps are as they were.\n"
     assert cloned.serves() == cloned.would_start() == newer
     assert cloned.run("--back").returncode == 0
     all_is(cloned, NEW, WITH_NEW)
