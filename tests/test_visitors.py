@@ -77,6 +77,21 @@ def test_the_reading_list_holds_pages_and_not_what_a_page_loads():
     assert re.findall(r"^    (\S+)", out.split("read:")[1], re.M) == ["/conflicts", "/"]
 
 
+def test_a_program_that_reads_the_feed_is_no_visitor():
+    """It asks every hour, for years, and most send a name without "bot" in it. One of them would
+    have been the site's most faithful visitor, and the feed its most read page."""
+    reader = {"ip": "192.0.2.4", "ua": "Feedly/1.0 (+http://www.feedly.com/fetcher.html; 3 subscribers)"}
+    out = _summarize([_line("/changes.xml", **reader)] * 24 + [
+        _line("/changes.xml?from=x", ip="192.0.2.5", ua="NetNewsWire (RSS Reader)"),
+        _line("/papers.xml", host="exo.vibcreates.com", **reader),
+        _line("/changes.xml", ua="curl/8.5"), _line("/changes"), _line("/satellites/25544")])
+    exo, orbital = out.split("===== orbital")
+    assert "28 requests, 2 human-ish, 1 bot, 1 unique visitors" in orbital
+    assert "the feed: 25 requests by 2 reader programs, not counted as visitors" in orbital
+    assert "192.0.2.4" not in out and "/changes.xml" not in out
+    assert "1 requests, 0 human-ish, 0 bot, 0 unique visitors" in exo and "the feed: 1 requests" in exo
+
+
 def test_no_comment_in_the_program_has_an_apostrophe():
     """The program rides inside $(cat <<'PY' ...), and bash 3.2 (macOS) scans that heredoc for
     quotes. The code's quotes come in pairs, but one apostrophe in a comment ("a browser's")

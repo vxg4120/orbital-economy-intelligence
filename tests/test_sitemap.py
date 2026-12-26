@@ -51,6 +51,7 @@ def test_the_sections_are_the_ones_caddy_served_with_the_same_hints():
         (f"{ORIGIN}/reachability", "daily", None),
         (f"{ORIGIN}/filings", "daily", None),
         (f"{ORIGIN}/reentries", "daily", None),
+        (f"{ORIGIN}/changes", "daily", None),
     ]
 
 
@@ -104,10 +105,12 @@ def test_the_chunk_size_stays_under_the_protocol_limit():
 
 
 class _StubDB:
-    """Answers the two entity reads in order: satellite ids, then operator ids."""
+    """Answers the three entity reads in order: satellite ids, operator ids, then the addresses of
+    companies and buses."""
 
-    def __init__(self, sats, ops):
-        self._results = [[{"satellite_id": i} for i in sats], [{"operator_id": i} for i in ops]]
+    def __init__(self, sats, ops, buses=()):
+        self._results = [[{"satellite_id": i} for i in sats], [{"operator_id": i} for i in ops],
+                         [{"path": path} for path in buses]]
 
     def cursor(self):
         return self
@@ -129,9 +132,9 @@ class _StubDB:
 def client_with():
     from api.main import app
 
-    def make(sats=(), ops=(), db=None):
+    def make(sats=(), ops=(), buses=(), db=None):
         # db: a stand-in connection, or "down" for no connection at all
-        db = db or _StubDB(sats, ops)
+        db = db or _StubDB(sats, ops, buses)
         app.dependency_overrides[optional_db] = lambda: None if db == "down" else db
         return TestClient(app)
 
@@ -140,22 +143,23 @@ def client_with():
 
 
 def test_the_app_serves_xml_with_sections_and_entities(client_with):
-    r = client_with(sats=[25544], ops=[7]).get("/sitemap.xml")
+    r = client_with(sats=[25544], ops=[7], buses=["/buses/iceye?kind=bus"]).get("/sitemap.xml")
     assert r.status_code == 200
     assert r.headers["content-type"] == "application/xml; charset=utf-8"
     locs = [loc for loc, _, _ in _urls(r.text)]
     assert locs[0] == f"{ORIGIN}/"
-    assert locs[-2:] == [f"{ORIGIN}/resolver/25544", f"{ORIGIN}/operators/7"]
+    assert locs[-3:] == [f"{ORIGIN}/resolver/25544", f"{ORIGIN}/operators/7",
+                         f"{ORIGIN}/buses/iceye?kind=bus"]
 
 
 def test_numbered_parts_404_unless_the_sitemap_is_chunked(client_with, monkeypatch):
     assert client_with().get("/sitemap-1.xml").status_code == 404
     assert client_with().get("/sitemap-x.xml").status_code == 404
     monkeypatch.setattr(sitemap, "CHUNK", 6)
-    client = client_with(sats=range(1, 3))  # 10 sections + 2 entities: two parts
+    client = client_with(sats=[1])  # 11 sections + 1 entity: two parts
     assert ET.fromstring(client.get("/sitemap.xml").text).tag.endswith("sitemapindex")
-    assert len(_urls(client_with(sats=range(1, 3)).get("/sitemap-2.xml").text)) == 6
-    assert client_with(sats=range(1, 3)).get("/sitemap-3.xml").status_code == 404
+    assert len(_urls(client_with(sats=[1]).get("/sitemap-2.xml").text)) == 6
+    assert client_with(sats=[1]).get("/sitemap-3.xml").status_code == 404
 
 
 def test_head_is_answered_like_get(client_with):

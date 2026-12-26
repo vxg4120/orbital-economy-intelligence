@@ -44,10 +44,13 @@ fi
 # under the name it has. One that has stopped has "exited" behind its image. The settings that `up`
 # gives them are those of the commit that the folder is at. With $OWN_SETTINGS a version answers only
 # with the settings of its commit, also in a trial if that says "always". Without the database no app
-# answers, and no script works.
+# answers, and no script works. With $SLOW_UP it takes more than a second, as the real one always does.
 DOCKER = CALLED + """
 [ -z "$HANGUP" ] || kill -HUP "$PPID"
 database() { grep -qsv " exited$" "$STATE/runs/db"; }
+started() {   # the file of a container is as old as the container
+  local made; made=$(stat -c @%.9Y "$1") && sed -i "s/ exited$//" "$1" && touch -d "$made" "$1"
+}
 image() {   # the file of an image, by its id or its name
   if [[ $1 == sha256:* ]]; then grep -ls -- "^$1 " "$STATE"/images/* | head -1
   else ls "$STATE/images/$(sed 's/^orbital.//; /:/!s/$/:latest/' <<< "$1")" 2> /dev/null; fi | grep . ||
@@ -55,22 +58,29 @@ image() {   # the file of an image, by its id or its name
 }
 case "$*" in
   "inspect -f {{.Image}} "*) cat "$STATE/runs/${4#orbital-}" | cut -d" " -f1 ; exit "${PIPESTATUS[0]}" ;;
+  "inspect -f {{.Created}} "*) date -u -r "$STATE/runs/${4#orbital-}" +%FT%T.%NZ ;;
   "inspect -f {{.State.Running}} "*)
     grep -q "" "$STATE/runs/${4#orbital-}" || exit 1
     ! grep -q " exited$" "$STATE/runs/${4#orbital-}" && echo true || echo false ;;
   "image inspect "*)
     file=$(image "${!#}") || exit 1
-    if [[ $4 == *Config.Env* ]]; then
-      echo "MADE_FOR=$(cut -d" " -f2 "$file")"; ! grep -q written-since "$file" || echo "DATABASE_URL=x"
-    else cut -d" " -f2- "$file"; fi ;;
+    case "$4" in   # its environment, what is in it without that, or all of it
+      *Config.Env*) echo PATH=/bin; grep -o "ENV=.*" "$file"; ! grep -q written-since "$file" || echo DATABASE_URL=x ;;
+      *Config.Cmd*) cut -d" " -f2- "$file" | sed "s/ ENV=.*//" ;;
+      *) cut -d" " -f2- "$file" ;;
+    esac ;;
   "tag "*)
     file=$(image "$2") || exit 1
     [ "$file" -ef "$STATE/images/${3#orbital/}" ] || cp "$file" "$STATE/images/${3#orbital/}" ;;
-  "commit orbital-"*)
+  "commit "*)   # it pauses the app, unless it is told not to, which it may not know some day
+    if [ "$2" != --pause=false ]; then echo "$2" >> "$STATE/paused"
+    elif [ -n "$OLD_WORDS" ]; then echo "unknown flag: --pause" >&2; exit 125
+    else shift; fi
     [ -z "$FORGOTTEN" ] || { echo "content digest sha256:43a8: not found" >&2; exit 1; }
     echo "sha256:$RANDOM $(cut -d" " -f2- "$STATE/runs/${2#orbital-}") written-since" \
-      > "$STATE/images/${3#orbital/}" ;;
-  "start orbital-"*) sed -i "s/ exited$//" "$STATE/runs/${2#orbital-}" ;;
+      > "$STATE/images/${3#orbital/}"; echo "Docker says: sha256:43a8" ;;
+  "rmi orbital/"*) rm "$STATE/images/${2#orbital/}"; echo "Docker says: Untagged: $2" ;;
+  "start orbital-"*) started "$STATE/runs/${2#orbital-}" ;;
   "ps "*"status=created"*) ls "$STATE/made" ;;
   "ps "*) ls "$STATE/made"; ls "$STATE/runs" | sed '/_/!s/^/orbital-/' ;;
   "rm "[!-]*) rm "$STATE/made/$2" ;;
@@ -81,11 +91,13 @@ case "$*" in
     done ;;
   "compose up "*" caddy" | "compose up "*" db") echo "sha256:0 ${!#}" > "$STATE/runs/${!#}" ;;
   "compose up "*)
+    [ -z "$SLOW_UP" ] || command -p sleep 1.1
     [[ $* == *" --no-deps "* ]] || { echo "sha256:0 db" > "$STATE/runs/db"; echo "sha256:0 caddy" > "$STATE/runs/caddy"; }
-    cp "$STATE/commit" "$STATE/settings"
+    [[ $* == *" --no-recreate" ]] || cp "$STATE/commit" "$STATE/settings"
     for app in oei-api exo-api; do
       [[ $* != *" --no-deps "* || $* == *" $app" ]] || continue
-      [ ! -e "$STATE/runs/$app" ] || sed -i "s/ exited$//" "$STATE/runs/$app"
+      [ ! -e "$STATE/runs/$app" ] || started "$STATE/runs/$app"
+      [[ $* != *" --no-recreate" || ! -e "$STATE/runs/$app" ]] || continue
       for made in "$STATE"/made/*orbital-$app; do
         [ ! -e "$made" ] || { rm -f "$STATE/runs/$app"; mv "$made" "$STATE/runs/"; continue 2; }
       done
@@ -103,6 +115,7 @@ case "$*" in
   "compose exec -T caddy sha256sum "*) sha256sum caddy/Caddyfile ;;
   "exec orbital-"[dc]*) exit 127 ;;   # there is no python in those
   "exec orbital-"*" python -c "*)
+    ! grep -q " exited$" "$STATE/runs/${2#orbital-}" || exit 1
     [ "$2" != "$BUSY" ] || [ -e "$STATE/asked" ] || { touch "$STATE/asked"; exit 1; }
     version=$(cut -d" " -f2 "$STATE/runs/${2#orbital-}"); dead=" $DEAD "; settings=commit
     [[ $2 == *-trial ]] || { dead+="$DEAD_LATER "; settings=settings; }
@@ -182,11 +195,18 @@ class Server:
             timeout=60, env={"PATH": f"{self.bin}:{os.environ['PATH']}", "STATE": str(self.state),
                              **dict.fromkeys(("BREAK", "CTRL_C", "DEAD", "DEAD_LATER", "FORGOTTEN",
                                               "HANGUP", "NIGHTLY", "NEW_SCRIPT", "OWN_SETTINGS",
-                                              "BUSY", "ONCE"), ""),
+                                              "SLOW_UP", "BUSY", "ONCE", "OLD_WORDS"), ""),
                              "STATUS": "exited 0", **env}, start_new_session=True,
             # as a terminal does: tests that run in the background have it ignored
             preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
         self.calls = (self.state / "calls").read_text().splitlines()
+        if args != ("--help",):
+            # who reads it may be in any folder: `cd ~/apps/space && git pull && deploy/update.sh`,
+            # which the guide gives, leaves them in ~/apps/space
+            said = done.stdout.replace(f"cd {self.deploy} && docker compose ", "")
+            assert not re.findall(
+                r"docker compose .*|(?<!\S)[^/\s]\S*(?:refresh\.sh|\.log|update\.sh --back)\b", said)
+            assert "Docker says" not in done.stdout + done.stderr
         return done
 
     def serves(self):
@@ -278,7 +298,8 @@ def test_a_step_that_fails_before_that_leaves_the_old_version_alone(server, brok
 
 @pytest.mark.parametrize("built, back", [
     ("old-exo-api", "old-exo-api"),  # with nothing new, as after a second `up -d --build`
-    ("built-by-hand", "old-exo-api written-since")])
+    ("built-by-hand", "old-exo-api written-since"),
+    ("old-exo-api ENV=new", "old-exo-api written-since")])  # another line in its environment alone
 def test_an_image_that_docker_has_forgotten_is_made_again_first(server, built, back):
     """A build by hand has taken the name of the one that runs."""
     (server.state / "images/exo-api:latest").write_text(f"sha256:2 {built}\n")
@@ -379,7 +400,7 @@ def test_ctrl_c_while_the_folder_returns_waits_too(server):
 def test_ctrl_c_before_it_goes_back_changes_nothing(server):
     server.run()
     done = server.run("--back", CTRL_C="image inspect")
-    assert done.returncode == 1 and done.stdout == "\n!! Stopped. Nothing has changed.\n"
+    assert done.returncode == 1 and done.stdout == "\n!! Stopped. Both apps are as they were.\n"
     assert server.serves() == server.would_start() == NEW
 
 
@@ -651,8 +672,8 @@ def test_it_does_not_need_anybody_to_read_along(server, dead, serves):
     """`ssh server update.sh` writes into a pipe, which breaks when the connection does."""
     server.run(reader="head -1", DEAD_LATER=dead)
     assert server.serves() == serves
-    end = "it: ./update.sh --back" if serves == NEW else "The one from before is back."
-    assert (server.deploy / "update.log").read_text().rstrip().endswith(end.removeprefix("it: "))
+    end = f"{server.deploy}/update.sh --back" if serves == NEW else "The one from before is back."
+    assert (server.deploy / "update.log").read_text().rstrip().endswith(end)
 
 
 def test_going_back_brings_the_older_views_along(server):
@@ -748,7 +769,7 @@ def test_it_keeps_clear_of_the_nightly(server):
     assert [refused(NOW=now) for now in ("06 40", "06 41", "07 10", "07 11", "18 40", "19 09")] == [
         False, True, True, False, False, True]
     done = server.run("--back", NIGHTLY="yes")
-    assert done.returncode == 1 and not server.calls
+    assert done.returncode == 1 and not begun(server)
 
 
 def test_it_starts_only_once(server):
@@ -810,7 +831,7 @@ def test_the_nightly_needs_nothing_of_the_folder(at_night):
     assert at_night.at() == at_night.november and at_night.serves() == OLD
     at_night.pull()
     assert "The nightly refresh is running, " in at_night.run("--back").stdout
-    assert not at_night.calls and at_night.at() == at_night.new
+    assert at_night.at() == at_night.november and at_night.serves() == OLD
 
 
 def test_a_nightly_that_waits_does_not_start_when_the_script_changes(cloned):
@@ -904,6 +925,15 @@ class Cloned(Server):
     def pull(self, minutes_ago=0):
         """By hand."""
         self.git(self.space, "pull", "-q", GIT_COMMITTER_DATE=f"@{int(time.time()) - 60 * minutes_ago} +0000")
+        (self.state / "commit").write_text(self.git(self.space, "log", "-1", "--format=%s"))
+
+    def days_pass(self):
+        """Three. All that has happened here is so much older now."""
+        log = self.space / ".git/logs/HEAD"
+        log.write_text(re.sub(r"(?<=> )\d+", lambda at: str(int(at[0]) - 3 * 86400), log.read_text()))
+        for app in APPS:
+            file = self.state / "runs" / app
+            os.utime(file, (file.stat().st_mtime - 3 * 86400,) * 2)
 
     def at(self):
         assert not self.git(self.space, "status", "--short")
@@ -1074,6 +1104,22 @@ def test_an_update_that_was_cut_off_is_undone_by_the_next_run(cloned, at):
     all_is(cloned, NEW, WITH_NEW)
 
 
+@pytest.mark.parametrize("signal", ["INT", "TERM"])
+@pytest.mark.parametrize("at", [
+    "git -C .. log", "docker image inspect orbital/oei-api:running", "tag orbital/oei-api:running", "compose up",
+    "apply_metrics.py", "git -C .. reset"])
+def test_ctrl_c_does_not_cut_that_off(cloned, at, signal):
+    """Nor the questions that tell what there is to undo. It would stop with one app of each version, and
+    say that all is as before."""
+    cloned.pull()
+    cloned.run(CTRL_C="compose up", SIGNAL="KILL")
+    half_replaced(cloned)
+    done = cloned.run(CTRL_C=at, SIGNAL=signal, NOW="07 00")
+    assert cloned.called(at) and done.stdout.count(CUT_OFF) == 1
+    assert not cloned.called("that was cut off")
+    all_is(cloned, OLD, WITH_OLD)
+
+
 @pytest.mark.parametrize("args, env, code", [
     ((), {}, 0), ((), {"BREAK": "compose build"}, 1), (("--back",), {}, 1)])
 def test_that_goes_for_every_next_run(cloned, args, env, code):
@@ -1089,16 +1135,19 @@ def test_that_goes_for_every_next_run(cloned, args, env, code):
 
 
 @pytest.mark.parametrize("env", [
-    {"NIGHTLY": "yes"}, {"BREAK": "reset -q --keep"}, {"BREAK": "tag orbital/exo-api:running"},
-    {"BREAK": "compose up"}, {"BREAK": "apply_metrics.py"}], ids=lambda env: " ".join(env.values()))
+    {"NIGHTLY": "yes"}, {"BREAK": "reset -q --keep"}, {"BREAK": "tag orbital/oei-api:running"},
+    {"BREAK": "tag orbital/exo-api:running"}, {"BREAK": "docker tag"}, {"BREAK": "compose up"},
+    {"BREAK": "apply_metrics.py"}], ids=lambda env: " ".join(env.values()))
 def test_it_is_undone_later_when_that_does_not_work(cloned, env):
+    """The app without a container gets one all the same, and that is not a repair by hand."""
     cloned.pull()
     cloned.run(CTRL_C="compose up", SIGNAL="KILL")
     half_replaced(cloned)
-    done = cloned.run(**{"NOW": "07 00", **env})
+    done = cloned.run(**{"NOW": "07 00", "SLOW_UP": "yes", **env})
     assert LATER in done.stdout
     assert cloned.at() == (cloned.new if "reset" in env.get("BREAK", "") else cloned.november)
-    if "NIGHTLY" in env:   # it runs inside the containers
+    # the nightly runs inside the containers, and with one of the names `up` would make a mix
+    if "NIGHTLY" in env or "tag" in env.get("BREAK", ""):
         assert cloned.serves()[0] == NEW[0]
     cloned.pull()
     done = cloned.run(NOW="07 00")
@@ -1106,16 +1155,33 @@ def test_it_is_undone_later_when_that_does_not_work(cloned, env):
     all_is(cloned, OLD, WITH_OLD)
 
 
+@pytest.mark.parametrize("app", APPS)
+def test_nor_is_what_up_starts_before_both_have_their_names_back(cloned, app):
+    """It is a mix of two versions, or the one that failed."""
+    assert cloned.pull() or cloned.run().returncode == 0
+    cloned.commit("{ newer }\n")
+    for name in APPS:
+        cloned.push(name, f"newer-{name}")
+    done = cloned.run(DEAD="newer-exo-api", BREAK=f"docker tag orbital/{app}:running")
+    assert LATER in done.stdout and cloned.serves() == NEW
+    cloned.up(*APPS)
+    assert cloned.serves() != NEW
+    assert CUT_OFF in cloned.run(NOW="07 00").stdout
+    all_is(cloned, NEW, WITH_NEW)
+
+
 @pytest.mark.parametrize("at", [
-    "reset -q --keep", "update.sh: undo", "tag orbital/oei-api:running", "tag orbital/exo-api:running",
-    "compose up", "apply_metrics.py", "update.sh: over"])
+    "reset -q --keep", "update.sh: undo, from", "tag orbital/oei-api:running",
+    "tag orbital/exo-api:running", "update.sh: undo, named", "compose up", "apply_metrics.py",
+    "update.sh: over"])
 @pytest.mark.parametrize("replaced", APPS)
-def test_nor_does_a_second_power_cut_leave_two_versions(cloned, replaced, at):
+@pytest.mark.parametrize("minutes_ago", [0, 11])
+def test_nor_does_a_second_power_cut_leave_two_versions(cloned, replaced, at, minutes_ago):
     cloned.pull()
     cloned.run(CTRL_C="compose up", SIGNAL="KILL")
     cloned.up(replaced)
     assert cloned.run(NOW="07 00", CTRL_C=at, SIGNAL="KILL").returncode < 0
-    cloned.pull()
+    cloned.pull(minutes_ago)
     assert CUT_OFF in cloned.run(NOW="07 00").stdout
     all_is(cloned, OLD, WITH_OLD)
 
@@ -1164,11 +1230,31 @@ def test_an_app_whose_image_is_lost_is_left_running(cloned, env):
     assert cloned.serves() == OLD and cloned.at() == cloned.november
     assert not cloned.called("compose build") and "exo-api-trial" not in os.listdir(cloned.state / "runs")
     if not env:   # what it says to do about it
-        assert "run this again: docker compose up -d --no-build --force-recreate oei-api exo-api" in done.stdout
+        assert (f"run this again: cd {cloned.deploy} && docker compose up -d --no-build --force-recreate "
+                "oei-api exo-api") in done.stdout
         cloned.up(*APPS)
         cloned.pull()
         assert cloned.run().returncode == 0
         all_is(cloned, NEW, WITH_NEW)
+
+
+@pytest.mark.parametrize("words", ["", "old"], ids=["", "a Docker without those words"])
+def test_an_app_is_not_paused_to_look_at_it(cloned, words):
+    """Only Orbital had something new, and somebody put that in by hand. The build had made
+    ExoDossier's image again under another id, so Docker knows the one that runs no more, and the
+    script makes an image of what runs to compare the two. In a rehearsal it was away for 5 seconds."""
+    cloned.pull()
+    (cloned.state / "next/exo-api").write_text(f"{OLD[1]}\n")
+    cloned.run(CTRL_C="docker exec orbital-oei-api-trial", SIGNAL="KILL")
+    cloned.days_pass()
+    for app in APPS:
+        (cloned.state / f"images/{app}:running").unlink()
+    cloned.pull()
+    cloned.up("oei-api")
+    assert cloned.run(NOW="07 00", OLD_WORDS=words).returncode == 1
+    assert cloned.called("docker commit --pause=false orbital-exo-api")
+    assert (cloned.state / "paused").exists() == bool(words)
+    assert cloned.at() == cloned.new and cloned.serves() == [NEW[0], OLD[1]]
 
 
 def test_what_was_just_put_in_place_is_not_what_ran_before(cloned):
@@ -1322,6 +1408,298 @@ def test_going_back_that_was_cut_off_is_undone_or_finished(cloned, at, then, end
     all_is(cloned, *BACK)
 
 
+@pytest.mark.parametrize("between", ["", "a git reset", "an app that needs longer", "a second power cut"])
+def test_the_next_one_does_not_bring_the_newer_version_back(cloned, between):
+    """It said that both apps ran the version from before already, and then they did not any more."""
+    assert cloned.pull() or cloned.run().returncode == 0
+    views = {"CTRL_C": "scripts/apply_metrics.py", "SIGNAL": "KILL"}
+    assert cloned.run("--back", **views).returncode < 0
+    if between == "a git reset":
+        cloned.git(cloned.space, "reset", "-q", "--hard", cloned.new)
+    if between == "a second power cut":
+        assert cloned.run("--back", **views).returncode < 0
+    slow = {"BUSY": "orbital-exo-api", "STATUS": "restarting 3"} if "longer" in between else {}
+    (cloned.state / "asked").unlink(missing_ok=True)
+    cloned.run("--back", **slow)
+    all_is(cloned, *BACK)
+
+
+@pytest.mark.parametrize("by_hand", [False, True])
+@pytest.mark.parametrize("args, end", [((), (NEW, WITH_NEW)), (("--back",), BACK)])
+def test_nor_is_a_version_put_together_when_it_was_cut_off_between_the_names(cloned, args, end, by_hand):
+    """`docker compose up -d` by hand starts one app in the older version then."""
+    assert cloned.pull() or cloned.run().returncode == 0
+    cloned.run("--back", CTRL_C="tag orbital/exo-api:before", SIGNAL="KILL")
+    assert cloned.would_start() == [OLD[0], NEW[1]]
+    if by_hand:
+        cloned.up(*APPS)
+    cloned.run(*args, NOW="07 00")
+    all_is(cloned, *end)
+
+
+@pytest.mark.parametrize("ctrl_c", ["", "compose up"])
+@pytest.mark.parametrize("at", ["tag orbital/exo-api:before", "compose up", "scripts/apply_metrics.py"])
+def test_a_nightly_does_not_undo_going_back(cloned, at, ctrl_c):
+    """The next --back finishes it. Until then an app that is away comes back, and the folder is where
+    it was before the pull. Ctrl-C does not get to the containers there either."""
+    assert cloned.pull() or cloned.run().returncode == 0
+    cloned.run("--back", CTRL_C=at, SIGNAL="KILL")
+    if at == "compose up":
+        half_replaced(cloned)
+    cloned.commit("{ newer }\n")
+    cloned.pull()
+    done = cloned.run("--back", NIGHTLY="yes", CTRL_C=ctrl_c)
+    assert done.returncode == 1 and "The nightly refresh is running, " in done.stdout
+    assert bool(cloned.called("compose up")) == ("metrics" not in at)
+    assert not cloned.called("that was cut off")
+    assert cloned.at() == cloned.new and cloned.serves() == (NEW if "tag" in at else OLD)
+    cloned.run("--back")
+    all_is(cloned, *BACK)
+
+
+@pytest.mark.parametrize("before, said", [
+    (dict(BREAK="compose build"), "There is no version from before"),
+    (dict(DEAD_LATER="new-exo-api"), "Both apps run the version from before already.")])
+def test_a_way_back_that_there_is_not_leaves_the_folder_as_it_was(cloned, before, said):
+    """`git pull && deploy/update.sh --back`, after a first update that failed. Caddy's new file stayed
+    beside a container without its settings, and would have taken all three sites away at a restart."""
+    cloned.pull()
+    assert cloned.run(**before).returncode == 1
+    cloned.pull()
+    done = cloned.run("--back")
+    assert done.returncode == 1 and said in done.stdout and cloned.at() == cloned.november
+    all_is(cloned, OLD, WITH_OLD)
+
+
+def test_going_back_that_can_not_be_finished_is_undone(cloned):
+    """`docker system prune -a` came between the power cut and the next try."""
+    assert cloned.pull() or cloned.run().returncode == 0
+    cloned.run("--back", CTRL_C="compose up", SIGNAL="KILL")
+    half_replaced(cloned)
+    for app in APPS:
+        (cloned.state / f"images/{app}:before").unlink()
+    done = cloned.run("--back")
+    assert done.returncode == 1 and "There is no version from before" in done.stdout
+    all_is(cloned, NEW, WITH_NEW)
+
+
+def test_a_pull_right_before_going_back_is_not_wanted(cloned):
+    assert cloned.pull() or cloned.run().returncode == 0
+    cloned.commit("{ newer }\n")
+    cloned.pull()
+    assert cloned.run("--back").returncode == 0
+    assert cloned.at() == cloned.new
+    all_is(cloned, *BACK)
+
+
+def test_when_that_cannot_be_taken_back_it_is_left_to_do(cloned):
+    """It said "Done"."""
+    assert cloned.pull() or cloned.run().returncode == 0
+    cloned.commit("{ newer }\n")
+    cloned.pull()
+    (cloned.deploy / "caddy/Caddyfile").write_text("{ by hand }\n")
+    done = cloned.run("--back")
+    assert cloned.serves() == cloned.would_start() == OLD and "!! The code could not be returned" in done.stdout
+    assert done.returncode == 1 and done.stdout.endswith("what is marked !! above is left to do.\n")
+
+
+def by_hand(cloned, version, *apps, minutes_ago=3):
+    """An update of these apps by the steps of the README. Only a pull in this folder is in its log."""
+    if cloned.at() != cloned.git(cloned.github / "space", "rev-parse", "HEAD").strip():
+        cloned.pull(minutes_ago)
+    for app in apps:
+        cloned.push(app, f"{version}-{app}")
+        (cloned.state / f"images/{app}:latest").write_text(f"sha256:9-{app} {version}-{app}\n")
+    cloned.up(*apps)
+
+
+def undone_in_part(cloned):
+    """An update failed, a part of its undo as well, and the version that failed is taken off GitHub."""
+    assert cloned.pull() or cloned.run().returncode == 0
+    cloned.push("exo-api", "newer-exo-api")
+    cloned.commit("{ newer }\n")
+    assert LATER in cloned.run(BREAK="apply_metrics.py").stdout and cloned.serves() == NEW
+    cloned.push("exo-api", "new-exo-api")
+    cloned.days_pass()
+
+
+REFUSED = pytest.mark.parametrize("env", [{"NOW": "07 00"}, {"BREAK": "compose build"}, {}],
+                                  ids=lambda env: " ".join(env.values()))
+
+
+@REFUSED
+@pytest.mark.parametrize("what, minutes_ago", [
+    ("", 9), ("", 11), ("after a git reset", 9), ("built twice", 11), ("exo-api has stopped", 11),
+    ("all has stopped", 11)])
+def test_a_repair_by_hand_is_not_undone(cloned, what, minutes_ago, env):
+    """The next run finished that undo, some days later, and also when it was refused."""
+    undone_in_part(cloned)
+    if "reset" in what:   # which is what an undo says when the folder cannot return
+        cloned.git(cloned.space, "reset", "-q", "--hard", cloned.new)
+    repaired = cloned.commit("{ repaired }\n")
+    by_hand(cloned, "repaired", *APPS, minutes_ago=minutes_ago)
+    if "twice" in what:   # and compose sees that nothing is new, so what runs has no name any more
+        for app in APPS:
+            (cloned.state / f"images/{app}:latest").write_text(f"sha256:10-{app} repaired-{app}\n")
+    for name in CONTAINERS if "all" in what else ["exo-api"] if "stopped" in what else []:
+        stopped(cloned.state / "runs" / name)
+    done = cloned.run(**env)
+    assert CUT_OFF not in done.stdout and done.returncode == (1 if env else 0)
+    assert cloned.serves() == cloned.would_start() == ["repaired-oei-api", "repaired-exo-api"]
+    assert (cloned.state / "views").read_text() == "repaired-oei-api\n"
+    assert cloned.at() == repaired and not [*(cloned.state / "images").glob("*:again")]
+    # and the way back is the version before the repair
+    assert cloned.run("--back").returncode == 0 and cloned.serves() == NEW
+
+
+@REFUSED
+@pytest.mark.parametrize("repaired", APPS)
+def test_nor_is_one_of_a_single_app(cloned, repaired, env):
+    """The other one is that from before the update."""
+    undone_in_part(cloned)
+    by_hand(cloned, "repaired", repaired)
+    done = cloned.run(**env)
+    assert CUT_OFF not in done.stdout and done.returncode == (1 if env else 0)
+    assert cloned.serves() == cloned.would_start() == [
+        app.replace(f"new-{repaired}", f"repaired-{repaired}") for app in NEW]
+    assert cloned.run("--back").returncode == 0 and cloned.serves() == NEW
+
+
+@REFUSED
+@pytest.mark.parametrize("lost", [("oei-api",), ("exo-api",), APPS], ids=" ".join)
+@pytest.mark.parametrize("older", [False, True])   # there was an update before that one
+def test_nor_is_one_after_docker_has_lost_the_version_from_before(cloned, older, lost, env):
+    """No undo could finish without it. The next run after the repair took the folder back, and said
+    that what ran before was back too."""
+    assert cloned.pull() or not older or cloned.run().returncode == 0
+    for app in APPS:
+        cloned.push(app, f"newer-{app}")
+    cloned.commit("{ newer }\n")
+    cloned.pull()
+    cloned.run(CTRL_C="docker exec orbital-exo-api-trial", SIGNAL="KILL")
+    for app in lost:
+        (cloned.state / f"images/{app}:running").unlink()
+    assert LATER in cloned.run(BREAK="docker commit", NOW="07 00").stdout
+    cloned.days_pass()
+    repaired = cloned.commit("{ repaired }\n")
+    by_hand(cloned, "repaired", *APPS)
+    done = cloned.run(**env)
+    assert CUT_OFF not in done.stdout and done.returncode == (1 if env else 0)
+    assert "docker commit" not in done.stdout
+    assert cloned.serves() == cloned.would_start() == ["repaired-oei-api", "repaired-exo-api"]
+    assert (cloned.state / "views").read_text() == "repaired-oei-api\n" and cloned.at() == repaired
+    # the way back is one that both apps ran on the same day, if there is any
+    done = cloned.run("--back")
+    assert (cloned.serves() == OLD) if older else ("There is no version from before" in done.stdout)
+
+
+@pytest.mark.parametrize("args, env", [
+    ((), {"NOW": "07 00"}), ((), {"BREAK": "compose build"}), (("--back",), {}),
+    (("--back",), {"NIGHTLY": "yes"})])
+def test_nor_does_an_update_by_hand_lose_its_folder(cloned, args, env):
+    """Its pull was some minutes ago, and would count as a part of this one otherwise."""
+    by_hand(cloned, "new", *APPS)
+    done = cloned.run(*args, **env)
+    assert done.returncode == 1 and "The folder is back" not in done.stdout
+    assert cloned.serves() == NEW and cloned.at() == cloned.new
+
+
+def test_so_it_can_come_back_with_its_settings(cloned):
+    """When the version from before does not run any more. Both apps were down after that."""
+    assert cloned.pull() or cloned.run().returncode == 0
+    cloned.days_pass()
+    cloned.commit("{ newer }\n")
+    by_hand(cloned, "newer", *APPS)
+    done = cloned.run("--back", OWN_SETTINGS="always", STATUS="restarting 3", DEAD_LATER="new-oei-api")
+    assert done.returncode == 1 and "The newer one is back." in done.stdout
+    assert "No answer" not in done.stdout
+    all_is(cloned, ["newer-oei-api", "newer-exo-api"], ["newer", "newer", "newer-oei-api"])
+
+
+@pytest.mark.parametrize("dead", [{}, {"DEAD_LATER": "newer-exo-api newer-oei-api", "STATUS": "restarting 3"}],
+                         ids=["", "dead"])
+@pytest.mark.parametrize("between", [None, {"NOW": "07 00"}, {}], ids=["", "refused", "goes through"])
+@pytest.mark.parametrize("apps", [("oei-api",), ("exo-api",), APPS], ids=" ".join)
+def test_the_way_back_from_it_is_what_ran_before_it(cloned, apps, between, dead):
+    """And not what ran before the last update by the script, which can be weeks older."""
+    assert cloned.pull() or cloned.run().returncode == 0
+    cloned.days_pass()
+    by_hand(cloned, "newer", *apps)
+    if between is not None:   # which finds nothing new
+        cloned.run(**between, **dead)
+        assert cloned.serves() == [f"newer-{app}" if app in apps else f"new-{app}" for app in APPS]
+    assert cloned.run("--back", **dead).returncode == 0
+    assert cloned.serves() == cloned.would_start() == NEW
+    # and with nothing by hand since then there is none that is older
+    assert "already" in cloned.run("--back").stdout and cloned.serves() == NEW
+
+
+@pytest.mark.parametrize("at", [
+    "docker image inspect orbital/oei-api:running", "docker image inspect orbital/exo-api:running",
+    "docker inspect -f {{.Created}} orbital-oei-api", "docker inspect -f {{.Image}} orbital-oei-api",
+    "docker image inspect -f {{.RootFS.Layers}}", "docker image inspect -f {{json .Config.Cmd}}"])
+@pytest.mark.parametrize("args, env", [(("--back",), {}), ((), {}), ((), {"NOW": "07 00"})],
+                         ids=["--back", "", "refused"])
+@pytest.mark.parametrize("signal", ["INT", "TERM"])
+def test_ctrl_c_does_not_answer_for_docker(cloned, args, env, at, signal):
+    """Cut off in the first second, it had not said that somebody put this version in by hand. And
+    `--back` did not stop there, but went on to the version before the one before."""
+    assert cloned.pull() or cloned.run().returncode == 0
+    cloned.days_pass()
+    by_hand(cloned, "newer", *APPS)
+    if "Config.Cmd" in at:   # which it asks when another build has taken the name of what runs
+        for app in APPS:
+            (cloned.state / f"images/{app}:latest").write_text(f"sha256:10-{app} newer-{app}\n")
+    newer = cloned.serves()
+    done = cloned.run(*args, CTRL_C=at, SIGNAL=signal, **env)
+    assert cloned.called(at)
+    if args:   # an update stops only when it knows what there is to undo
+        assert done.returncode == 1 and not done.stderr
+        # bash says itself that a command was killed, since 5.3 with the command behind it
+        said = re.sub(r"\ATerminated( +docker .*)?\n", "", done.stdout)
+        assert said == "\n!! Stopped. Both apps are as they were.\n"
+    assert cloned.serves() == cloned.would_start() == newer
+    assert cloned.run("--back").returncode == 0
+    all_is(cloned, NEW, WITH_NEW)
+
+
+@pytest.mark.parametrize("what", ["", "built again", "cut off"])
+def test_a_container_that_is_only_new_is_no_update_by_hand(cloned, what):
+    """It got a setting from `.env`, say, or the build found nothing new. The way back is still the
+    version before the update."""
+    assert cloned.pull() or cloned.run().returncode == 0
+    cloned.days_pass()
+    if what == "built again":
+        for app in APPS:
+            (cloned.state / f"images/{app}:latest").write_text(f"sha256:9-{app} new-{app}\n")
+    cloned.up(*APPS)
+    if what == "cut off":
+        (cloned.state / "runs/exo-api").unlink()
+    assert cloned.run(NOW="07 00").returncode == 1
+    assert cloned.run("--back").returncode == 0
+    all_is(cloned, *BACK)
+
+
+@pytest.mark.parametrize("env", [{"CTRL_C": f"docker tag {tag}", "SIGNAL": "KILL"} for tag in (
+    "orbital/oei-api:running orbital/oei-api:before", "orbital/exo-api:running orbital/exo-api:before",
+    "sha256:9-oei-api orbital/oei-api:running", "sha256:9-exo-api orbital/exo-api:running",
+    "orbital/oei-api:before orbital/oei-api:latest", "orbital/exo-api:before orbital/exo-api:latest")] + [
+    {"BREAK": "orbital/oei-api:running orbital/oei-api:before"},
+    {"BREAK": "orbital/exo-api:running orbital/exo-api:before"},
+    {"BREAK": "orbital/oei-api:before orbital/oei-api:latest"},
+    {"BREAK": "orbital/exo-api:before orbital/exo-api:latest"}], ids=lambda env: " ".join(env.values()))
+def test_also_when_the_first_try_did_not_get_there(cloned, env):
+    assert cloned.pull() or cloned.run().returncode == 0
+    cloned.days_pass()
+    by_hand(cloned, "newer", *APPS)
+    newer = cloned.serves()
+    assert cloned.run("--back", **env).returncode != 0 and cloned.serves() == newer
+    if "BREAK" in env:
+        assert cloned.would_start() == newer
+    assert cloned.run("--back").returncode == 0
+    assert cloned.serves() == cloned.would_start() == NEW
+
+
 def test_nor_does_that_lose_the_newer_version(cloned):
     """Which has to return when the one from before does not run any more."""
     assert cloned.pull() or cloned.run().returncode == 0
@@ -1361,14 +1739,25 @@ def test_the_variables_of_somebodys_shell_do_not_matter(cloned):
     all_is(cloned, NEW, WITH_NEW)
 
 
-def test_what_was_pulled_by_hand_before_that_stays(cloned):
+@pytest.mark.parametrize("args, env", [
+    ((), {"NOW": "07 00"}), (("--back",), {}), (("--back",), {"NIGHTLY": "yes"})])
+def test_what_was_pulled_by_hand_before_that_stays(cloned, args, env):
     """A new page of the landing site is live with the pull. An update that is refused later that day
     must not take it away."""
     cloned.pull(minutes_ago=11)
     lacks = "compose exec -T caddy caddy validate"
-    done = cloned.run(NOW="07 00", BREAK=lacks)
+    done = cloned.run(*args, BREAK=lacks, **env)
     assert done.returncode == 1 and cloned.at() == cloned.new
     # and so Caddy gets the settings for its new file
+    assert cloned.calls[-1] == "docker compose up -d --no-deps --no-build caddy"
+
+
+def test_and_when_the_version_from_before_runs_already(cloned):
+    cloned.pull()
+    assert cloned.run(DEAD_LATER="new-exo-api").returncode == 1
+    cloned.pull(minutes_ago=11)
+    done = cloned.run("--back", BREAK="compose exec -T caddy caddy validate")
+    assert "already" in done.stdout and cloned.at() == cloned.new
     assert cloned.calls[-1] == "docker compose up -d --no-deps --no-build caddy"
 
 
@@ -1379,6 +1768,14 @@ def test_a_pull_that_brings_a_new_script_goes_on_with_that_one(server):
     assert done.returncode == 0 and done.stdout.endswith(said)
     assert not server.called("compose build")
     assert (server.deploy / "update.log").read_text().endswith(said)
+
+
+def test_no_command_has_two_answers_in_it():
+    """Ctrl-C in the first of two `$( )` made bash lose its place. The script ended there, or went on
+    as if the question had been answered."""
+    script = re.sub(r"\\\n\s*", " ", (ROOT / "deploy/update.sh").read_text())
+    assert not [line for line in script.splitlines() if not line.lstrip().startswith("#")
+                and len(re.findall(r"\$\((?!\()", line.partition("   # ")[0])) > 1]
 
 
 def test_it_explains_itself(server):

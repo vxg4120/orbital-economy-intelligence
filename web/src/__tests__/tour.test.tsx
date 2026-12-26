@@ -128,7 +128,7 @@ describe("the tour from the ? of a page", () => {
     await click(help);
     expect(step()).toBe("1 / 4");
     await click(next);
-    expect(document.querySelector(".driver-popover-title")!.textContent).toBe("Ten sections");
+    expect(document.querySelector(".driver-popover-title")!.textContent).toBe("Eleven sections");
     await click(next);
     expect(document.querySelector(".driver-popover-title")!.textContent).toBe("Start with the Resolver");
   });
@@ -213,4 +213,17 @@ describe("the tour of a first visit", () => {
     expect(host.querySelector("h1")!.textContent).toBe("Starlink");
     expect(step()).toBeNull();
   });
+});
+
+/** The library calls the thing it points at a button with something open, whatever it is. */
+it("says nothing false of the panel that a step points at", async () => {
+  localStorage.setItem("oei_tour_done", "1");
+  await open();
+  await click(help);
+  const claims = () => [...document.querySelectorAll("[aria-expanded], [aria-haspopup]")];
+  expect(step()).toMatch(/^1 /);
+  expect(claims()).toEqual([]);
+  await click(next);
+  expect(document.querySelector('[data-tour="stats"]')!.className).toContain("driver-active-element");
+  expect(claims()).toEqual([]);
 });

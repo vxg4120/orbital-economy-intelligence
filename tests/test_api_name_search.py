@@ -181,8 +181,23 @@ def test_but_the_one_with_exactly_that_name_is_first_also_when_it_came_down(clie
     longer = [plant(f"Zzstarlink-53{n}") for n in range(30, 51)]
     assert _ids(_search(client, "zzstarlink-53", in_orbit_first=True)) == [gone, *longer[:19]]
     namesake = plant("Zzstarlink 53")
-    assert _ids(_search(client, "zzstarlink 53", in_orbit_first=True)) == [
-        namesake, gone, *longer[:18]]
+    assert _ids(_search(client, "zzstarlink 53", in_orbit_first=True)) == [namesake, *longer[:19]]
+
+
+@pytest.mark.db
+def test_a_name_that_dozens_have_does_not_hide_what_is_in_orbit(client, plant, db_conn):
+    """Rocket stages share their name. More than twenty with exactly that one had come down and
+    filled the list, and the page said of all the others that they had come down as well."""
+    stages = [plant(f"Zzstage {n}", satcat="ZZDELTA R/B", object_type="ROCKET_BODY")
+              for n in range(10, 35)]
+    db_conn.execute("UPDATE satellite SET decay_date = '1985-06-01' WHERE satellite_id = ANY(%s)",
+                    (stages,))
+    longer = [plant(f"Zzstage {n}", satcat=f"ZZDELTA R/B({n})") for n in (1, 2)]
+    body = _search(client, "zzdelta r/b", in_orbit_first=True)
+    assert _ids(body) == [stages[0], *longer, *stages[1:18]] and body["truncated"] is True
+    up = plant("Zzstage 99", satcat="ZZDELTA R/B", object_type="ROCKET_BODY")
+    assert _ids(_search(client, "zzdelta r/b", in_orbit_first=True)) == [
+        up, *longer, *stages[:17]]
 
 
 @pytest.mark.db

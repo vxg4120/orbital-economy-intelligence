@@ -46,7 +46,7 @@ export function Overview() {
     <div className="view fadein">
       <header className="vhead">
         <div>
-          <h1 className="vhead__title">What&apos;s happening in orbit</h1>
+          <h1 className="vhead__title">What&rsquo;s happening in orbit</h1>
           {s ? (
             <>
               <p className="dispatch">{dispatch(s).join(" ")}</p>
@@ -61,8 +61,7 @@ export function Overview() {
         </div>
       </header>
 
-      {/* as long as a screen, like the stories: the panels below would show for a second and go */}
-      <Async state={stories} loadingLabel="Loading the stories" loadingRows={40}>
+      <Async state={stories} loadingLabel="Loading the stories" loadingRows={40} loadingTall>
         {(st) => {
           const spacex = st.active_fleet.top[0];
           const a = st.attribution;
@@ -111,12 +110,11 @@ export function Overview() {
                   sub={
                     a.since ? (
                       <>
-                        These are payloads launched since{" "}
-                        <span className="num">{shortDate(a.since)}</span> that have only a country
-                        or placeholder owner, or none yet.
+                        launched since <span className="num">{shortDate(a.since)}</span>, owner not
+                        named yet
                       </>
                     ) : (
-                      "These are payloads that have only a country or placeholder owner, or none yet."
+                      "payloads whose owner is not named yet"
                     )
                   }
                 />

@@ -1,15 +1,25 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import type { AsyncState } from "../hooks/useApi";
+import { underTopBar } from "../lib/topBar";
 
 // ragged line lengths so a skeleton reads as text-shaped, not as a progress bar
 const SKELETON_WIDTHS = [92, 78, 86, 64, 90, 72, 82, 58];
 
 /** Loading state. With `rows`, a skeleton block about the height of what it replaces,
-    so the page does not jump when data lands; without, the compact spinner. */
-export function Loading({ label = "Fetching", rows }: { label?: string; rows?: number }) {
+    so the page does not jump when data lands; without, the compact spinner. A `tall` one stands
+    for the main part of a page, and what follows is left out until that is there (theme.css). */
+export function Loading({
+  label = "Fetching",
+  rows,
+  tall,
+}: {
+  label?: string;
+  rows?: number;
+  tall?: boolean;
+}) {
   if (rows && rows > 0) {
     return (
-      <div className="state state--skeleton" role="status" aria-live="polite">
+      <div className={`state state--skeleton${tall ? " ahead" : ""}`} role="status" aria-live="polite">
         <span className="state__title">{label}…</span>
         {Array.from({ length: rows }, (_, i) => (
           <span
@@ -65,13 +75,21 @@ export function ErrorState({
   message,
   onRetry,
   focusRetry,
+  main,
 }: {
   message: string;
   onRetry?: () => void;
   /** Take the focus if it fell to the body: the error replaced a list whose pager or sort
       button the keyboard was on, so Enter retries instead of starting over from the top. */
   focusRetry?: boolean;
+  /** It stands for the main part of a page, whose placeholder was a tall one. */
+  main?: boolean;
 }) {
+  // Who has scrolled in that placeholder would see only what follows it, and no word of this.
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (main && box.current!.getBoundingClientRect().bottom < underTopBar()) window.scrollTo(0, 0);
+  }, [main]);
   const friendly = visitorMessage(message);
   const retryRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -81,7 +99,7 @@ export function ErrorState({
   // asking again changes nothing.
   if (/^404 /.test(message))
     return (
-      <div className="state" role="alert">
+      <div ref={box} className="state" role="alert">
         <h2 className="state__title">Not found</h2>
         <span className="state__msg" title={message}>
           {friendly ?? message}
@@ -89,7 +107,7 @@ export function ErrorState({
       </div>
     );
   return (
-    <div className="state state--error" role="alert">
+    <div ref={box} className="state state--error" role="alert">
       <h2 className="state__title">Signal lost</h2>
       <span className="state__msg" title={friendly ? message : undefined}>
         {friendly ?? message}
@@ -110,7 +128,7 @@ export function EmptyState({
 }: {
   /** a node, so a title can echo the visitor's query in its own case (.state__q) */
   title: ReactNode;
-  message?: string;
+  message?: ReactNode;
   /** a control that resolves the emptiness (clear a search), rendered under the message */
   action?: ReactNode;
 }) {
@@ -129,18 +147,27 @@ export function Async<T>({
   state,
   loadingLabel,
   loadingRows,
+  loadingTall,
   children,
 }: {
   state: AsyncState<T>;
   loadingLabel?: string;
   /** skeleton lines while loading (see Loading); omit for the spinner */
   loadingRows?: number;
+  loadingTall?: boolean;
   children: (data: T) => ReactNode;
 }) {
   if (state.error)
-    return <ErrorState message={state.error} onRetry={state.reload} focusRetry={Boolean(state.keep)} />;
+    return (
+      <ErrorState
+        message={state.error}
+        onRetry={state.reload}
+        focusRetry={Boolean(state.keep)}
+        main={loadingTall}
+      />
+    );
   if (state.loading && state.data === null)
-    return <Loading label={loadingLabel} rows={loadingRows} />;
+    return <Loading label={loadingLabel} rows={loadingRows} tall={loadingTall} />;
   if (state.data === null) return <EmptyState title="No data" />;
   // a list that keeps its last page through a reload (useApi keep) renders inside one wrapper
   // that is there whether or not it is loading: the same element means the same subtree, so

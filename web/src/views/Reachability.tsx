@@ -1,4 +1,4 @@
-import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { getReachability, getReachabilityPasses, searchSatellites } from "../api/client";
 import type {
@@ -25,6 +25,7 @@ import {
   parseCoord,
   parseNorad,
   passLine,
+  readPasted,
   readSpot,
   sweepCount,
   SWEEP_STEPS,
@@ -34,6 +35,7 @@ import {
   type Spot,
 } from "../lib/reach";
 import { decayDate, operatorName, plural } from "../lib/stories";
+import { MoreButton } from "../components/MoreButton";
 import { Panel } from "../components/Panel";
 import { StatusBadge } from "../components/StatusBadge";
 import { Async, EmptyState, ErrorState, Loading } from "../components/States";
@@ -242,6 +244,16 @@ export function Reachability() {
     else settle(typed);
   };
 
+  /** Whoever copies a place from a map has both numbers in one text. */
+  const paste = (set: (text: string) => void) => (e: ClipboardEvent) => {
+    const read = readPasted(e.clipboardData.getData("text"));
+    if (!read) return;
+    e.preventDefault();
+    if (read.length === 1) return set(read[0]);
+    setLatText(read[0]);
+    setLonText(read[1]);
+  };
+
   const [geoNote, setGeoNote] = useState<string | null>(null);
   const [locating, setLocating] = useState(false);
   const useMyLocation = () => {
@@ -296,16 +308,22 @@ export function Reachability() {
     if (from === null || rows.length <= from) return;
     grownFrom.current = null;
     if (document.activeElement !== document.body && document.activeElement !== more.current) return;
-    body.current?.querySelectorAll<HTMLElement>(".reach-row")[from]?.focus({ preventScroll: true });
+    body.current?.querySelectorAll<HTMLElement>(".reach-row__open")[from]?.focus({ preventScroll: true });
   }, [rows]);
 
-  const sweepMeta = sweep.data
-    ? `${sweep.loading ? "sweeping · " : ""}${count} · computed ${fmtDateTime(
+  // The seconds are no work for a browser that translates the page: it would send them off one by one.
+  const sweepMeta = sweep.data ? (
+    <>
+      {`${sweep.loading ? "sweeping · " : ""}${count} · computed ${fmtDateTime(
         sweep.data.computed_at,
-      )} · ${fmtInt(sweep.data.candidates_screened)} screened · next in ${countdown}s`
-    : spot
-      ? "first sweep"
-      : "waiting for an observer";
+      )} · ${fmtInt(sweep.data.candidates_screened)} screened · next in `}
+      <span translate="no">{`${countdown}s`}</span>
+    </>
+  ) : spot ? (
+    "first sweep"
+  ) : (
+    "waiting for an observer"
+  );
 
   return (
     <div className="view fadein">
@@ -359,8 +377,10 @@ export function Reachability() {
               max={90}
               value={latText}
               onChange={(e) => setLatText(e.target.value)}
+              onPaste={paste(setLatText)}
               placeholder="34.05"
               aria-label="Latitude in decimal degrees"
+              autoComplete="off"
             />
           </label>
           <label className="reach-coord">
@@ -373,8 +393,10 @@ export function Reachability() {
               max={180}
               value={lonText}
               onChange={(e) => setLonText(e.target.value)}
+              onPaste={paste(setLonText)}
               placeholder="-118.24"
               aria-label="Longitude in decimal degrees"
+              autoComplete="off"
             />
           </label>
           <div className="reach-floor">
@@ -550,7 +572,8 @@ function NextPasses({
   );
   const matches = found.data?.results ?? [];
   const flying = matches.filter((r) => r.norad_id !== null && !hasLanded(r.decay_date));
-  // One that came down is behind those, unless it is the only one with exactly the name that was typed.
+  // One that came down is behind those, unless it has exactly the name that was typed and none with
+  // that name is up.
   const wanted = flying.length > 0 && hasLanded(matches[0].decay_date) ? matches[0] : null;
   const name = sat?.canonical_name ?? `NORAD ${norad}`;
   // While a place is missing there is nothing to read here, and what asks for it is above.
@@ -766,19 +789,14 @@ const VisibleTable = memo(function VisibleTable({
               <Fragment key={v.norad_id}>
                 <tr
                   className={`is-link reach-row${open ? " is-open" : ""}`}
-                  tabIndex={0}
-                  aria-expanded={open}
                   onClick={() => onSelect(v.norad_id)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      onSelect(v.norad_id);
-                    }
-                  }}
                 >
                   <td>
-                    <span className="mono-hi">{v.name}</span>
-                    <span className="muted"> · {v.norad_id}</span>
+                    {/* what presses it, presses the row */}
+                    <button type="button" className="reach-row__open" aria-expanded={open}>
+                      <span className="mono-hi">{v.name}</span>
+                      <span className="muted">{` · ${v.norad_id}`}</span>
+                    </button>
                   </td>
                   <td className="is-num">{fmtNum(v.elevation_deg, 1)}°</td>
                   <td className="is-num">
@@ -894,14 +912,9 @@ function SatDetail({
             </div>
           )}
           {radio.satnogs.length > TX_SHOWN ? (
-            <button
-              type="button"
-              className="chip chip--clear"
-              aria-expanded={allTx}
-              onClick={() => setAllTx((all) => !all)}
-            >
+            <MoreButton open={allTx} onToggle={() => setAllTx((all) => !all)}>
               {allTx ? `Show the first ${TX_SHOWN}` : `Show all ${fmtInt(radio.satnogs.length)} transmitters`}
-            </button>
+            </MoreButton>
           ) : null}
 
           <div className="reach-detail__head" style={{ marginTop: 14 }}>

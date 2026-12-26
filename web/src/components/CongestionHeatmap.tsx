@@ -125,7 +125,14 @@ export function CongestionHeatmap({ bins, fullest = [], maxAltKm = 2000, cellW: 
     <div className="heatmap">
       <div className="heatmap__body">
         <div className={`heatmap__plot${scrolls ? " is-scroll" : ""}`} ref={ref}>
-          <svg className="hm-svg" width={w} height={h} role="img" aria-label="Orbital congestion by altitude and inclination">
+          <svg
+            className="hm-svg"
+            width={w}
+            height={h}
+            viewBox={`0 0 ${w} ${h}`}
+            role="img"
+            aria-label="Orbital congestion by altitude and inclination"
+          >
             {/* y ticks + labels */}
             {yTicks.map((a) => {
               const y = mT + (rows - a / ALT_STEP) * cellH;

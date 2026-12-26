@@ -9,6 +9,7 @@ claims and an operator in a rolled-back transaction and read their heads back.
 import datetime as dt
 import html as html_mod
 import json
+import os
 import pathlib
 import re
 import warnings
@@ -27,7 +28,8 @@ with warnings.catch_warnings():
 
 _ROOT = pathlib.Path(__file__).resolve().parent.parent
 _needs_spa = pytest.mark.skipif(
-    not (_ROOT / "web" / "dist" / "index.html").exists(),
+    # CI's web job, which builds it, sets REQUIRE_WEB_DIST: these fail there then, and do not skip
+    not (_ROOT / "web" / "dist" / "index.html").exists() and not os.environ.get("REQUIRE_WEB_DIST"),
     reason="SPA not built at web/dist; catch-all mount is absent",
 )
 ROUTES = seo.load_routes(_ROOT / "web" / "public" / "seo-routes.json")
@@ -494,7 +496,7 @@ def test_a_satellite_head_is_written_into_the_shell():
 
 
 def test_every_value_is_escaped_in_the_head_and_the_json_ld():
-    evil = '</script><script>alert(1)</script>"&<b>'
+    evil = r'\1\u</script><script>alert(1)</script>"&<b>'  # what a pattern would replace, too
     head = entity_head.satellite_head(
         {**ISS, "canonical_name": evil, "operator_name": evil,
          "claims": [_claim("satcat", "name", f"{evil} 2")]}, ORIGIN, SITE)
@@ -583,11 +585,11 @@ def test_an_english_name_leads_and_the_catalogs_own_name_stays_findable():
         "China Satellite Network Group · Satellite operator · Orbital Economy Terminal")
     assert head.description.startswith(
         "China Satellite Network Group (China, civil) owns 369 cataloged objects: 290 active and "
-        "367 still in orbit. Part of Shanghai Spacecom.")
+        "367 still in orbit. Part of Shanghai Spacesail Technologies.")
     about = head.jsonld["about"]
     assert about["name"] == "China Satellite Network Group"
     assert about["alternateName"] == "Zhongguo Weixing Wangluo Jituan YG"
-    assert about["parentOrganization"]["name"] == "Shanghai Spacecom"
+    assert about["parentOrganization"]["name"] == "Shanghai Spacesail Technologies"
     assert "alternateName" not in entity_head.operator_head(SPACEX, ORIGIN, SITE).jsonld["about"]
 
 
@@ -672,7 +674,8 @@ def test_lookup_refuses_ids_that_are_not_plain_numbers_without_a_query():
 def test_lookup_leaves_other_routes_and_bare_lists_to_the_route_head():
     conn = _StubConn(ISS)
     assert _lookup(SAT, {}, conn) is None
-    assert _lookup("/buses/:slug?", {"slug": "x"}, conn) is None
+    assert _lookup("/buses/:slug?", {"kind": "bus"}, conn) is None
+    assert _lookup("/review/:caseId?", {"caseId": "1"}, conn) is None
     assert conn.queries == []
 
 
@@ -756,6 +759,17 @@ def test_a_trailing_slash_is_served_the_entity_head_marked_for_the_bare_path(cli
     r = client.get("/resolver/7/")
     assert r.status_code == 200
     assert _head(r.text)["canonical"] == f"{ORIGIN}/resolver/7"
+    assert 'data-entity="/resolver/7"' in r.text
+
+
+@_needs_spa
+def test_the_kind_in_an_address_is_part_of_what_the_page_is_about(client, monkeypatch):
+    asked = []
+    monkeypatch.setattr(entity_head, "lookup", lambda *a: asked.append(a) and None)
+    client.get("/buses/iceye?kind=bus&sort=name")
+    client.get("/resolver/7?kind=bus")
+    assert asked == [("/buses/:slug?", {"slug": "iceye", "kind": "bus"}, ORIGIN, SITE),
+                     (SAT, {"satelliteId": "7"}, ORIGIN, SITE)]
 
 
 @_needs_spa

@@ -1,5 +1,5 @@
 import { useId, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import type {
   ChangedObject,
   ChangesFeed,
@@ -13,6 +13,7 @@ import type {
 } from "../api/types";
 import { useWidth } from "../hooks/useWidth";
 import { fmtInt, fmtPct } from "../lib/format";
+import { readSession, writeSession } from "../lib/session";
 import {
   CONSTELLATION_NAMES,
   daysBetween,
@@ -126,7 +127,7 @@ export function LaunchTempo({ s }: { s: StoriesResponse }) {
       </div>
       <div ref={ref} className="story-chart">
         {W > 0 ? (
-          <svg width={W} height={H} role="img" aria-label={summary}>
+          <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={summary}>
             <defs>
               <pattern
                 id={hatch}
@@ -448,7 +449,7 @@ function isStarlink(x: UpcomingReentry): boolean {
 }
 
 /** "a", "a and b", "a, b and c". */
-function andList(items: string[]): string {
+export function andList(items: string[]): string {
   if (items.length < 2) return items.join("");
   return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 }
@@ -551,7 +552,7 @@ export function ReenteringSoon({ r }: { r: UpcomingReentries }) {
 
 /* ---- c3. What changed last night ------------------------------------------ */
 
-const FEED_NAMES: Record<ChangesFeed["source"], string> = {
+export const FEED_NAMES: Record<ChangesFeed["source"], string> = {
   satcat: "SATCAT",
   gcat: "GCAT",
   spacetrack_decay: "Space-Track's decay messages",
@@ -564,20 +565,43 @@ const OBJECT_KINDS: Record<string, string> = {
 };
 
 /** The catalogs are read once a day. After a night without a read the next one brings the
-    changes of all the days since the read before it, and the title says since when. */
-export function changedTitle(c: ChangesResponse, today: string): string {
-  const asOf = c.as_of ?? today;
+    changes of all the days since the read before it: the day of that one, else null. */
+export function readBefore(c: ChangesResponse): string | null {
   const before = c.feeds
     .flatMap((f) => (f.since && !f.left_out ? [f.since] : []))
     .sort()
     .pop();
-  if (before && daysBetween(before, asOf) > 1) return `What changed since ${longDate(before, asOf)}`;
+  return before && c.as_of && daysBetween(before, c.as_of) > 1 ? before : null;
+}
+
+export function changedTitle(c: ChangesResponse, today: string): string {
+  const asOf = c.as_of ?? today;
+  const before = readBefore(c);
+  if (before) return `What changed since ${longDate(before, asOf)}`;
   if (daysBetween(asOf, today) <= 1) return "What changed last night";
   return `What changed on ${longDate(asOf, today)}`;
 }
 
-/** The lead sentence, and one more for each catalog whose changes are left out. */
-export function changedLead(c: ChangesResponse): string {
+/** Since when these are the changes, if that is further back than the day before: a catalog did not
+    answer for a day, or no build told what it said (`changes_since` in api/nights.py). */
+function changesSince(c: ChangesResponse): string {
+  const read = c.feeds.filter((f) => !f.left_out);
+  const late = new Map<string, string[]>();
+  for (const { source, since, as_of } of read) {
+    if (since && daysBetween(since, as_of) > 1)
+      late.set(since, [...(late.get(since) ?? []), FEED_NAMES[source]]);
+  }
+  const all = late.size === 1 && [...late.values()][0].length === read.length;
+  const said = [...late].map(
+    ([since, names]) =>
+      `${all ? "" : `from ${andList(names)} `}these are the changes since ${longDate(since, c.as_of ?? undefined)}`,
+  );
+  return said.length > 0 ? `${said.join(", ").replace(/^./, (first) => first.toUpperCase())}.` : "";
+}
+
+/** What the reads brought, and why a catalog is left out. The page of a night has no title that
+    gives the day before it (`kept`). */
+export function changedLead(c: ChangesResponse, kept = false): string {
   const day = c.as_of ? longDate(c.as_of) : "";
   const parts = [
     c.cataloged.total > 0 ? plural(c.cataloged.total, "new object") : "",
@@ -589,21 +613,30 @@ export function changedLead(c: ChangesResponse): string {
   ].filter(Boolean);
   const told = c.feeds.filter((f) => !f.left_out).map((f) => FEED_NAMES[f.source]);
   const out: string[] = [];
-  if (parts.length > 0) out.push(`The catalogs read on ${day} brought ${andList(parts)}.`);
-  else if (told.length > 0)
+  if (parts.length > 0) {
+    const noCatalog = andList(told) === FEED_NAMES.spacetrack_decay;
+    // a catalog whose read no build has told yet can come with a later one of another
+    const days = [...new Set(c.feeds.filter((f) => !f.left_out).map((f) => f.as_of))].sort();
+    const read = days.length > 1 ? andList(days.map((d) => longDate(d, c.as_of ?? undefined))) : day;
+    out.push(`${noCatalog ? andList(told) : "The catalogs"} read on ${read} brought ${andList(parts)}.`);
+    if (kept) out.push(changesSince(c));
+  } else if (told.length > 0)
     out.push(
       `${andList(told)} brought no new object, name or status on ${day}, and nothing came down or broke up.`,
     );
-  for (const f of c.feeds) {
-    const name = FEED_NAMES[f.source];
-    if (f.left_out === "bulk")
-      out.push(
-        `${name} changed ${fmtInt(f.opened)} values at once. That is a reload rather than news, so none of it is listed.`,
-      );
-    if (f.left_out === "other_night")
-      out.push(`The last read of ${name} was on ${longDate(f.as_of)}, so nothing from it is listed.`);
+  for (const f of c.feeds.filter((f) => f.left_out === "bulk"))
+    out.push(
+      `${FEED_NAMES[f.source]} changed ${fmtInt(f.opened)} values at once. That is a reload rather than news, so none of it is listed.`,
+    );
+  const others = c.feeds.filter((f) => f.left_out === "other_night");
+  for (const last of new Set(others.map((f) => f.as_of))) {
+    const names = others.filter((f) => f.as_of === last).map((f) => FEED_NAMES[f.source]);
+    const one = names.length === 1 && names[0] !== FEED_NAMES.spacetrack_decay;
+    out.push(
+      `${andList(names)} ${one ? "was" : "were"} last read on ${longDate(last, c.as_of ?? undefined)}, so nothing from ${one ? "it" : "them"} is listed.`,
+    );
   }
-  return out.join(" ");
+  return out.filter(Boolean).join(" ");
 }
 
 /** The reads that are compared: "GCAT (October 16)", with the one before it when that is further
@@ -614,7 +647,9 @@ function comparedReads(c: ChangesResponse): string {
       .filter((f) => !f.left_out)
       .map((f) => {
         const before =
-          f.since && daysBetween(f.since, f.as_of) > 1 ? `, before that ${longDate(f.since)}` : "";
+          f.since && daysBetween(f.since, f.as_of) > 1
+            ? `, before that ${longDate(f.since, f.as_of)}`
+            : "";
         return `${FEED_NAMES[f.source]} (${longDate(f.as_of)}${before})`;
       }),
   );
@@ -627,19 +662,38 @@ function pieceOf(r: ChangedObject): string {
   return [r.cospar_id, OBJECT_KINDS[r.object_type]].filter(Boolean).join(", ");
 }
 
+/** How many rows of a list stand open. A fold in place of a single row would save nothing. */
+const unfolded = (rows: number, open: number) => (rows > open + 1 ? open : rows);
+
+/** How many of these lists go into the left one of two columns, for the longer column to be as
+    short as it can be. They keep their order, down the left and then down the right. */
+export function leftColumn(heights: number[]): number {
+  const longer = heights.map((_, i) => {
+    const left = heights.slice(0, i + 1).reduce((a, b) => a + b, 0);
+    return Math.max(left, heights.reduce((a, b) => a + b, 0) - left);
+  });
+  return longer.indexOf(Math.min(...longer)) + 1;
+}
+
 function ChangeList<T extends ChangedObject>({
   title,
   group,
+  open,
   note,
   side,
 }: {
   title: string;
   group: ChangesGroup<T>;
+  /** the rows that are not folded */
+  open: number;
   note: (r: T) => string;
   side: (r: T) => ReactNode;
 }) {
   const { rows, total } = group;
-  if (rows.length === 0) return null;
+  // Whether the rest stands open belongs to the history entry, as the place on the page does
+  // (useRouteScroll): the way back from an object leads to where the reader was.
+  const { key, pathname } = useLocation();
+  const fold = `oei_fold ${key} ${pathname} ${title}`;
   // the note is part of the link: half a launch can be called OBJECT B, and its number tells which
   const list = (some: T[]) => (
     <ul className="downlist">
@@ -653,8 +707,7 @@ function ChangeList<T extends ChangedObject>({
       ))}
     </ul>
   );
-  // a fold in place of a single row would save nothing
-  const shown = rows.length > CHANGES_SHOWN + 1 ? CHANGES_SHOWN : rows.length;
+  const shown = unfolded(rows.length, open);
   const folded = rows.slice(shown);
   return (
     <div>
@@ -666,14 +719,110 @@ function ChangeList<T extends ChangedObject>({
       </h3>
       {list(rows.slice(0, shown))}
       {folded.length > 0 ? (
-        <details className="downlist__more">
+        <details
+          key={fold}
+          className="downlist__more"
+          open={readSession(fold) === true}
+          onToggle={(e) => writeSession(fold, e.currentTarget.open)}
+        >
           <summary>
-            {folded.length} more<span className="sr-only">: {title}</span>
+            {fmtInt(folded.length)} more<span className="sr-only">: {title}</span>
           </summary>
           {list(folded)}
         </details>
       ) : null}
     </div>
+  );
+}
+
+/** The four lists of a night, and a note on what they compare. */
+export function ChangeLists({ c, open }: { c: ChangesResponse; open: number }) {
+  // GCAT still adds objects of the sixties
+  const day = (iso: string) => shortDate(iso, c.as_of ?? undefined);
+  const compared = comparedReads(c);
+  const lists = [
+    {
+      rows: c.cataloged.rows.length,
+      list: (
+        <ChangeList
+          key="cataloged"
+          title="Newly cataloged"
+          group={c.cataloged}
+          open={open}
+          note={pieceOf}
+          side={(r) =>
+            r.launched ? (
+              <>
+                {day(r.launched)}
+                <span className="downlist__up">launched</span>
+              </>
+            ) : null
+          }
+        />
+      ),
+    },
+    {
+      rows: c.renamed.rows.length,
+      list: (
+        <ChangeList
+          key="renamed"
+          title="Renamed"
+          group={c.renamed}
+          open={open}
+          note={(r) => `was ${r.was}`}
+          side={(r) => r.cospar_id}
+        />
+      ),
+    },
+    {
+      rows: c.status.rows.length,
+      list: (
+        <ChangeList
+          key="status"
+          title="Status changed"
+          group={c.status}
+          open={open}
+          note={(r) => (r.was ? `was ${statusMeta(r.was).label.toLowerCase()}` : "no status before")}
+          side={(r) => <StatusBadge status={r.status} />}
+        />
+      ),
+    },
+    {
+      rows: c.reentered.rows.length,
+      list: (
+        // not "Reentered": some landed on the Moon. Nor "No longer in orbit": what is left of one
+        // that broke up mostly still is. Its own page says which it was
+        <ChangeList
+          key="reentered"
+          title="Came down or broke up"
+          group={c.reentered}
+          open={open}
+          note={pieceOf}
+          side={(r) => vagueDate(r.date, r.decay_precision) ?? day(r.date)}
+        />
+      ),
+    },
+  ].filter(({ rows }) => rows > 0);
+  const notes = [
+    compared ? `Each catalog's read is compared with an earlier one: ${compared}.` : "",
+    c.cataloged.total > 0 ? "Newly cataloged means that no catalog listed the object before." : "",
+    lists.length > 0
+      ? "A name that changed only in case or punctuation is not listed. Payloads come first in each list."
+      : "",
+  ].filter(Boolean);
+  // a heading and a fold are about as high as a row
+  const left = leftColumn(lists.map(({ rows }) => unfolded(rows, open) + (rows > open + 1 ? 2 : 1)));
+  return (
+    <>
+      {lists.length > 0 ? (
+        <div className="changes">
+          <div>{lists.slice(0, left).map(({ list }) => list)}</div>
+          <div>{lists.slice(left).map(({ list }) => list)}</div>
+        </div>
+      ) : null}
+      {/* none when every catalog was reloaded: nothing was compared then */}
+      {notes.length > 0 ? <p className="hint story__hint">{notes.join(" ")}</p> : null}
+    </>
   );
 }
 
@@ -686,59 +835,13 @@ export function WhatChanged({
   c: ChangesResponse;
   today?: string;
 }) {
-  // the year only when it is not this one: GCAT still adds objects of the sixties
-  const day = (iso: string) =>
-    iso.slice(0, 4) === c.as_of?.slice(0, 4)
-      ? shortDate(iso)
-      : `${shortDate(iso)}, ${iso.slice(0, 4)}`;
-  const compared = comparedReads(c);
-  const listed = [c.cataloged, c.renamed, c.status, c.reentered].some((g) => g.rows.length > 0);
   return (
     <Panel title={changedTitle(c, today)} meta="newest catalog reads">
       <p className="story__lead">{changedLead(c)}</p>
-      <div className="changes">
-        <ChangeList
-          title="Newly cataloged"
-          group={c.cataloged}
-          note={pieceOf}
-          side={(r) =>
-            r.launched ? (
-              <>
-                {day(r.launched)}
-                <span className="downlist__up">launched</span>
-              </>
-            ) : null
-          }
-        />
-        <ChangeList
-          title="Renamed"
-          group={c.renamed}
-          note={(r) => `was ${r.was}`}
-          side={(r) => r.cospar_id}
-        />
-        <ChangeList
-          title="Status changed"
-          group={c.status}
-          note={(r) => (r.was ? `was ${statusMeta(r.was).label.toLowerCase()}` : "no status before")}
-          side={(r) => <StatusBadge status={r.status} />}
-        />
-        {/* not "Reentered": some landed on the Moon. Nor "No longer in orbit": what is left of one
-            that broke up mostly still is. Its own page says which it was */}
-        <ChangeList
-          title="Came down or broke up"
-          group={c.reentered}
-          note={pieceOf}
-          side={(r) => vagueDate(r.date, r.decay_precision) ?? day(r.date)}
-        />
-      </div>
-      <p className="hint story__hint">
-        {compared
-          ? `The newest read of each catalog is compared with the one before it: ${compared}. `
-          : ""}
-        {listed
-          ? "Newly cataloged means that no catalog listed the object before. A name that changed only in case or punctuation is not listed. Payloads come first in each list."
-          : ""}
-      </p>
+      <ChangeLists c={c} open={CHANGES_SHOWN} />
+      <Link to="/changes" className="story__more">
+        Every night, with all its objects
+      </Link>
     </Panel>
   );
 }
@@ -768,7 +871,7 @@ function MiniSeries({
   return (
     <div ref={ref} className="race__chart">
       {W > 0 && n > 0 ? (
-        <svg width={W} height={H} role="img" aria-label={label}>
+        <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label}>
           <line x1={0} x2={W} y1={y(0)} y2={y(0)} className="story-chart__axis" />
           <path d={area} fill="var(--signal)" opacity={0.1} />
           <path

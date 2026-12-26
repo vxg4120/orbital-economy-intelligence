@@ -15,9 +15,13 @@ from psycopg.rows import dict_row
 
 with warnings.catch_warnings():
     warnings.simplefilter("ignore")
+    from fastapi.testclient import TestClient
+
+    from api.main import app
     from api.routers import buses, satellites
 
-from api.operator_names import company_names, display_name
+from api.deps import get_db
+from api.operator_names import ENGLISH_NAMES, company_names, display_name
 from tests.claimfix import seed_claim
 
 # Reserved synthetic NORAD id for this file.
@@ -173,6 +177,28 @@ def test_the_card_says_when_it_is_expected_to_come_down(card, days, decayed, sta
 
 
 @pytest.mark.db
+def test_the_number_of_a_merged_record_leads_to_the_one_it_went_into(card, db_conn):
+    """A kept night goes on naming a satellite by the number it had then."""
+    sat = card()["satellite"]["satellite_id"]
+    gone = sat + 1000
+    # merged twice, and one row that is a link and no merge (tests/test_entity_head.py has the rest)
+    db_conn.execute("INSERT INTO merge_log (surviving_id, merged_id, rule_fired) VALUES "
+                    "(%(a)s, %(a)s, 'link'), (%(b)s, %(a)s, 'test'), (%(s)s, %(b)s, 'test')",
+                    {"a": gone, "b": gone + 1, "s": sat})
+    app.dependency_overrides[get_db] = lambda: db_conn
+    try:
+        client = TestClient(app)
+        for of in ("", "/track"):
+            moved = client.get(f"/api/satellites/{gone}{of}", follow_redirects=False)
+            assert (moved.status_code, moved.headers["location"]) == (301, f"/api/satellites/{sat}{of}")
+            assert client.get(f"/api/satellites/{gone + 2}{of}").status_code == 404
+        assert client.get(f"/api/satellites/{gone}").json()["satellite"]["norad_id"] == NORAD
+        assert client.get(f"/api/satellites/{gone}/track").json()["norad_id"] == NORAD
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+
+
+@pytest.mark.db
 def test_an_object_nobody_expects_down_has_no_prediction(card):
     assert card(status="ACTIVE")["reentry_prediction"] is None
 
@@ -312,6 +338,9 @@ def test_the_card_names_the_company_that_built_it_not_only_its_group(org, group,
     ("LMSC", ("LMSC", "Lockheed Missiles and Space Co", None), ["Lockheed Missiles and Space Co", "LMSC"]),
     ("OEI-B", ("OEI-B", "Рос Тест", "Roskosmos Test Org"), ["Roskosmos Test Org", "OEI-B", "Рос Тест"]),
     ("A\\'ero", ("A\\'ero", "A\\'erospatiale, ", ""), ["Aérospatiale", "Aéro"]),
+    # GCAT has the English name of many whose own is in another language
+    ("ZzK", ("ZzK", "Zz Keji Gongsi", "Zz Technology Company"),
+     ["Zz Technology Company", "Zz Keji Gongsi", "ZzK"]),
     # one that this site gives it stays
     ("ISRO Satellite Centre, Bangalore", ("ISAC", "ISRO Space Applications Centre", None),
      ["ISRO Satellite Centre, Bangalore", "ISAC", "ISRO Space Applications Centre"]),
@@ -324,6 +353,19 @@ def test_the_card_names_the_company_that_built_it_not_only_its_group(org, group,
 def test_a_maker_goes_by_its_full_name(listed, own, names):
     org = dict(zip(("short_name", "name", "e_name"), own, strict=True))
     assert company_names(listed, org) == names
+
+
+def test_a_maker_goes_by_its_english_name_as_an_operator_does(monkeypatch):
+    """A page named the same company "Weixing Gongsi" as the maker and in English as the owner."""
+    monkeypatch.setitem(ENGLISH_NAMES, "Zz Weixing Gongsi", "Zz Satellite Company")
+    org = {"short_name": "ZzW", "name": "Zz Weixing Gongsi", "e_name": None}
+    assert company_names("ZzW", org) == ["Zz Satellite Company", "Zz Weixing Gongsi", "ZzW"]
+    assert company_names("ZzW", org | {"e_name": "Zz Sat Co"})[0] == "Zz Satellite Company"
+    assert company_names("Zz of Test City", org)[0] == "Zz of Test City"  # one that this site gives it
+    sold = {"canonical_name": "Zz Group", "code": "ZZT3", **org}
+    assert satellites.credited(sold) == "Zz Satellite Company (counted under Zz Group)"
+    # the catalog's name for a company is one of its names, so this is no other one
+    assert satellites.credited(sold | {"canonical_name": "Zz Weixing Gongsi"}) == "Zz Satellite Company"
 
 
 @pytest.mark.parametrize("operator, own, said", [
@@ -370,14 +412,15 @@ def test_the_card_takes_the_organisations_name_from_gcats_newest_list(card, db_c
     ("ZZM/ZZP", "Test Missiles and Space Co with Test Partner"),  # none of them is an operator
     ("ZZM/ZZQ", None),
 ])
-def test_the_card_has_the_full_names_from_gcats_newest_list(card, db_conn, maker, meaning):
+def test_the_card_has_the_full_names_from_gcats_newest_list(card, db_conn, monkeypatch, maker, meaning):
+    monkeypatch.setitem(ENGLISH_NAMES, "Zz Hezuo", "Test Partner")
     with db_conn.cursor() as cur:
         for name in ("ZZ Old Spelling", "Test Missiles and Space Co"):
             cur.execute("WITH r AS (INSERT INTO ingest_run (source, endpoint, started_at, status) "
                         "VALUES ('gcat', 'orgs.tsv', now(), 'ok') RETURNING ingest_run_id) "
                         "INSERT INTO raw_gcat_orgs (code, short_name, name, ingest_run_id) "
                         "SELECT o.*, ingest_run_id FROM r, (VALUES ('ZZM', 'ZZ Maker, Works 2', %s), "
-                        "('ZZP', 'TP', 'Test Partner'), ('ZZQ', '', NULL)) o", (name,))
+                        "('ZZP', 'TP', 'Zz Hezuo'), ('ZZQ', '', NULL)) o", (name,))
     answer = card(maker=maker)
     # by its short name it is a plant of the group's
     assert answer["built"]["maker"] == "ZZ Maker" and answer["built"]["maker_unit"] is None

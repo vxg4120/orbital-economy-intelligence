@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { act, StrictMode, useLayoutEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { Link, MemoryRouter, useNavigate, useParams, type NavigateFunction } from "react-router-dom";
+import { Link, MemoryRouter, useLocation, useNavigate, useParams, type NavigateFunction } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
+import { ScrollList } from "../components/ScrollList";
 import { useApi } from "../hooks/useApi";
 import { scrollRule } from "../hooks/useRouteScroll";
 
@@ -50,7 +51,8 @@ function Stand({ title, height }: { title: string; height: number }) {
     </>
   );
 }
-/** Like a review case: it stays mounted between two cases, and shows the old one for a render. */
+/** Like a review case, and it has a gap for its name while it loads, as an operator's page: it stays
+    mounted between two cases, and shows the old one for a render. */
 function Case() {
   const { caseId } = useParams();
   const wait = caseId === "slow" ? 5_000 : 300;
@@ -58,8 +60,21 @@ function Case() {
   const { data } = useApi(load, [caseId]);
   return (
     <>
-      {data ? <Stand title={data} height={2000} /> : <p>loading</p>}
+      {data ? <Stand title={data} height={2000} /> : <h1 data-arriving />}
       <button>Next</button>
+    </>
+  );
+}
+
+/** Like the resolver: a hit opens beside the hits, which stay until those of another search are there. */
+function Hits() {
+  const q = new URLSearchParams(useLocation().search).get("q");
+  const search = () => new Promise<string>((resolve) => setTimeout(() => resolve(`hits of ${q}`), 300));
+  const { data } = useApi(search, [q], { keep: true });
+  return (
+    <>
+      <Stand title="Resolver" height={VIEW} />
+      {data ? <ScrollList of={data}><li>{data}</li></ScrollList> : null}
     </>
   );
 }
@@ -77,6 +92,7 @@ vi.mock("../components/Colophon", async () => {
 vi.mock("../views/Overview", () => ({ Overview: () => <Stand title="Overview" height={VIEW} /> }));
 vi.mock("../views/Conflicts", () => ({ Conflicts: () => <Stand title="Conflicts" height={888} /> }));
 vi.mock("../views/Operators", () => ({ Operators: () => <Stand title="Operators" height={4783} /> }));
+vi.mock("../views/Resolver", () => ({ Resolver: Hits }));
 vi.mock("../views/ReviewCase", () => ({ ReviewCase: Case }));
 vi.mock("../views/Filings", () => ({ Filings: () => <Stand title="Filings" height={3000} /> }));
 
@@ -144,13 +160,26 @@ describe("scrollRule", () => {
     expect(scrollRule("PUSH", "/operators/1", "/buses/spx")).toBe("top");
     expect(scrollRule("REPLACE", "/", "/conflicts")).toBe("top");
   });
-  it("stays for a change of the query, and for an item picked in a list view", () => {
-    expect(scrollRule("PUSH", "/conflicts", "/conflicts")).toBe("stay");
-    expect(scrollRule("PUSH", "/resolver/", "/resolver")).toBe("stay");
-    expect(scrollRule("PUSH", "/operators", "/operators/1")).toBe("stay");
-    expect(scrollRule("PUSH", "/operators/1", "/operators/2")).toBe("stay");
-    expect(scrollRule("PUSH", "/buses", "/buses/spx")).toBe("stay");
-    expect(scrollRule("PUSH", "/resolver/20580", "/resolver/25544")).toBe("stay");
+  it("opens an item of a list at the top of its page, and the one that is open again", () => {
+    expect(scrollRule("PUSH", "/operators?page=2", "/operators/1?page=2")).toBe("top");
+    expect(scrollRule("PUSH", "/operators/1?page=2", "/operators/2?page=2")).toBe("top");
+    expect(scrollRule("PUSH", "/buses", "/buses/spx")).toBe("top");
+    // a maker and its bus, and the row of the open one, whose address had left the kind out
+    expect(scrollRule("PUSH", "/buses/iceye?kind=manufacturer", "/buses/iceye?kind=bus")).toBe("top");
+    expect(scrollRule("PUSH", "/buses/spx", "/buses/spx?kind=manufacturer&page=2")).toBe("top");
+    expect(scrollRule("PUSH", "/resolver/20580", "/resolver/25544")).toBe("top"); // a craft and its station
+    expect(scrollRule("REPLACE", "/operators/1?page=2", "/operators/1?page=2")).toBe("top");
+    expect(scrollRule("REPLACE", "/conflicts", "/conflicts")).toBe("top");
+  });
+  it("stays for a change of the query, and for a hit picked in the resolver's search", () => {
+    expect(scrollRule("PUSH", "/conflicts", "/conflicts?tab=decay")).toBe("stay");
+    expect(scrollRule("PUSH", "/operators/1", "/operators/1?page=2")).toBe("stay");
+    expect(scrollRule("PUSH", "/buses", "/buses?kind=bus")).toBe("stay");
+    expect(scrollRule("PUSH", "/buses/spx?kind=manufacturer", "/buses/spx?kind=manufacturer&page=2")).toBe("stay");
+    expect(scrollRule("REPLACE", "/resolver/", "/resolver?q=iss")).toBe("stay");
+    expect(scrollRule("PUSH", "/resolver?q=iss", "/resolver/25544?q=iss")).toBe("stay");
+    expect(scrollRule("PUSH", "/resolver/25544?q=iss", "/resolver/49044?q=iss")).toBe("stay");
+    expect(scrollRule("REPLACE", "/resolver/25544?q=iss", "/resolver/25544?q=iss")).toBe("stay");
   });
   it("returns on every step through the history", () => {
     expect(scrollRule("POP", "/conflicts", "/")).toBe("return");
@@ -283,13 +312,19 @@ describe("the window across navigations", () => {
     expect(window.scrollY).toBe(9_157);
   });
 
-  it("moves nothing for a page of a list or a picked row", async () => {
+  it("moves nothing for a page of a list, and opens a picked row at the top", async () => {
     await mount(["/operators"]);
     await scrollBy(3_600);
     await navigate("/operators?page=2");
     await frame(100);
     expect(window.scrollY).toBe(3_600);
     await navigate("/operators/1?page=2");
+    await frame(100);
+    expect(window.scrollY).toBe(0);
+    await scrollBy(3_600);
+    await act(async () => go("/operators/1?page=2", { replace: true })); // the open row again
+    expect(window.scrollY).toBe(0);
+    await navigate(-1);
     await frame(100);
     expect(window.scrollY).toBe(3_600);
   });
@@ -319,6 +354,72 @@ describe("the window across navigations", () => {
 });
 
 /** The link that was followed is gone with its page, so the new heading takes the focus. */
+/** Only the window's place came back: whoever had opened the fortieth hit had the first ones before
+    them again, and looked for theirs. */
+describe("a list that scrolls by itself", () => {
+  const list = () => host.querySelector<HTMLElement>(".results")!;
+  const scrolled = async (y: number) => {
+    list().scrollTop = y;
+    list().dispatchEvent(new Event("scroll"));
+    await frame();
+  };
+  const now = () => [list().textContent, list().scrollTop];
+
+  it("is found where it was left, and another search begins at its first hit", async () => {
+    await mount(["/resolver?q=star"]);
+    await answer();
+    await scrolled(900);
+    await navigate("/resolver?q=moon");
+    await answer(100);
+    expect(now()).toEqual(["hits of star", 900]); // the others are not there yet
+    await answer();
+    expect(now()).toEqual(["hits of moon", 0]);
+    await scrolled(70);
+    await navigate("/conflicts");
+    await navigate(-1);
+    await answer();
+    expect(now()).toEqual(["hits of moon", 70]);
+    await navigate(-1);
+    await answer();
+    expect(now()).toEqual(["hits of star", 900]);
+  });
+
+  it("stays where it is when a hit opens beside it, and each step has its own place", async () => {
+    await mount(["/resolver?q=star"]);
+    await answer();
+    await scrolled(600);
+    await navigate("/resolver/5?q=star");
+    await answer();
+    expect(now()).toEqual(["hits of star", 600]);
+    await navigate("/conflicts"); // nobody has moved the list since
+    await navigate(-1);
+    await answer();
+    expect(now()).toEqual(["hits of star", 600]);
+    await scrolled(40);
+    await navigate(-1);
+    await answer();
+    expect(now()).toEqual(["hits of star", 600]);
+    await navigate(1);
+    await answer();
+    expect(now()).toEqual(["hits of star", 40]);
+  });
+
+  it.each([
+    ["is found after a reload", "reload", 900],
+    ["begins at its first hit on a fresh visit to the same address", "navigate", 0],
+  ])("%s", async (_, type, place) => {
+    await mount(["/resolver?q=star"]);
+    await answer();
+    await scrolled(900);
+    window.dispatchEvent(new Event("pagehide"));
+    await unmount();
+    loadedBy(type);
+    await mount(["/resolver?q=star"]);
+    await answer();
+    expect(now()).toEqual(["hits of star", place]);
+  });
+});
+
 describe("the focus after a followed link", () => {
   const focused = () => document.activeElement!.textContent;
 

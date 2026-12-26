@@ -7,6 +7,7 @@ built SPA at web/dist.
 
 import html as html_mod
 import json
+import os
 import pathlib
 import re
 import warnings
@@ -23,7 +24,8 @@ with warnings.catch_warnings():
 
 _ROOT = pathlib.Path(__file__).resolve().parent.parent
 _needs_spa = pytest.mark.skipif(
-    not (_ROOT / "web" / "dist" / "index.html").exists(),
+    # CI's web job, which builds it, sets REQUIRE_WEB_DIST: these fail there then, and do not skip
+    not (_ROOT / "web" / "dist" / "index.html").exists() and not os.environ.get("REQUIRE_WEB_DIST"),
     reason="SPA not built at web/dist; catch-all mount is absent",
 )
 ROUTES = seo.load_routes(_ROOT / "web" / "public" / "seo-routes.json")

@@ -3,8 +3,10 @@ import indexHtml from "../../index.html?raw";
 import seoRoutes from "../../public/seo-routes.json";
 import {
   applyRouteMeta,
+  busTitle,
   canonicalFor,
   metaFor,
+  nightTitle,
   operatorTitle,
   ROUTE_META,
   satelliteTitle,
@@ -28,6 +30,7 @@ describe("route table", () => {
       "/filings",
       "/starlink",
       "/reentries",
+      "/changes/:night?",
       "*",
     ]) {
       expect(patterns).toContain(p);
@@ -114,6 +117,23 @@ describe("entity titles", () => {
     expect(operatorTitle("Zhongguo Weixing Wangluo Jituan YG", "civil")).toBe(
       "China Satellite Network Group · Satellite operator · Orbital Economy Terminal",
     );
+  });
+  it("says of a company and of a bus what it is, whichever has the name", () => {
+    // api/bus_head.py bus_title writes the same (tests/test_bus_head.py)
+    expect(busTitle("HEC", "manufacturer")).toBe("HEC · Satellite manufacturer · Orbital Economy Terminal");
+    expect(busTitle("Cubesat 3U", "bus")).toBe("Cubesat 3U · Satellite bus · Orbital Economy Terminal");
+    // GCAT's placeholders for a maker that it does not know
+    for (const name of ["Unknown (US)", "Unknown (I-EU)", "Unknown"]) {
+      expect(busTitle(name, "manufacturer")).toBe(
+        `${name} · Satellites without a named maker · Orbital Economy Terminal`,
+      );
+    }
+    expect(busTitle("Unknown Worlds", "manufacturer")).toContain("· Satellite manufacturer ·");
+    expect(busTitle("Unknown (US)", "bus")).toContain("· Satellite bus ·");
+  });
+  it("dates a night in full", () => {
+    // api/nights_head.py night_title writes the same (tests/test_nights.py)
+    expect(nightTitle("2026-12-02")).toBe("What changed on December 2, 2026 · Orbital Economy Terminal");
   });
   it("does not call an owner code a satellite operator", () => {
     expect(operatorTitle("United States", null)).toBe("United States · Orbital Economy Terminal");
@@ -207,6 +227,31 @@ describe("applyRouteMeta over a server-written entity head", () => {
     }
     expect(doc.title).toBe("server title");
     expect(calls).toEqual([]);
+  });
+
+  it("tells a company from the bus that has its slug", () => {
+    // [the address in the marker, the open one, whether the head is that one's]
+    const bus = "/buses/iceye?kind=bus";
+    for (const [marker, pathname, search, stays] of [
+      [bus, "/buses/iceye", "?kind=bus", true],
+      [bus, "/buses/iceye/", "?sort=name&kind=bus&page=2", true],
+      [bus, "/buses/iceye", "?kind=manufacturer", false],
+      [bus, "/buses/iceye", "", false],
+      ["/buses/iceye", "/buses/iceye", "?sort=name", true],
+      ["/buses/iceye", "/buses/iceye", "?kind=bus", false],
+      // a parameter that no page goes by
+      ["/resolver/25544", "/resolver/25544", "?kind=bus", true],
+    ] as const) {
+      const { doc, calls } = fakeDocument(head(marker));
+      const saved = globalThis.document;
+      globalThis.document = doc as unknown as Document;
+      try {
+        applyRouteMeta(pathname, search);
+      } finally {
+        globalThis.document = saved;
+      }
+      expect([marker, pathname + search, calls.length === 0]).toEqual([marker, pathname + search, stays]);
+    }
   });
 
   it("drops the entity's JSON-LD and marker and writes the route head on the way out", () => {

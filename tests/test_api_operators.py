@@ -396,7 +396,7 @@ def test_a_fleet_list_refuses_what_it_does_not_know(planted):
 
 # ---- finding an operator -------------------------------------------------------------------
 
-SPACECOM, SATNET = 10, 11
+SPACESAIL, SATNET = 10, 11
 
 
 def _names(cur):
@@ -404,7 +404,7 @@ def _names(cur):
         cur, (ALPHA, "SpaceX", "United States", "commercial"),
         (BETA, "EchoStar", "United States", "commercial"),
         (EMPTY, "100% Orbital_Works", None, "commercial"),
-        (SPACECOM, "Shanghai Yuanxin Weixing Keji YG", "China", "commercial"),
+        (SPACESAIL, "Shanghai Yuanxin Weixing Keji YG", "China", "commercial"),
         (SATNET, "Zhongguo Weixing Wangluo Jituan YG", "China", "civil"))
     cur.execute("INSERT INTO operator_alias VALUES (%s, 'SPXS', 'gcat_orgs'), "
                 "(%s, 'Starlink', 'seed'), (%s, 'SpaceX Starlink', 'seed'), "
@@ -412,7 +412,7 @@ def _names(cur):
                 (ALPHA, ALPHA, ALPHA, BETA, BETA))
     _satellite(cur, 1, ALPHA, "ACTIVE")
     _satellite(cur, 2, ALPHA, "ACTIVE")
-    _satellite(cur, 3, SPACECOM, "DECAYED")
+    _satellite(cur, 3, SPACESAIL, "DECAYED")
 
 
 def _found(client, q, **params):
@@ -434,7 +434,7 @@ def test_an_operator_is_found_by_its_name_its_aliases_and_its_english_name(plant
     assert _found(client, "satellite network") == ["Zhongguo Weixing Wangluo Jituan YG"]
     assert _found(client, "weixing") == [
         "Shanghai Yuanxin Weixing Keji YG", "Zhongguo Weixing Wangluo Jituan YG"]
-    assert _found(client, "shanghai spacecom") == ["Shanghai Yuanxin Weixing Keji YG"]
+    assert _found(client, "shanghai spacesail") == ["Shanghai Yuanxin Weixing Keji YG"]
     assert _found(client, "no such operator") == []
 
 
@@ -460,8 +460,8 @@ def test_the_name_sort_follows_the_name_the_page_prints(planted):
         _names(cur)
     rows = client.get("/api/operators?sort=name").json()["rows"]
     assert [display_name(r["canonical_name"]) for r in rows] == [
-        "100% Orbital_Works", "China Satellite Network Group", "EchoStar", "Shanghai Spacecom",
-        "SpaceX"]
+        "100% Orbital_Works", "China Satellite Network Group", "EchoStar",
+        "Shanghai Spacesail Technologies", "SpaceX"]
 
 
 @pytest.mark.db
@@ -506,7 +506,7 @@ def test_a_hit_by_another_name_says_which(planted):
 
     assert alias("hughes") == {"EchoStar": "Hughes"}
     assert alias("spacex") == {"SpaceX": None}, "its own name matches"
-    assert alias("spacecom") == {"Shanghai Yuanxin Weixing Keji YG": None}, "its English name does"
+    assert alias("spacesail") == {"Shanghai Yuanxin Weixing Keji YG": None}, "its English name does"
     assert alias("") == dict.fromkeys(
         ("SpaceX", "EchoStar", "100% Orbital_Works", "Shanghai Yuanxin Weixing Keji YG",
          "Zhongguo Weixing Wangluo Jituan YG"))

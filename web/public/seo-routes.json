@@ -83,6 +83,13 @@
       "description": "This page lists every satellite, rocket body and piece of debris in Space-Track's 60-day reentry predictions, week by week, with its owner and the date the prediction was issued. New predictions are issued once a week."
     },
     {
+      "pattern": "/changes/:night?",
+      "end": true,
+      "changefreq": "daily",
+      "title": "What changed, night by night · Orbital Economy Terminal",
+      "description": "The nightly reads of SATCAT, GCAT and Space-Track's decay messages, and what each of them changed: objects that no catalog listed before, new names, changes of status, and what came down or broke up."
+    },
+    {
       "pattern": "*",
       "title": "Page not found · Orbital Economy Terminal",
       "description": "Nothing resolves at this address on Orbital Economy Terminal.",

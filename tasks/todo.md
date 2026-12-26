@@ -922,7 +922,7 @@ catalogs contradict, lists that forgot where the reader was, and failures at nig
       rid of them at once: `docker compose exec caddy sh -c 'rm /data/access/orbital-*.log*'`.
 - [ ] satellite_status_history stores one row per satellite per night; only the display is folded.
 - [ ] scripts/build_gold_queue.py has its own owner map and joins on the raw GCAT status ("R?").
-- [ ] Only three operators have a curated English name (web/public/operator-names.json).
+- [x] Only three operators have a curated English name (web/public/operator-names.json). Since 2026-12-23 it is 529.
 - [ ] A decay date known only to the month reads as an exact day on /reachability.
 - [x] Checked in Chromium only until 2026-12-22. Since then also in Firefox 162 and WebKitGTK 2.52, which is Safari's
       engine: every page shows the same text at 1,280 and 390 px, without a script error or a sideways scroll, and
@@ -955,8 +955,8 @@ fact check of what the pages say. Their repairs are in the commits of this day; 
 - [x] The ownership bar of a satellite that is out of orbit ends on the day it left. The graph still
       leaves the last owner's range open.
 - [x] Rows and search results are real links; the keyboard can skip the rail.
-- [ ] Only three operators have a curated English name, so the meaning of an owner code can be in
-      the owner's language ("Voenno-vozdushnye kosmicheskie voyska").
+- [x] Only three operators have a curated English name, so the meaning of an owner code can be in
+      the owner's language ("Voenno-vozdushnye kosmicheskie voyska"). It is in English for 529 of them.
 - [x] A tab left open over a deploy loads the new version of the page it is going to. It met
       "Terminal fault", because every build gives the pages' scripts new names. Tried in a browser
       with two builds under one open tab.
@@ -1164,3 +1164,269 @@ The pages:
 - [x] What is in orbit coming first hid a satellite whose full name was typed, when it had come down and twenty others
       have a longer name that begins with it: Starlink-53, Kosmos 1. It is the first one again, and the page says that
       it has a decay date.
+
+
+### The way back from an update by hand, 2026-12-23 (after pull request 13)
+
+Another session found six small points in pull request 13 that did not keep it from being merged. They are repaired in a
+pull request of their own, and so is what seven reviewers and the trials found in those repairs.
+
+The update script:
+- [x] `git pull && deploy/update.sh --back` with nothing to go back to left Caddy's new file beside a container
+      without its settings, and a restart of the server would have taken all three sites away. Every end of `--back`
+      looks after the folder and Caddy now, like every end of an update.
+- [x] An update failed, a part of its undo as well, and somebody put the repair in by hand. The next run took that
+      repair back, also days later. An undo and `--back` write down now when both images have their names back
+      ("named"). What runs under those names later is that version or a repair, and stays.
+- [x] The same after `docker system prune -a` had taken the version from before: no undo could finish without it, and
+      the run after the repair took the folder back from under the repaired version ("What ran before it comes back").
+      What both apps run stays now, and its folder too, when it was made after that update began and there is nothing
+      left to bring back.
+- [x] An update by the steps of the guide: `--back` went two versions back, to what ran before the last update by the
+      script. The next run sees now that an app runs something that the script has not left there, and what it had
+      left is the way back.
+- [x] The same update lost its folder when the script was refused within ten minutes of the pull. A pull after which
+      an app got a container has been put in by hand, so it stays. (The older line above that says otherwise is out of
+      date.)
+- [x] `--back` that should finish one that was cut off could bring the newer version back and say the opposite. It
+      said "Done" when the folder could not return. An undo went on when one of the two image names could not be set,
+      and made a mix of two versions. The commands it prints worked only from `deploy/`.
+- [x] Ctrl-C in the first second of `--back`, while the script asks Docker what runs: the answer was cut off, counted
+      as "nobody has put anything in by hand", and it went on, one version too far back. Docker is out of the reach of
+      Ctrl-C from the first line on now, and `--back` listens from its start. The same trial showed that bash forgets
+      what it should do after the first of two `$( )` in one command: the script ended in the middle or went on. No
+      command has two of them now, which a test looks after.
+- [x] Left as they are, all rare: a power cut in the build right after the first image has its name, and then a plain
+      `docker compose up -d` by hand; a power cut together with one failing answer of git or Docker in the next run;
+      one failing `docker tag` while the way back gets its name leaves the two apps with ways back of two days.
+
+The figures of the bus pages:
+- [x] A view whose columns have changed has to be dropped with everything that reads it, and the pages behind those
+      views failed until all were back. The new set is made beside the old one and takes its place at once. While a
+      page reads two of them the run waits 300 ms and tries again: with a longer wait PostgreSQL threw the page out.
+
+Reachability:
+- [x] Rocket stages share their name by the dozen. Twenty that have come down and have exactly the name that was typed
+      filled the list, and the page said of all other matches that they have come down as well.
+
+How it was checked:
+- [x] With stand-ins for Docker and the real git, more than 13,000 runs: a power cut, Ctrl-C, `kill` or one failing
+      answer at every single call the script makes, in seven situations, with five kinds of a next run; `--back` cut
+      off at each of its calls; an update by hand in between; and the power gone twice. What ends otherwise than it
+      should takes a failing git or Docker at the very moment in which a broken version is taken back. The script says
+      then what is left.
+- [x] With real containers, from November's code on, in 42 ways. Those that the last changes touch ran again after
+      them. One of the runs showed that a look at an image stopped ExoDossier for five seconds (`docker commit` pauses
+      the container). It looks without a pause now.
+- [x] 66 faults put into the script one at a time: the tests noticed 62, three more have a test now, one changes
+      nothing.
+
+# Every night, kept, 2026-12-23 (docs/specs/nightly-changes.md)
+
+The Overview told the newest night, and once the next one had followed it was gone for good.
+- [x] Each graph build keeps its night with every row (migration 0035, `api/nights.py`). `/changes` lists them by month,
+      `/changes/<day>` shows one, and `/changes.xml` is an Atom feed of the last 30. The Overview's panel leads there.
+- [x] A crawler that runs no script gets the night's objects as links in the page itself.
+- [x] Four looked for faults in the code, the pages, the data and the feed, and four more tried to refute what those
+      had found. Real, and repaired:
+      - A build or a download that failed cost the news of that day for good. A night has everything now that came after
+        the reads the night before had told, by the numbers of the runs, and may be written any number of times.
+      - An object that was merged into another record later was "not found" from an older night. The API and the page
+        lead on to the record it went into.
+      - One read was told one night, and the next one said that nothing of it is listed.
+      - A reentry that GCAT takes back, and one that came before any catalog had listed the object, were left out in some
+        orders of the reads.
+      - A reload of a catalog looked like a quiet night in the list. A night after a day without a read did not say so.
+      - One character that XML has no way to write would have cost every reader the feed for 30 days.
+- [x] 86 faults put into the code one at a time are all noticed by the tests. In 240 made-up runs of eight days, 140 of
+      them with one read in seven and one build in ten failing, each change was told once.
+- [ ] Nothing is there before the first graph build after the deploy, because the nights before were never kept. Then:
+      `/changes` lists that night, `/changes.xml` has its entry, and three of its rows are right on their pages.
+- [ ] Two reads of one catalog before the very first night is kept would leave only the news of the later one.
+- [ ] A decay date that the graph sets aside, or takes on, without a new word of a catalog is no news of a night.
+
+# English names for the operators, 2026-12-23
+
+GCAT files an organisation under its own language, in ASCII and often misspelt, and the site led with that.
+- [x] 529 of the live site's 1,483 operators have an English name now (web/public/operator-names.json). They own 38,017
+      of its 71,775 objects. One agent looked each of them up, a second one tried to refute it, and three more read the
+      whole list for a name that belongs to another organisation: there was none. The lists, a satellite's page, its head
+      and share picture and the search use them, and a page says under what name the catalog has it.
+- [x] Years tell two records of one organisation apart where the catalog's code did: "National Reconnaissance Office
+      (since 1994)" instead of "(NROC)".
+- [ ] 40 more, with 215 objects, keep the catalog's name, because no page with the English one could be opened or the
+      sources disagree. The largest are "Priroda Center GUGK" with 105 and the Soviet ministry of communications' radio
+      center No. 9 with 44.
+- [ ] The years of an organisation are in the catalog (`raw_gcat_orgs.t_start` and `t_stop`), and its page could say them.
+
+# Pages that show what they are about at once, 2026-12-24
+
+On a slow phone line every page stayed black for a second and had no heading for another 0.2 to 1.4 s, and an
+operator's page then began with a list of all the others.
+- [x] The build draws every page as the app shows it before any answer is there (web/src/firstPaint.tsx, run by
+      web/vite.config.ts). The server sends that along, with the name of the satellite, the operator, the maker, the
+      bus or the night in it (api/first_paint.py), and the page asks for its data and its scripts at once. On 1.6
+      Mbit/s with 150 ms and half a processor an operator's name stands after 0.6 s instead of 2.3 s, and its first
+      figure after 1.4 s instead of 2.7 s.
+- [x] What a visitor does before the app has started is kept: typed text, a tick, the keyboard's place, how far the
+      page is scrolled, a strip that was moved, the last button that was pressed. The app waits for a press that is
+      under way, and for a pause while a coordinate is being typed (web/src/lib/takeOver.ts).
+- [x] The server shows no more than it is sure of: with a query in the address only the head of the page, for a
+      thing that is not there only the frame. An address that only the server would know (//operators/1,
+      /index.html) is sent to the page it means.
+- [x] When the app's script does not come, because a deploy has replaced it or the line broke, the page loads itself
+      anew, once a minute at most, and else shows its text and says so.
+- [x] An opened operator, bus or satellite comes first on its own page, and the list it was picked from follows
+      below. Back returns to the row. SpaceX stood 1,500 px down its own page on a phone.
+- [x] The last two charts are drawn by hand (web/src/components), and the chart library goes: 366 kB of script that
+      every such page waited for before it drew anything. The altitude has an axis of time now, so days without an
+      element set take their room.
+- [x] The heading font weighs 59 kB instead of 121 (web/src/fonts). A page's script is fetched when its link or its
+      row is pointed at, so nothing says "Loading view" on the first click.
+- [x] Every maker and every bus model has a title, a description and a share picture of its own and stands in the
+      sitemap, and one that nobody has built is a 404 (api/bus_head.py). All 2,730 of them had the title of the
+      board. 29 names are both a maker's and a bus's, and each of the two pages points to the other.
+- [x] The list of pending filings, a maker's page and a filing's docket answer in a fraction of the time: 40 ms
+      instead of 1.6 s for the list, with eight copies of 141,000 filings. For its 700 rows the database read every
+      filing, station and address there is. The views look each row's own ones up now (migration 0036), and 1,200
+      made-up catalogs gave the same rows as before.
+- [x] The drawing and the started app are the same to the pixel on every page, in Chromium, Firefox and WebKit
+      (Safari's engine), on a computer and at phone width. Nothing is asked for twice.
+
+Four looked for faults in the server's part, in the change from the drawing to the app, in the charts and as a
+visitor on a slow phone, and four more tried to refute what those had found. Real, and repaired:
+- [x] One swipe on a page that was still loading threw the reader 700 to 3,000 px down when its data came: the
+      browser held on to what had stood below. What is still loading takes two screens now, and what follows it
+      waits. In 240 tries, with the answers one after the other in both orders, nobody is moved.
+- [x] A double click on a search hit opened another satellite, because the list had moved between its two clicks.
+      The second one counts only on what the first one was on (web/src/lib/secondClick.ts).
+- [x] A satellite's page scrolled back up against the finger when its card arrived. Somebody who has moved the page
+      since is left where they are.
+- [x] Firefox and Safari stop whatever a page is still fetching as soon as its reader sets out for another one. The
+      page took that for a loss: it loaded itself anew and so called them back, or its last word was "Signal lost".
+      Now nothing is said and nothing is loaded anew, and if they are still here after ten seconds, or come back, it
+      is fetched again (web/src/lib/leaving.ts). An iPhone does not tell a page that it is being left, so there the
+      words may still flash.
+- [x] A keyboard user who had gone on to the menu while a satellite's page was loading was taken back to its
+      heading.
+- [x] A reload or Back jumped away from somebody who had begun to scroll or to type before the app was there. Enter
+      in the satellite field of Reachability loaded the page again and lost what was typed. One element that a
+      translator adds to the page lost the text as well, or pressed another button.
+- [x] A printed satellite's page shrank to about 6 pt, and its newest days were cut off: charts are drawn again for
+      the paper. Under a contrast theme of Windows an operator's bars were gone. Letters such as š and ě were drawn
+      in another font.
+- [x] Back on its list, a page went on counting its panels at "PL. 06". Going from a maker to its bus of the same
+      name seemed to do nothing on a phone.
+- [x] The place that somebody asks about on /reachability was still written down in the app's own log, and in
+      Caddy's when it sent an address on or the app was away. No log has it now. Logs from before still do.
+- [x] A name with a backslash in it would have been read as a template, and its page would have failed.
+- [x] 134 faults were put into this part one at a time. A test noticed 127 of them at once and six more once their
+      gaps were closed; the last one changes nothing that a visitor could notice. For what follows below it was 419
+      more, and a test notices each. A reviewer put in 125 of their own: 115 were noticed, eight more are now, one
+      has no effect and one is a matter of looks.
+- [x] Tried on the practice server with real containers: from November's version in one go and by way of pull
+      request 13, back with `--back`, and forward again. Each app was away for two to five seconds every time, both
+      new migrations went through, and no log had a place in it. After going back to November's version Orbital has
+      no sitemap until the next update, because that version leaves it to Caddy.
+
+Then axe-core over every page, a browser that translates them, three more who looked for faults with three who tried
+to refute them, and the same twice more for what had changed by then. Real, and repaired:
+- [x] A page that Chrome translates for its reader broke at its next change: the translator takes away the texts
+      that React goes by. The page keeps the two together now (web/src/lib/translated.ts). Random walks with
+      Chrome's own script, its questions answered here and not sent out, ended without a crash and on the same page
+      as without it. Firefox's own was tried too, Safari's only as a model.
+- [x] Safari gives a page back as its reader left it, and one that they had left before the app was there stayed a
+      drawing for good. It is loaded anew. When the script of one view is lost, the frame of the app stays with its
+      links. Chromium drops a script without a word when its reader sets out for another page, so whoever stays
+      after all gets one after ten seconds.
+- [x] GCAT's "Unknown (US)" was called a manufacturer. The search on /buses did not know HEC as Hughes, and said
+      nothing of the other board. The lists of a cohort's parts ended at 15 without a word. A number led to the raw
+      answer of the API and not to the satellites behind it. The page of a maker that was merged into another had no
+      monthly record.
+- [x] What moved when an answer came stays: the page of an unknown satellite (layout shift 0.39 before, 0.00 now),
+      the search of the resolver (0.12, 0.01), the page of one night (0.10, 0.00), and the footer. The resolver
+      keeps its hits while somebody types.
+- [x] The next page of a list began where the last one had ended. It begins at its first row, and Back leads to
+      where one was. Whatever the keyboard reaches stands clear of the bar at the top.
+- [x] On a phone the tiles with figures stand two in a row. Links in running text are underlined: color alone told
+      them from the words around them. Safari's Tab key reaches what scrolls by itself.
+- [x] In Firefox with one's own light colors 28 buttons and fields on eight pages were white on white. On paper
+      panels lay over each other in Firefox and Safari, and Firefox kept the charts as narrow as the paper.
+- [x] Caddy's filter for parameters leaves an address as it is that has an encoded question mark, names in capitals,
+      a fragment or a bad percent sign, and so the place in it. The filter goes by a pattern now.
+- [x] CI ran three of the files that test the built site, and none of the Caddyfile's tests. It runs all of them,
+      with the Caddy that deploy/docker-compose.yml names.
+- [x] "Show the first 15" under the 269 makers of the 3U Cubesat left the reader 3,463 px further down, among other
+      things. A list that is closed leaves its button where it was. Back from one of the makers finds the whole list
+      again, at the same row, because the address has it.
+- [x] The address has the figure and the page of the receipts too, so a number that is opened in a new tab, a
+      reload, and Back from a satellite show the right ones. They began with the whole fleet every time.
+- [x] While the next answer was on its way, a list said of the new word that nothing matched it. It speaks of the
+      word that was asked. A search on /buses, /operators or /filings that finds nothing says so to a screen reader
+      too.
+- [x] A row of a sweep on /reachability opens by a button in it, and says whether it is open. The row itself had
+      said it, where that is not allowed. A catalog's code and its meaning were one word to whoever listened or
+      copied: "SPXSSpaceX".
+- [x] Some links were still told apart by their color alone. A test opens every page and looks for more
+      (web/src/__tests__/links.test.tsx).
+- [x] The monthly record of a maker that was merged away before its first month was frozen names the one it became.
+- [x] A list that scrolls in a box of its own stood at its first row again after Back: the resolver's hits, the
+      filings, the satellites of an operator and of a maker. It is found where it was left, also after a reload
+      (web/src/components/ScrollList.tsx).
+- [x] "This page did not load completely" came ten seconds after a reader had set out for another page and stayed,
+      although the app was there by then. It comes only when the app has not begun.
+- [x] An extension that cuts a text of a translated page and marks a part of it in one go took the words away at the
+      next change: 1,269 of 3,500 random runs ended wrong, and now none of 7,000. A sorted table's heads lost their
+      translation with their arrow, which the style sheet draws now.
+- [x] A place that is pasted as one text, "52.52, 13.405" or "33.87° S 151.21° E", fills both fields of
+      /reachability. The field had dropped it without a word, and so it had a real minus sign.
+- [x] On paper the resolver's hits ended where their box on the screen does. They are all there, and begin on the
+      first sheet in Firefox too.
+- [x] The labels of the first two years on /starlink ran into one, and a long word in a search or an address made
+      the page wider than a phone.
+- [x] On landscape paper what followed a long list lay over it in Firefox, and the map of the crowded orbits stood
+      half on the next sheet without the names of its axes. In 184 prints from three browsers' engines nothing lies
+      over anything now, and the map has a sheet of its own. Safari's engine asks the window and not the paper how
+      wide a page is, so a print rule that goes by the width does nothing good there: the list beside the map finds
+      its place by the room that is left.
+- [x] Hypothesis, with which scientists mark and discuss pages, is a part of the page, and so is Google's translator
+      in a page that Google shows itself. The app took what they do for React's work, and in 8 of 8 paragraphs the
+      marked words moved to the end. It looks at React's own account of a node now, which says what React is about
+      to change. With the real client 56 of 56 paragraphs stay whole, and Google's script leaves the same page
+      behind whether it works beside the page or in it. A mark that is made right after a change stays.
+- [x] The first version of that check did not know that React empties `#root` itself, and put the server's drawing
+      back over the app. The test of main.tsx notices it. That the module does nothing when nobody translates was
+      tried with 9,000 random pages and with 334 states of the real apps, next to the same ones without it: node for
+      node the same.
+- [x] A script in the page that replaces a word and writes every other text back as it was stopped every page for
+      good at its next change: the app took that for React's work, drew the sentence anew, and the script began
+      again. What changes nothing counts for nothing now. Translators that show only their own words left ours
+      beside them, a tool that empties our texts left them empty, and a number could stay old when its sentence had
+      been translated a moment before. A translator that is part of the page had its sentence pulled away in the
+      middle of its work when it wrote a name that stays as it is: what may be out of date is undone once it is
+      through. Where an extension has locked one of the functions that all this needs, the app starts without it.
+- [x] A change of a list with 5,000 rows took 3.1 s, because the words of the whole list were read after every row.
+      They are read once now, and it takes 0.05 s. The pages show about 100 rows at a time.
+- [x] Safari 13 showed the fault panel on every page with a chart, because of one listener that it lacks. In a
+      contrast theme the page shone through the bar at the top and through that of a review case.
+- [ ] Not tried on a real phone.
+- [x] A last review of web/src/lib/translated.ts found a dozen more cases in which a tool that is part of the page
+      was taken for React. One that wrote "…" into a number's box until its words were there never came to an end,
+      and a late answer, or the way back to the first words, left an old number standing. React writes what its
+      account says once: that is struck off now, and who writes it again is somebody else. In 120,000 random runs of
+      tools in the page and beside it no wrong word was left, where the version before had 65 in 30,000 of each
+      kind.
+- [ ] A tool that shows its own words first and takes ours away a moment later leaves both standing or loses its own
+      at the next change, and a badge of an extension that comes empty and is filled later goes with a translated
+      sentence's next change.
+- [ ] Google's translator has a second way to work, which is switched off today. A page translated with it is right,
+      but after "Show original" a sentence that had changed in between lacks words until it changes again.
+- [ ] Text that somebody is composing with an input method at the very moment of the change stands there twice.
+- [x] The other session read both pull requests once more. The share card of a maker says of how many satellites its
+      median is, and gives none of fewer than five; a page's description promises only figures that it has; "Unknown
+      (US)" is not counted as a manufacturer; the sentence about a night names each day on which a catalog was read;
+      Bahrain's agency and the GFZ have their new names; the guide says how the places are taken out of the logs
+      that are on the server already (tried with the real Caddy).
+- [x] The tests of deploy/update.sh went red on GitHub's machines, whose bash 5.3 says which command was killed.
+- [ ] EUMETSAT, AsiaSat and Arabsat each stand twice in the list of operators, because the catalogs have them under
+      two names. It was so before; the English names show it. Whether they are one is a decision about the data.

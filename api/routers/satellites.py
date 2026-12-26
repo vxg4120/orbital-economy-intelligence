@@ -14,6 +14,7 @@ codebase (latest status by observed_at; current owner = role='owner', valid_to I
 import re
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import RedirectResponse
 
 from api.deps import get_db
 from api.operator_names import ORG_JOIN, company_names, display_name
@@ -98,7 +99,7 @@ def credited(org: dict) -> str:
     # one name within the other is one company: "Intelsat Ltd" is Intelsat
     if not own or any(name in theirs or theirs in name for name in own):
         return operator
-    return f"{gcat_org_name(org)} (counted under {operator})"
+    return f"{display_name(gcat_org_name(org))} (counted under {operator})"
 
 
 def maker_unit(names: list[str], group: str | None) -> str | None:
@@ -130,7 +131,7 @@ def _organisations(cur, claims: list[dict], maker: dict) -> dict:
         "WHERE coalesce(org.short_name, org.name, org.e_name, '') <> ''",
         (codes,),
     )
-    listed = {("gcat", r["code"]): gcat_org_name(r) for r in cur.fetchall()}
+    listed = {("gcat", r["code"]): display_name(gcat_org_name(r)) for r in cur.fetchall()}
     cur.execute(
         "SELECT DISTINCT ON (catalog, alias) split_part(a.source, '_', 1) AS catalog, a.alias, "
         "       o.canonical_name, a.alias AS code, org.* "
@@ -367,6 +368,13 @@ def _name_key(text: str) -> str:
     return re.sub(r"[^A-Za-z0-9]+", "", text).lower()
 
 
+# Which of two equally good matches comes first.
+_DOWN_SQL = "(%(in_orbit_first)s AND s.decay_date <= current_date) IS TRUE"
+_EQUALS_SQL = f"""{_DOWN_SQL},
+         array_position(ARRAY['PAYLOAD', 'UNKNOWN', 'ROCKET_BODY', 'DEBRIS'], s.object_type),
+         s.canonical_name, s.satellite_id"""
+
+
 # A card shows one name, GCAT's when GCAT has one, and people type the other: "Voyager 77-2" is
 # VOYAGER 1 in SATCAT. So the search reads every current name. An exact name comes first, or
 # STARLINK-1007 would sit behind STARLINK-10070 to 10079, and COSMOS 2251 among 1,700 pieces of
@@ -392,11 +400,11 @@ best AS (
     ORDER BY satellite_id, rank, place, name
 )
 SELECT {_RESOLVED_COLS}, CASE WHEN b.place > 0 THEN b.name END AS matched_name
-FROM best b JOIN satellite s USING (satellite_id),
-     LATERAL (SELECT (%(in_orbit_first)s AND s.decay_date <= current_date) IS TRUE) AS d(down)
-ORDER BY d.down AND b.rank > 0, b.rank, d.down,
-         array_position(ARRAY['PAYLOAD', 'UNKNOWN', 'ROCKET_BODY', 'DEBRIS'], s.object_type),
-         s.canonical_name, s.satellite_id
+FROM best b JOIN satellite s USING (satellite_id)
+ORDER BY {_DOWN_SQL} AND s.satellite_id IS DISTINCT FROM (
+             SELECT s.satellite_id FROM best b JOIN satellite s USING (satellite_id)
+             WHERE b.rank = 0 ORDER BY {_EQUALS_SQL} LIMIT 1),
+         b.rank, {_EQUALS_SQL}
 LIMIT {SEARCH_LIMIT + 1}
 """
 
@@ -423,9 +431,10 @@ def _search_names(cur, q: str, in_orbit_first: bool) -> list:
 def search(db=Depends(get_db), q: str = Query(..., min_length=1), in_orbit_first: bool = False):
     """The satellites ``q`` finds, at most SEARCH_LIMIT of them. ``truncated`` says that there are
     more, and a row's ``matched_name`` is the name that matched when it is not the one shown. With
-    ``in_orbit_first`` a satellite whose decay date has passed comes behind every other one, except
-    where ``q`` is its full name: the first twenty matches of "Progress" came down long ago, and
-    three others are up."""
+    ``in_orbit_first`` a satellite whose decay date has passed comes behind every other one: the
+    first twenty matches of "Progress" came down long ago, and three others are up. Only when ``q``
+    is a full name, and of none that is up, the first that has it stays in front. One and not all,
+    because rocket stages share theirs by the dozen."""
     q = q.strip()
     # str.isdigit() is true for "²" and "١", which int() rejects (a 500) or reads as another
     # number; a NORAD id is ASCII digits
@@ -503,14 +512,48 @@ def _bucket_track(rows: list[dict]) -> list[dict]:
     return points
 
 
+# A satellite id that names nothing may have been merged into another by the nightly
+# (identity/merge.py logs the merge, then deletes the shell). Its page was a 200, maybe indexed, in
+# the sitemap and listed on a night's page, so it leads to the survivor rather than going 404, here
+# and in api/entity_head.py. Follows a chain of merges (a survivor merged again later) to the last
+# survivor that still exists. merge_log also records links, with surviving_id = merged_id; those are
+# not merges. Runs only on a miss.
+MERGED_SQL = """
+WITH RECURSIVE chain(id, depth) AS (
+    SELECT * FROM (
+        SELECT surviving_id, 1 FROM merge_log
+        WHERE merged_id = %s AND surviving_id <> merged_id
+        ORDER BY merged_at DESC, merge_id DESC LIMIT 1) first
+    UNION ALL
+    SELECT nxt.surviving_id, c.depth + 1
+    FROM chain c CROSS JOIN LATERAL (
+        SELECT surviving_id FROM merge_log
+        WHERE merged_id = c.id AND surviving_id <> merged_id
+        ORDER BY merged_at DESC, merge_id DESC LIMIT 1) nxt
+    WHERE c.depth < 8
+)
+SELECT c.id AS satellite_id FROM chain c JOIN satellite s ON s.satellite_id = c.id
+ORDER BY c.depth DESC LIMIT 1
+"""
+
+
+def _merged_into(cur, satellite_id: int) -> int:
+    """The satellite that the one of this id was merged into. An id that never was is a 404."""
+    survivor = cur.execute(MERGED_SQL, (satellite_id,)).fetchone()
+    if survivor is None:
+        raise HTTPException(status_code=404, detail="satellite not found")
+    return survivor["satellite_id"]
+
+
 @router.get("/{satellite_id}/track")
 def track(satellite_id: int, db=Depends(get_db)):
     """Daily orbit history (semi-major axis + perigee/apogee band) for one object, from ``sat_daily``.
 
     The series is keyed on the satellite's ``norad_id`` (always filter by NORAD first — sat_daily is
-    multi-million-row) and ordered by day. A missing satellite is a 404; a NULL-norad or history-less
-    object returns an empty series (``norad_id`` echoed, ``span_days`` 0) rather than an error, so the
-    Resolver card and Review case screen render an honest "no element-set history" empty state.
+    multi-million-row) and ordered by day. A merged satellite leads to the track of its survivor, a
+    missing one is a 404; a NULL-norad or history-less object returns an empty series (``norad_id``
+    echoed, ``span_days`` 0) rather than an error, so the Resolver card and Review case screen
+    render an honest "no element-set history" empty state.
     ``sma_km`` is the semi-major axis (radius from Earth centre); ``perigee_km``/``apogee_km`` are
     altitudes — the chart reconciles them by plotting sma as an altitude.
     """
@@ -518,7 +561,7 @@ def track(satellite_id: int, db=Depends(get_db)):
         cur.execute("SELECT norad_id FROM satellite WHERE satellite_id = %s", (satellite_id,))
         sat = cur.fetchone()
         if sat is None:
-            raise HTTPException(status_code=404, detail="satellite not found")
+            return RedirectResponse(f"/api/satellites/{_merged_into(cur, satellite_id)}/track", 301)
         norad_id = sat["norad_id"]
 
         rows: list[dict] = []
@@ -547,7 +590,7 @@ def detail(satellite_id: int, db=Depends(get_db)):
         )
         satellite = cur.fetchone()
         if satellite is None:
-            raise HTTPException(status_code=404, detail="satellite not found")
+            return RedirectResponse(f"/api/satellites/{_merged_into(cur, satellite_id)}", 301)
         norad_id = satellite["norad_id"]
         # of one that is no longer in orbit, only where else it came down
         said = landing if satellite["canonical_status"] == "DECAYED" else place

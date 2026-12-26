@@ -1,0 +1,37 @@
+{
+  "total": 4,
+  "rows": [
+    {
+      "as_of": "2026-10-16",
+      "reloaded": [],
+      "cataloged": 38,
+      "renamed": 3,
+      "status": 3,
+      "reentered": 4
+    },
+    {
+      "as_of": "2026-10-15",
+      "reloaded": [],
+      "cataloged": 6,
+      "renamed": 0,
+      "status": 1,
+      "reentered": 2
+    },
+    {
+      "as_of": "2026-10-14",
+      "reloaded": [],
+      "cataloged": 0,
+      "renamed": 0,
+      "status": 0,
+      "reentered": 0
+    },
+    {
+      "as_of": "2026-10-13",
+      "reloaded": [],
+      "cataloged": 10,
+      "renamed": 2,
+      "status": 3,
+      "reentered": 4
+    }
+  ]
+}

@@ -325,9 +325,10 @@ manufacturer page is served, so `/buses/arrow` shows the Arrow Sci Tech manufact
 the ARROW bus model, which is the larger cohort of the two. The resolution order is fixed rather
 than chosen per request, because changing it would relocate already published URLs. To keep the
 shadowed cohort reachable, every detail response carries an `also_exists_as` field naming the
-other cohort with the same slug and the URL that resolves it, and `?kind=manufacturer` or
-`?kind=bus` pins the grouping explicitly. A slug is therefore a URL key, not an entity
-identifier, and it should not be treated as one.
+other cohort with the same slug and the URL that resolves it, the page links to it, and
+`?kind=manufacturer` or `?kind=bus` pins the grouping explicitly. Each of the two has a canonical
+address of its own: the plain one is the manufacturer's, and the bus model's has `?kind=bus`. A slug
+is therefore a URL key, not an entity identifier, and it should not be treated as one.
 
 
 * **LEO observation bias.** GP element history coverage is far deeper for LEO than GEO/MEO.

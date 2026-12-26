@@ -8,6 +8,11 @@ the page (api/routers/operators.py) and to write that name into the served head
 "theExploitation"); the graph keeps them as its keys (identity/satcat_owner_codes.yml), and the
 table spells them right.
 
+An operator has the name it uses in English itself, else a translation, and in brackets the short
+form it is known by. Years in brackets tell two records of one organisation apart. A record that is
+the parent of others has none, because its name stands beside theirs ("part of Embratel"), and they
+can be of another time. A name whose English form could not be found stays as the catalog has it.
+
 The table is ``web/public/operator-names.json``, catalog name to English name, because that is the
 one place both sides can read, as with ``seo-routes.json``: the web build sees nothing outside
 ``web/``, and the image keeps nothing of ``web/`` but ``web/dist``, into which Vite copies
@@ -59,9 +64,13 @@ LEFT JOIN LATERAL (
 def company_names(listed: str | None, org: dict) -> list[str]:
     """All names of the company behind a maker's code, the one to show first. ``listed`` is what
     the bus tables have for it: GCAT's short name, which can be an abbreviation that says nothing
-    more than the code ("LMSC"), so the full one goes before it, or a name that
-    identity/manufacturer_aliases.yml gives it, which stays."""
+    more than the code ("LMSC"), so the full one goes before it, in English where the table above
+    or GCAT itself has that, or a name that identity/manufacturer_aliases.yml gives it, which
+    stays."""
     gcats = [(org.get(key) or "").strip() for key in ("short_name", "name", "e_name")]
-    first = [gcat_org_name(org)] if listed and listed in gcats else []
+    first = []
+    if listed and listed in gcats:
+        full = gcat_org_name(org)
+        first = [ENGLISH_NAMES.get(full) or plain_name(gcats[2]), full]
     names = [*first, *(plain_name(n) for n in (listed, *gcats) if n)]
     return list(dict.fromkeys(filter(None, names)))

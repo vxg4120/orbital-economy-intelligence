@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { matchPath } from "react-router-dom";
 import seoRoutes from "../public/seo-routes.json";
-import { operatorName } from "./lib/stories";
+import { fullDate, operatorName } from "./lib/stories";
 
 /** What each route tells browsers, crawlers and share cards. The table itself lives in
  *  public/seo-routes.json so the API can read the same file from dist and write a correct head
@@ -50,9 +50,9 @@ export function metaFor(pathname: string): RouteMeta {
   );
 }
 
-/** The canonical URL: the public origin, the path with no trailing slash, and only those query
+/** What a page is about, by its address: the path with no trailing slash, and only those query
  *  parameters the route lists as selecting a distinct entity. */
-export function canonicalFor(pathname: string, search = ""): string {
+export function subjectOf(pathname: string, search = ""): string {
   const trimmed = pathname.replace(/\/+$/, "");
   const meta = metaFor(pathname);
   const params = new URLSearchParams(search);
@@ -62,7 +62,13 @@ export function canonicalFor(pathname: string, search = ""): string {
     if (v) kept.set(key, v);
   }
   const query = kept.toString();
-  return `${SITE_ORIGIN}${trimmed || "/"}${query ? `?${query}` : ""}`;
+  return `${trimmed || "/"}${query ? `?${query}` : ""}`;
+}
+
+/** The canonical URL of a page that the server has not written the head of: the public origin
+ *  before it. */
+export function canonicalFor(pathname: string, search = ""): string {
+  return SITE_ORIGIN + subjectOf(pathname, search);
 }
 
 function setMeta(selector: string, attr: string, value: string, create: () => HTMLElement) {
@@ -90,24 +96,20 @@ function propertyMeta(property: string) {
   };
 }
 
-/** The server matches /resolver/25544/ as /resolver/25544 and marks the head with the latter,
- *  so a trailing slash on either side is not a different location. */
-function samePath(a: string, b: string): boolean {
-  const trim = (p: string) => (p.length > 1 ? p.replace(/\/+$/, "") || "/" : p);
-  return trim(a) === trim(b);
-}
-
 /** Write one location's metadata into the document head.
  *
- *  A satellite's or an operator's deep link arrives with a head the server wrote for that entity
- *  (api/entity_head.py: its own title, description, canonical, JSON-LD, or a noindex when the id
- *  names nothing), marked with data-entity set to the path it was written for. While the location
- *  is still that path the head is left as it is, so a crawler that runs script reads the same
+ *  The deep link of a satellite, an operator, a company or a bus arrives with a head the server
+ *  wrote for that entity (api/entity_head.py: its own title, description, canonical, JSON-LD, or a
+ *  noindex when the id names nothing), marked with data-entity set to the address it was written
+ *  for: the path, and the parameters that pick the entity, so that the company ICEYE and its
+ *  satellite of the same name are two. The server matches /resolver/25544/ as /resolver/25544 and
+ *  marks the head with the latter. While the location
+ *  is still that address the head is left as it is, so a crawler that runs script reads the same
  *  head as one that does not; on the first navigation elsewhere the entity's JSON-LD and marker
  *  go and the route table takes over, and the site's share card replaces the entity's. */
 export function applyRouteMeta(pathname: string, search = ""): void {
   const marked = document.head.querySelector("[data-entity]");
-  if (marked && samePath(marked.getAttribute("data-entity") ?? "", pathname)) return;
+  if (marked && marked.getAttribute("data-entity") === subjectOf(pathname, search)) return;
   if (marked) {
     document.head
       .querySelectorAll('script[type="application/ld+json"][data-entity]')
@@ -184,6 +186,22 @@ export function operatorTitle(catalogName: string, operatorClass: string | null)
   return operatorClass === null
     ? `${name} · ${SITE_NAME}`
     : `${name} · Satellite operator · ${SITE_NAME}`;
+}
+
+/** GCAT's placeholder for a maker that it does not know, "Unknown (US)", which stands among the
+ *  makers and is none. api/routers/buses.py unnamed asks the same. */
+export const isUnnamed = (maker: string): boolean => /^Unknown( \([\w-]+\))?$/.test(maker);
+
+/** The tab title of a company that builds satellites, or of a satellite bus; api/bus_head.py
+ *  bus_title writes the same string. */
+export function busTitle(name: string, kind: "manufacturer" | "bus"): string {
+  const maker = isUnnamed(name) ? "Satellites without a named maker" : "Satellite manufacturer";
+  return `${name} · ${kind === "manufacturer" ? maker : "Satellite bus"} · ${SITE_NAME}`;
+}
+
+/** The tab title of a night; api/nights_head.py night_title writes the same string. */
+export function nightTitle(day: string): string {
+  return `What changed on ${fullDate(day)} · ${SITE_NAME}`;
 }
 
 /** A view that knows more than the route table (a resolved satellite's name, an operator, a bus

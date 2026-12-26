@@ -215,6 +215,16 @@ describe("StarlinkChart", () => {
     expect(yearLabels[0]).toBe("2019");
     expect(yearLabels).toContain("2026");
   });
+
+  it("names the year of the first month only with room before the next: they ran into each other", () => {
+    const years = (from: string) => {
+      const monthly = base.monthly.filter((m) => m.month >= from);
+      return [...chart({ ...base, monthly }).matchAll(/class="story-chart__year">(\d{4})</g)].map((m) => m[1]).slice(0, 2);
+    };
+    expect(years("2020-02")).toEqual(["2020", "2021"]);
+    expect(years("2019-11")).toEqual(["2020", "2021"]);
+    expect(years("2020-01")).toEqual(["2020", "2021"]);
+  });
 });
 
 describe("ConstellationRace", () => {

@@ -105,7 +105,7 @@ def _compile(pattern: str, end: bool) -> re.Pattern[str]:
         else:
             parts.append("/" + re.escape(seg))
     body = "".join(parts) or ""
-    tail = r"/?$" if end else r"(?:/|$)"
+    tail = r"/?\Z" if end else r"(?:/|\Z)"  # not $, which overlooks a line break at the end
     return re.compile("^" + body + tail, re.IGNORECASE)
 
 
@@ -133,25 +133,31 @@ def _generate_path(pattern: str, params: dict[str, str]) -> str:
             # percent-encoded the way the browser encodes location.pathname, which the client
             # takes as its canonical as-is: the WHATWG path percent-encode set leaves these
             # sub-delimiters bare (space, quotes, #, ?, {, } and non-ASCII still encode)
-            out.append(quote(params[m.group(1)], safe=_PATH_SAFE))
+            out.append(quote(params[m.group(1)], safe=PATH_SAFE))
     return "/" + "/".join(out)
 
 
 # What a browser leaves literal in a path (WHATWG URL, path percent-encode set); % stays out
 # because the ASGI path arrives decoded, so a literal % re-encodes to %25 as the browser kept it.
-_PATH_SAFE = "!$&'()*+,;=:@[]^|"
+PATH_SAFE = "!$&'()*+,;=:@[]^|"
+
+
+def kept_params(m: Match, query_string: str | bytes = "") -> dict[str, str]:
+    """The query parameters that have a say in what the page is about: the ones its route
+    canonicalises on. ``/buses/iceye`` is a company and ``/buses/iceye?kind=bus`` its satellite."""
+    if not m.route.canonical_params or not query_string:
+        return {}
+    if isinstance(query_string, bytes):
+        query_string = query_string.decode("latin-1")
+    q = parse_qs(query_string, keep_blank_values=False)
+    return {key: q[key][0] for key in m.route.canonical_params if q.get(key)}
 
 
 def canonical_for(routes: Routes, m: Match, query_string: str = "") -> str:
     """Origin plus the regenerated path, plus only the query parameters the route canonicalises on."""
-    path = _generate_path(m.route.pattern, m.params)
-    kept: list[tuple[str, str]] = []
-    if m.route.canonical_params and query_string:
-        q = parse_qs(query_string, keep_blank_values=False)
-        for key in m.route.canonical_params:
-            if q.get(key):
-                kept.append((key, q[key][0]))
-    return f"{routes.origin}{path}" + (f"?{urlencode(kept)}" if kept else "")
+    kept = kept_params(m, query_string)
+    return (routes.origin + _generate_path(m.route.pattern, m.params)
+            + (f"?{urlencode(kept)}" if kept else ""))
 
 
 def section_paths(routes: Routes) -> list[tuple[Route, str]]:
@@ -175,7 +181,7 @@ def section_paths(routes: Routes) -> list[tuple[Route, str]]:
 class EntityHead:
     title: str
     description: str
-    canonical_path: str
+    canonical_path: str  # with a query where the path alone is something else's (/buses)
     jsonld: dict
     # Optional prerendered body for the page (HTML the builder has already escaped), written
     # into the .prerender block in place of the route's heading and description; the site nav
@@ -185,6 +191,8 @@ class EntityHead:
     # Its own share card (api/share_card.py), served at CARD_PREFIX + canonical_path + ".png" by
     # api/routers/share.py; without one the page previews the site's og.png.
     card: share_card.Card | None = None
+    # What the page calls what it is about, for its heading (api/first_paint.py).
+    name: str | None = None
 
 
 @dataclass(frozen=True)
@@ -238,7 +246,9 @@ CARD_PREFIX = "/og"
 
 def card_path(entity: EntityHead) -> str:
     """Where the entity's share card is, with its version, so that a changed card is fetched."""
-    return f"{CARD_PREFIX}{entity.canonical_path}.png?v={share_card.version(entity.card)}"
+    path, _, query = entity.canonical_path.partition("?")
+    return (f"{CARD_PREFIX}{path}.png?" + (f"{query}&" if query else "")
+            + f"v={share_card.version(entity.card)}")
 
 
 _OG_URL_TAG = re.compile(r'<meta\s+property="og:url"[^>]*>\s*', re.S)
@@ -261,20 +271,22 @@ def render_head(
     EntityHead replaces the route's title and description with the entity's own, pins the
     canonical to the entity's path, adds its JSON-LD and names its share card; NOT_FOUND serves the not-found head
     with a 404, as for an unmatched path. Either way the canonical link (or the robots tag)
-    carries ``data-entity`` set to the requested path, which tells the client (web/src/seo.ts)
+    carries ``data-entity`` set to the requested path, with the query parameters that pick the
+    entity, which tells the client (web/src/seo.ts)
     that this head was written for that location, so it leaves the head alone until the user
     navigates elsewhere. None keeps the route's head, and so does Moved, which the caller
     answers with a redirect before rendering anything (api/main.py).
     """
     if routes is None:
         routes = load_routes()
-    if isinstance(query_string, bytes):
-        query_string = query_string.decode("latin-1")
     m = match(routes, path)
     if m is None:
         return _not_found(shell, routes), 404
     # the path as the browser's location.pathname spells it, which the client compares
-    marker = f' data-entity="{html.escape(quote(path, safe=_PATH_SAFE + "/"), quote=True)}"'
+    written_for = quote(path, safe=PATH_SAFE + "/")
+    if kept := kept_params(m, query_string):
+        written_for += f"?{urlencode(kept)}"
+    marker = f' data-entity="{html.escape(written_for, quote=True)}"'
     if entity is NOT_FOUND:
         return _not_found(shell, routes, marker=marker), 404
 
@@ -328,7 +340,7 @@ def _not_found(shell: str, routes: Routes, marker: str = "") -> str:
 
 
 def _apply_text(shell: str, title: str, description: str) -> str:
-    out = _TITLE.sub(f"<title>{html.escape(title)}</title>", shell, count=1)
+    out = _TITLE.sub(lambda _m: f"<title>{html.escape(title)}</title>", shell, count=1)
     out = _set(out, "description", description)
     out = _set(out, "og:title", title)
     out = _set(out, "og:description", description)
@@ -340,8 +352,8 @@ def _apply_text(shell: str, title: str, description: str) -> str:
 # ---- body prerendering ----------------------------------------------------------------------
 # Crawlers that run no script (most AI crawlers, link unfurlers, plain HTTP readers) saw an empty
 # <div id="root">. It is filled with the route's heading, its description and a link to every
-# indexable section. React clears the root's content on its first render, and the shell hides
-# .prerender while script runs (index.html), so people never see it; what a crawler reads is
+# indexable section. Where the app will run, the shell hides it (index.html) and the drawn page
+# takes its place (api/first_paint.py), so people never see it; what a crawler reads is
 # what the route's head already says, so the two never disagree.
 
 _ROOT_DIV = re.compile(

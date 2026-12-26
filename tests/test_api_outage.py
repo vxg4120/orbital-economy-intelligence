@@ -17,6 +17,7 @@ with warnings.catch_warnings():
 
 from api import cache, deps
 from api.main import app
+from api.routers import nights
 
 # Every route that only reads a warm cache, and the name its payload is registered under.
 WARM_ROUTES = {
@@ -80,6 +81,14 @@ def test_a_conflict_list_in_memory_is_paged_while_the_database_is_away(
     r = _get(path + "?limit=2&offset=1")
     assert r.status_code == 200
     assert r.json() == {"rows": [{"satellite_id": 2}, {"satellite_id": 3}], "total": 3}
+
+
+def test_the_feed_in_memory_is_served_while_the_database_is_away(database_away, prime):
+    """A reader that gets a 500 may ask again at once, and some give a feed up after a few."""
+    assert _get("/changes.xml").status_code == 503  # not written yet
+    prime("nights", nights.Written(b"<feed/>", "abc", []))
+    r = _get("/changes.xml")
+    assert (r.status_code, r.content, r.headers["etag"]) == (200, b"<feed/>", '"abc"')
 
 
 def test_a_page_that_needs_the_database_still_says_it_failed(database_away):

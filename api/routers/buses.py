@@ -14,11 +14,14 @@ ingest_run_id) that asserted the attribution. Definitions are versioned; see
 docs/BUS_BENCHMARKS_METHODOLOGY.md.
 """
 
+import re
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from api.deps import get_db
 from api.operator_names import ORG_JOIN, company_names
 from identity.bus import METHODOLOGY_UPDATED, METHODOLOGY_VERSION
+from identity.normalize import norm_name
 
 router = APIRouter(prefix="/buses", tags=["buses"])
 
@@ -274,6 +277,24 @@ def _group_spec(group: str) -> dict:
     return spec
 
 
+def _called(cur, q: str) -> dict[str, str]:
+    """The makers that a search finds by a name which the board does not list, each with that name:
+    "Hughes" stands there as HEC."""
+    cur.execute(
+        "SELECT m.slug, m.listed, org.* FROM (SELECT manufacturer_slug AS slug, "
+        "min(manufacturer_name) AS listed, min(manufacturer_group_code) AS code "
+        "FROM satellite_bus WHERE manufacturer_slug IS NOT NULL GROUP BY 1) m "
+        f"{ORG_JOIN.format(code='m.code')}"
+    )
+    found = {}
+    for org in cur.fetchall():
+        listed = org["listed"]
+        names = [n for n in (listed, *company_names(listed, org)) if q.casefold() in n.casefold()]
+        if names and names[0] != listed:
+            found[org["slug"]] = names[0]
+    return found
+
+
 def leaderboard_rows(
     db, group: str, sort: str, min_n: int, limit: int, offset: int, q: str | None = None,
     state: str = "all", direction: str | None = None,
@@ -284,30 +305,45 @@ def leaderboard_rows(
     The default includes everything: provisional fleets are the newest and most interesting
     cohort, so they stay visible with their provisional_n flag rather than being withheld.
     direction reverses a sort key's natural order ('asc' or 'desc'); None keeps it.
+    A row that a search found by a maker's name in full has that name (found_as). A search that
+    finds nothing says how many the other board has (elsewhere).
     """
-    spec = _group_spec(group)
+    _group_spec(group)
     order, applied_dir = _order_by(sort, direction)
     if state not in ("all", "anchored"):
         raise HTTPException(status_code=422, detail="state must be 'all' or 'anchored'")
-    view = spec["view"] + ("_anchored" if state == "anchored" else "")
-    base = (
-        f"SELECT v.*, v.{spec['slug_col']} AS slug, v.{spec['name_col']} AS name "
-        f"FROM {view} v WHERE v.fleet_total >= %(min_n)s"
-    )
-    params: dict = {"min_n": min_n}
-    if q and q.strip():
-        base += f" AND (v.{spec['name_col']} ILIKE %(q)s OR v.{spec['slug_col']} ILIKE %(q)s)"
-        params["q"] = "%" + q.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+    q = (q or "").strip()
+    params: dict = {"min_n": min_n, "limit": limit, "offset": offset}
+    if q:
+        params["q"] = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+
+    def board(kind: str) -> str:
+        slug_col, name_col = _GROUPS[kind]["slug_col"], _GROUPS[kind]["name_col"]
+        view = _GROUPS[kind]["view"] + ("_anchored" if state == "anchored" else "")
+        rows = (f"SELECT v.*, v.{slug_col} AS slug, v.{name_col} AS name "
+                f"FROM {view} v WHERE v.fleet_total >= %(min_n)s")
+        if q:
+            rows += f" AND (v.{name_col} ILIKE %(q)s OR v.{slug_col} ILIKE %(q)s"
+            rows += " OR v.manufacturer_slug = ANY(%(called)s))" if kind == "manufacturer" else ")"
+        return rows
+
     with db.cursor() as cur:
-        cur.execute(f"SELECT count(*) AS total FROM ({base}) t", params)
-        total = cur.fetchone()["total"]
-        cur.execute(
-            f"{base} ORDER BY {order}, slug LIMIT %(limit)s OFFSET %(offset)s",
-            {**params, "limit": limit, "offset": offset},
-        )
+        called = _called(cur, q) if q else {}
+        params["called"] = list(called)
+
+        def count(kind: str) -> int:
+            cur.execute(f"SELECT count(*) AS total FROM ({board(kind)}) t", params)
+            return cur.fetchone()["total"]
+
+        total = count(group)
+        cur.execute(f"{board(group)} ORDER BY {order}, slug LIMIT %(limit)s OFFSET %(offset)s", params)
         rows = cur.fetchall()
+        if group == "manufacturer":
+            rows = [row | {"found_as": called.get(row["slug"])} for row in rows]
+        other = "bus" if group == "manufacturer" else "manufacturer"
+        elsewhere = {"group": other, "total": count(other)} if q and not total else None
     return {"rows": rows, "total": total, "group": group, "sort": sort, "dir": applied_dir,
-            "min_n": min_n, "state": state}
+            "min_n": min_n, "state": state, "elsewhere": elsewhere}
 
 
 def _find_group(db, slug: str, kind: str | None) -> tuple[str, dict, str | None] | None:
@@ -400,6 +436,7 @@ def _retired_payload(k: str, slug: str, benchmark: dict, meta: dict) -> dict:
     return {
         "kind": k,
         "benchmark": benchmark,
+        "full_name": None,
         "constituents": [],
         "orgs": [],
         "satellites_sample": [],
@@ -426,6 +463,54 @@ def _retired_payload(k: str, slug: str, benchmark: dict, meta: dict) -> dict:
     }
 
 
+def constituents(cur, kind: str, slug: str) -> list[dict]:
+    """A maker's bus models, or the makers of a bus model, the largest fleet first."""
+    if kind == "manufacturer":
+        cur.execute(
+            "SELECT bus_slug AS slug, bus_model AS name, count(*) AS fleet_total, "
+            "count(*) FILTER (WHERE canonical_status <> 'DECAYED') AS fleet_on_orbit "
+            "FROM v_bus_sat WHERE manufacturer_slug = %(slug)s AND bus_slug IS NOT NULL "
+            "GROUP BY 1, 2 ORDER BY fleet_total DESC, slug",
+            {"slug": slug},
+        )
+    else:
+        cur.execute(
+            "SELECT manufacturer_slug AS slug, manufacturer_name AS name, "
+            "count(*) AS fleet_total, "
+            "count(*) FILTER (WHERE canonical_status <> 'DECAYED') AS fleet_on_orbit "
+            "FROM v_bus_sat WHERE bus_slug = %(slug)s AND manufacturer_slug IS NOT NULL "
+            "GROUP BY 1, 2 ORDER BY fleet_total DESC, slug",
+            {"slug": slug},
+        )
+    return cur.fetchall()
+
+
+# "Boeing Company", "OHB System AG": what a company is in law, at the end of its name
+_FORM = re.compile(r"(?:[\s,]+(?:inc|corp|corporation|co|company|ltd|limited|llc|plc|gmbh|ag|se|sa|sas|spa"
+                   r"|srl|bv|nv|ab|as|oy|pty|pte)\b\.?)+\Z", re.IGNORECASE)
+
+
+# GCAT's placeholders for a maker that it does not know: "Unknown (US)", UNKUS
+_UNNAMED = re.compile(r"Unknown( \([\w-]+\))?")
+
+
+def unnamed(name: str | None) -> bool:
+    """Whether that is no maker's name. web/src/seo.ts asks the same."""
+    return bool(name and _UNNAMED.fullmatch(name))
+
+
+def full_name(cur, benchmark: dict) -> str | None:
+    """A maker's name in full, which its page has beside the short one that the boards list: "HEC"
+    says little. None where that tells nothing more, and for a bus model."""
+    code, short = benchmark.get("manufacturer_group_code"), benchmark["name"]
+    if not code or unnamed(short):
+        return None
+    cur.execute("SELECT org.short_name, org.name, org.e_name FROM (SELECT %s::text AS code) c "
+                f"{ORG_JOIN.format(code='c.code')}", (code,))
+    full = next(iter(company_names(short, cur.fetchone())), short)
+    return None if norm_name(_FORM.sub("", full)) == norm_name(short) else full
+
+
 def detail_payload(db, slug: str, kind: str | None = None) -> dict:
     found = _find_group(db, slug, kind)
     if found is None:
@@ -441,16 +526,10 @@ def detail_payload(db, slug: str, kind: str | None = None) -> dict:
     slug_col = _GROUPS[k]["slug_col"]
 
     with db.cursor() as cur:
+        parts = constituents(cur, k, slug)
+        in_full = full_name(cur, benchmark)
+        orgs = []
         if k == "manufacturer":
-            # Constituents: this manufacturer's bus models, then its constituent GCAT orgs.
-            cur.execute(
-                "SELECT bus_slug AS slug, bus_model AS name, count(*) AS fleet_total, "
-                "count(*) FILTER (WHERE canonical_status <> 'DECAYED') AS fleet_on_orbit "
-                "FROM v_bus_sat WHERE manufacturer_slug = %(slug)s AND bus_slug IS NOT NULL "
-                "GROUP BY 1, 2 ORDER BY fleet_total DESC, slug LIMIT 15",
-                {"slug": slug},
-            )
-            constituents = cur.fetchall()
             cur.execute(
                 "SELECT o.*, org.short_name, org.name, org.e_name FROM ("
                 "SELECT manufacturer_code AS code, manufacturer_org_name AS org_name, "
@@ -464,17 +543,6 @@ def detail_payload(db, slug: str, kind: str | None = None) -> dict:
             for org in orgs:  # "LMSC" beside the code LMSC says nothing
                 own = {key: org.pop(key) for key in ("short_name", "name", "e_name")}
                 org["org_name"] = next(iter(company_names(org["org_name"], own)), None)
-        else:
-            cur.execute(
-                "SELECT manufacturer_slug AS slug, manufacturer_name AS name, "
-                "count(*) AS fleet_total, "
-                "count(*) FILTER (WHERE canonical_status <> 'DECAYED') AS fleet_on_orbit "
-                "FROM v_bus_sat WHERE bus_slug = %(slug)s AND manufacturer_slug IS NOT NULL "
-                "GROUP BY 1, 2 ORDER BY fleet_total DESC, slug LIMIT 15",
-                {"slug": slug},
-            )
-            constituents = cur.fetchall()
-            orgs = []
 
         cur.execute(
             f"SELECT satellite_id, norad_id, cospar_id, canonical_name, canonical_status, "
@@ -584,7 +652,8 @@ def detail_payload(db, slug: str, kind: str | None = None) -> dict:
     return {
         "kind": k,
         "benchmark": benchmark,
-        "constituents": constituents,
+        "full_name": in_full,
+        "constituents": parts,
         "orgs": orgs,
         "satellites_sample": satellites_sample,
         "participation": participation,
@@ -722,6 +791,12 @@ def history_rows(db, slug: str, kind: str | None = None) -> dict:
                     "snapshots": rows,
                     "continued_as": alias["new_slug"] if alias else None,
                 }
+    # No month of its own: a cohort that is new since the last one was frozen, or a slug that was
+    # merged into another one before any was.
+    if found := _find_group(db, slug, kind):
+        kind, live, retired = found
+        return {"kind": kind, "slug": slug, "snapshots": [],
+                "continued_as": live["slug"] if retired else None}
     raise HTTPException(status_code=404, detail="no snapshots for that slug")
 
 

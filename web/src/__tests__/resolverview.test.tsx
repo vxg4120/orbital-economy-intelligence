@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { MemoryRouter, Route, Routes, useLocation, useNavigate, type NavigateFunction } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getSatellite, searchSatellites } from "../api/client";
-import type { SatelliteDetail } from "../api/types";
+import type { SatelliteDetail, SatelliteSummary } from "../api/types";
 import { RouteMeta } from "../components/RouteMeta";
 import { Resolver } from "../views/Resolver";
 
@@ -117,9 +117,12 @@ describe("the resolver's search", () => {
     await enter();
     expect(address).toBe("/resolver?q=voyager");
     expect(rows()[0].getAttribute("href")).toBe("/resolver/10321?q=voyager"); // for a new tab
+    expect(rows()[0].querySelector(".num")!.textContent).toBe("10321");
+    const marked = () => [rows()[0].getAttribute("aria-current"), rows()[0].classList.contains("is-active")];
+    expect(marked()).toEqual([null, false]);
     await act(async () => rows()[0].click());
     expect(address).toBe("/resolver/10321?q=voyager");
-    expect(rows()[0].getAttribute("aria-current")).toBe("true");
+    expect(marked()).toEqual(["true", true]);
     await reload();
     expect(box().value).toBe("voyager");
     expect(rows()).toHaveLength(1);
@@ -136,14 +139,165 @@ describe("the resolver's search", () => {
   });
   it("counts the hits, and says nothing over an empty box", async () => {
     await open("/resolver?q=voyager");
-    const meta = () => host.querySelector(".panel__meta")?.textContent;
+    // also to a screen reader, whose user hears nothing of the list below
+    const meta = () => host.querySelector(".panel__meta [role='status']")!.textContent;
+    expect(meta()).toBe("1 hit");
+    vi.mocked(searchSatellites).mockReturnValue(new Promise(() => {}));
+    await act(async () => go("/resolver?q=voyager+2"));
     expect(meta()).toBe("1 hit");
     await act(async () => go("/resolver"));
     expect(meta()).toBe("");
   });
+  it("keeps the hits until the next ones are there", async () => {
+    await open("/resolver?q=voyager");
+    const list = host.querySelector<HTMLElement>(".results")!;
+    let answer = (_: { results: SatelliteSummary[] }) => {};
+    vi.mocked(searchSatellites).mockReturnValue(new Promise((done) => (answer = done)));
+    await type("voyager 7");
+    await enter();
+    expect(address).toBe("/resolver?q=voyager+7");
+    expect(host.querySelector(".results")).toBe(list);
+    expect(list.closest("[aria-busy]")).not.toBeNull();
+    expect(host.querySelector(".skeleton")).toBeNull();
+    await act(async () => answer({ results: [VOYAGER.satellite, { ...VOYAGER.satellite, satellite_id: 7 }] }));
+    expect(rows()).toHaveLength(2);
+    expect(host.querySelector("[aria-busy]")).toBeNull();
+    // the reader may have been at the end of the other list
+    expect(host.querySelector(".results")).not.toBe(list);
+  });
+  it("leaves out the word on the empty column where there is none", async () => {
+    await open("/resolver");
+    const idle = () => host.querySelector(".resolver-detail--idle")?.textContent;
+    expect(idle()).toContain("Select an object");
+    await act(async () => go("/resolver/10321?q=voyager"));
+    expect(idle()).toBeUndefined();
+  });
 });
 
 /** On a phone the card opens under the results, out of sight. */
+describe("a record that was merged into another", () => {
+  it("shows that one, and the address follows with the search beside it", async () => {
+    vi.mocked(getSatellite).mockImplementation(async (id) => detail({}, { satellite_id: id === 700 ? 512 : id }));
+    await open("/resolver/700?q=voyager");
+    expect(address).toBe("/resolver/512?q=voyager");
+    expect(vi.mocked(getSatellite).mock.calls).toEqual([[700], [512]]);
+    expect(card()).toContain("Voyager 77-2");
+  });
+  it("is no step of its own on the way back", async () => {
+    vi.mocked(getSatellite).mockImplementation(async (id) => detail({}, { satellite_id: id === 700 ? 512 : id }));
+    await open("/conflicts");
+    await act(async () => go("/resolver/700"));
+    expect(address).toBe("/resolver/512");
+    await act(async () => go(-1));
+    expect(address).toBe("/conflicts");
+  });
+  it("is not taken for the one before while it is on its way", async () => {
+    vi.mocked(getSatellite).mockImplementation(async (id) => detail({}, { satellite_id: id }));
+    await open("/resolver/512");
+    let answer = (_: SatelliteDetail) => {};
+    vi.mocked(getSatellite).mockReturnValue(new Promise((done) => (answer = done)));
+    await act(async () => go("/resolver/600"));
+    expect(address).toBe("/resolver/600");
+    await act(async () => answer(detail({}, { satellite_id: 600 })));
+    expect(address).toBe("/resolver/600");
+  });
+});
+
+/** The page of a satellite opened with a heading that said "Resolver", and on a phone with a list of
+    examples above the card. */
+describe("an open satellite", () => {
+  const headings = () => [...host.querySelectorAll("h1")].map((h) => h.textContent);
+  const panels = () => [...host.querySelectorAll(".panel__title")].map((t) => t.textContent);
+
+  it("is what its page is about, with the results beside it only while something is searched", async () => {
+    await open("/resolver/10321");
+    expect(headings()).toEqual(["Voyager 77-2"]);
+    expect(panels()).not.toContain("Results");
+    expect(host.querySelector(".resolver-grid, .example-list")).toBeNull();
+    await type("voyager");
+    await enter();
+    expect(headings()).toEqual(["Voyager 77-2"]);
+    expect(panels()[0]).toBe("Results");
+    expect(rows()[0].getAttribute("aria-current")).toBe("true");
+    await type("");
+    await enter();
+    expect([address, panels().includes("Results")]).toEqual(["/resolver/10321", false]);
+  });
+  // the search and the hits move up without it, and the second press of a double click opened another
+  // satellite than the first
+  it("leaves the head of the search where it is while hits are picked and searches typed", async () => {
+    const head = () => host.querySelector(".vhead .vhead__title")?.outerHTML.replace(/ class="[^"]*"/, "");
+    const onPaper = () => host.querySelector(".vhead:not(.vhead--aside)") !== null;
+    vi.mocked(getSatellite).mockImplementation(async (id) => detail({}, { satellite_id: id }));
+    await open("/resolver?q=voyager");
+    expect([head(), onPaper()]).toEqual(["<h1>Resolver</h1>", true]);
+    await act(async () => rows()[0].click());
+    expect([head(), headings(), onPaper()]).toEqual(["<p>Resolver</p>", ["Voyager 77-2"], false]);
+    await type("");
+    await enter();
+    expect([address, head()]).toEqual(["/resolver/10321", "<p>Resolver</p>"]);
+    // another one, from a link on the card
+    await act(async () => go("/resolver/25544"));
+    expect([address, head(), headings()]).toEqual(["/resolver/25544", undefined, ["Voyager 77-2"]]);
+    await type("voyager");
+    await enter();
+    await act(async () => rows()[0].click());
+    expect([address, head()]).toEqual(["/resolver/10321?q=voyager", undefined]);
+    await act(async () => go("/resolver?q=voyager"));
+    expect(head()).toBe("<h1>Resolver</h1>");
+  });
+  it("has its name from the results before its card is there, and else a gap in its place", async () => {
+    vi.mocked(getSatellite).mockReturnValue(new Promise(() => {}));
+    await open("/resolver?q=voyager");
+    await act(async () => rows()[0].click());
+    expect(headings()).toEqual(["Voyager 77-2"]);
+    await reload("/resolver/10321");
+    expect(headings()).toEqual([""]);
+    expect(host.querySelector("h1")!.hasAttribute("data-arriving")).toBe(true);
+    expect(card()).toBe("····NORAD····COSPAR····Operator····Launch····Decay····");
+  });
+  it("is said not to exist where its card would be, and nothing moves", async () => {
+    let answer = (_: Error) => {};
+    vi.mocked(getSatellite).mockReturnValue(new Promise((_, no) => (answer = no)));
+    await open("/resolver/99999999");
+    // what stands on the page, from the top
+    const parts = () => [...host.querySelector(".view")!.children].map((e) => e.className || e.tagName);
+    expect(parts()).toEqual(["searchbar", "DIV"]);
+    await act(async () => answer(new Error("404 satellite not found for /satellites/99999999")));
+    expect(parts()).toEqual(["sr-only", "searchbar", "DIV"]); // the first one takes no room
+    const said = () => [headings(), host.querySelector(".resolver-detail .state")!.textContent, panels()];
+    expect(said()).toEqual([["Resolver"], "Not foundNo object with id “99999999”.Search for it", []]);
+    for (const no of ["foo", "1e3", "voyager 1"]) {
+      vi.mocked(getSatellite).mockClear();
+      await reload(`/resolver/${encodeURIComponent(no)}`);
+      expect(said()).toEqual([["Resolver"], `Not foundNo object with id “${no}”.Search for it`, []]);
+      expect(getSatellite).not.toHaveBeenCalled();
+    }
+    // what somebody took for its number here is mostly its number in a catalog
+    await act(async () => host.querySelector<HTMLElement>(".resolver-detail .state a")!.click());
+    expect(address).toBe("/resolver?q=voyager%201");
+    expect(headings()).toEqual(["Resolver"]);
+    expect(host.querySelector(".vhead")).not.toBeNull();
+  });
+  it("is said not to exist beside the hits it was picked from, under the head that is there", async () => {
+    await open("/resolver?q=voyager");
+    vi.mocked(getSatellite).mockRejectedValue(new Error("404 satellite not found for /satellites/10321"));
+    await act(async () => rows()[0].click());
+    expect(headings()).toEqual(["Resolver"]);
+    expect(host.querySelector(".vhead:not(.vhead--aside) h1")!.textContent).toBe("Resolver");
+    expect(host.querySelector(".resolver-detail .state")!.textContent).toBe("Not foundNo object with id “10321”.");
+    expect(rows()).toHaveLength(1);
+  });
+  it("can be asked for again when the API did not answer", async () => {
+    vi.mocked(getSatellite).mockRejectedValueOnce(new Error("Failed to fetch"));
+    await open("/resolver/10321");
+    expect(headings()).toEqual(["Resolver"]);
+    expect(host.querySelector(".resolver-detail h2")!.textContent).toBe("Signal lost");
+    await act(async () => host.querySelector<HTMLElement>(".resolver-detail button")!.click());
+    expect(headings()).toEqual(["Voyager 77-2"]);
+  });
+});
+
 describe("a picked satellite", () => {
   it("takes the focus once its card is there", async () => {
     await open("/resolver?q=voyager");
@@ -170,7 +324,7 @@ describe("a picked satellite", () => {
     await open("/resolver?q=voyager");
     vi.mocked(getSatellite).mockRejectedValue(new Error("404 satellite not found for /satellites/10321"));
     await act(async () => rows()[0].click());
-    expect(document.activeElement!.textContent).toContain("Nothing in the catalog answers to that address.");
+    expect(document.activeElement!.textContent).toContain("No object with id “10321”.");
     await act(async () => go("/resolver/foo"));
     expect(document.activeElement!.textContent).toContain("No object with id “foo”.");
   });
@@ -200,7 +354,7 @@ describe("the identity card", () => {
       await reload("/resolver/50463");
     };
     await open("/resolver/10321");
-    expect(operator().textContent).toBe("OperatorJet Propulsion Lab");
+    expect(operator().textContent).toBe("OperatorJet Propulsion Laboratory (JPL)");
 
     await with_(seg(8, "European Space Agency", "partner"));
     expect(operator().textContent).toBe("OperatorNASA Goddard Space Flight Centerwith European Space Agency");

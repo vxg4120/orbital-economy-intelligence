@@ -1,5 +1,4 @@
-import { useState, type RefObject } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   getBus,
   getBusHistory,
@@ -9,6 +8,7 @@ import {
 } from "../api/client";
 import type {
   BusDetail,
+  BusesResponse,
   BusGroup,
   BusMethodology,
   BusReceiptRow,
@@ -19,13 +19,17 @@ import { useApi } from "../hooks/useApi";
 import { useListParams, writeList } from "../hooks/useListParams";
 import { useRevealDetail } from "../hooks/useRevealDetail";
 import { useSearchBox } from "../hooks/useSearchBox";
-import { SITE_NAME, useDocumentTitle } from "../seo";
+import { busTitle, isUnnamed, useDocumentTitle } from "../seo";
 import { fmtDate, fmtInt, fmtNum, fmtPct } from "../lib/format";
 import { naturalDir } from "../lib/busSort";
+import { plural } from "../lib/stories";
 import { Panel } from "../components/Panel";
 import { Cell, DataTable, Pager, pastTheEnd, type Column, type SortSpec } from "../components/DataTable";
+import { Name } from "../components/Name";
 import { StatTile } from "../components/StatTile";
 import { CoverageMeter } from "../components/CoverageMeter";
+import { MoreButton } from "../components/MoreButton";
+import { ScrollList } from "../components/ScrollList";
 import { StatusBadge } from "../components/StatusBadge";
 import { Async, EmptyState, ErrorState, Loading } from "../components/States";
 
@@ -57,6 +61,9 @@ const BOARD = {
 const NO_DISPOSAL_VERDICT =
   "No disposal verdict before July 2031: a satellite is judged once five years have passed since it was last seen active, and the status history here starts in July 2026";
 
+/** Where a cohort's page has the satellites behind its numbers. */
+const RECEIPTS = "#receipts";
+
 /** "n of m observed" caption for a behavior metric, so no number hides its denominator. */
 function nOf(n: number, of: number): string {
   return `n ${fmtInt(n)} of ${fmtInt(of)}`;
@@ -80,34 +87,35 @@ export function Buses() {
   // keep: a sort, page, floor or search change dims the board in place instead of unmounting it;
   // keyed by the group, so the other leaderboard opens with the loader, not this one's rows
   const board = useApi(
-    () => getBuses(group, sort, effMinN, LIMIT, offset, searching ? q : undefined, dir),
+    () => getBuses(group, sort, effMinN, LIMIT, offset, searching ? q : undefined, dir).then((d) => ({ ...d, q: q.trim() })),
     [group, sort, dir, effMinN, offset, q],
     { keep: true, keepKey: group },
   );
   const methodology = useApi(() => getBusMethodology(), []);
 
-  // an address without a kind (a link from the filings) opens whichever kind the slug names
-  const kind = search.get("kind") === null ? undefined : group;
-  const detail = useApi<BusDetail | null>(
-    () => (slug ? getBus(slug, kind) : Promise.resolve(null)),
+  // an address without a kind (a link from the filings), or with one that there is not, opens
+  // whichever kind the slug names
+  const kind = search.get("kind") === group ? group : undefined;
+  const asked = `${kind}/${slug}`;
+  const detail = useApi<(BusDetail & { asked: string }) | null>(
+    async () => (slug ? { ...(await getBus(slug, kind)), asked } : null),
     [slug, kind],
   );
-  const heading = useRevealDetail({
-    id: slug ? `${kind}/${slug}` : null,
-    ready: !board.loading && !detail.loading,
-  });
-  const cohortName = detail.data?.benchmark.name;
-  useDocumentTitle(cohortName ? `${cohortName} · Bus benchmarks · ${SITE_NAME}` : undefined);
+  // right after a pick it is still the cohort before, for one render
+  const open = detail.data?.asked === asked ? detail.data : null;
+  useDocumentTitle(open ? busTitle(open.benchmark.name, open.kind) : undefined);
 
   const sortSpec: SortSpec = { key: `sort:${sort}`, dir };
   const onSort = (key: string) => list.sortBy(key.replace("sort:", "") as typeof sort);
   // The other board, from its first page in its natural order. An open cohort belongs to the board
   // it was picked from (its slug may name nothing on the other), so it closes; Back opens it again.
-  const pickGroup = (g: BusGroup) => {
-    if (g === group) return;
+  const boardOf = (g: BusGroup, of = q) => {
     const filters = { ...list.filters, kind: g };
-    const at = writeList({ page: 1, sort: "fleet", dir: "desc", q, filters }, BOARD).toString();
-    navigate(at ? `/buses?${at}` : "/buses");
+    const at = writeList({ page: 1, sort: "fleet", dir: "desc", q: of, filters }, BOARD).toString();
+    return at ? `/buses?${at}` : "/buses";
+  };
+  const pickGroup = (g: BusGroup) => {
+    if (g !== group) navigate(boardOf(g));
   };
 
   // The columns read the group from the board itself (BusesResponse.group), not from the toggle,
@@ -121,6 +129,12 @@ export function Buses() {
       render: (r) => (
         <span>
           <span className="mono-hi">{r.name}</span>
+          {r.found_as ? (
+            <span className="name-note muted">
+              <span className="name-note__dot"> · </span>
+              {r.found_as}
+            </span>
+          ) : null}
           {g === "manufacturer" && r.manufacturer_country ? (
             <span className="name-note muted">
               <span className="name-note__dot"> · </span>
@@ -142,16 +156,14 @@ export function Buses() {
       num: true,
       sortable: true,
       render: (r) => (
-        <a
+        <Link
           className="receipt-link"
-          href={`/api/buses/${r.slug}/provenance?metric=fleet&kind=${g}`}
-          target="_blank"
-          rel="noreferrer"
+          to={list.href(`/buses/${r.slug}`, { kind: g }) + RECEIPTS}
           onClick={(e) => e.stopPropagation()}
-          title={`Reconciles against ${fmtInt(r.fleet_total)} receipt rows, one per satellite · role=prime`}
+          title="The satellites behind this number"
         >
           {fmtInt(r.fleet_total)}
-        </a>
+        </Link>
       ),
     },
     { key: "sort:on_orbit", header: "On-orbit", num: true, sortable: true, render: (r) => fmtInt(r.fleet_on_orbit) },
@@ -226,18 +238,32 @@ export function Buses() {
 
   return (
     <div className={`view fadein${slug ? " view--open" : ""}`}>
-      <header className="vhead">
-        <div>
-          <h1 className="vhead__title">Bus benchmarks</h1>
-          <p className="vhead__desc">
-            An independent, provenance-tracked scoreboard for spacecraft platforms: fleet,
-            time-to-operational, station-keeping, lifetime and disposal, per manufacturer and per
-            bus model. Behavior metrics come from GP element history; each cohort's detail page
-            reports the n behind every one of them, and the methodology below states every
-            definition and caveat.
-          </p>
-        </div>
-      </header>
+      {slug && !detail.error ? (
+        // the page is about that one, and its board follows below it
+        <BusPage
+          detail={open}
+          slug={slug}
+          name={board.data?.rows.find((r) => r.slug === slug)?.name}
+          kind={group}
+          board={list.href("/buses")}
+        />
+      ) : (
+        <>
+          <header className="vhead">
+            <div>
+              <h1 className="vhead__title">Bus benchmarks</h1>
+              <p className="vhead__desc">
+                An independent, provenance-tracked scoreboard for spacecraft platforms: fleet,
+                time-to-operational, station-keeping, lifetime and disposal, per manufacturer and
+                per bus model. Behavior metrics come from GP element history; each cohort's detail
+                page reports the n behind every one of them, and the methodology below states every
+                definition and caveat.
+              </p>
+            </div>
+          </header>
+          {detail.error ? <ErrorState main message={detail.error} onRetry={detail.reload} /> : null}
+        </>
+      )}
 
       <Panel
         title="Leaderboard"
@@ -268,26 +294,31 @@ export function Buses() {
               Bus models
             </button>
           </div>
-          <div className="searchbar searchbar--inline">
+          <form
+            className="searchbar searchbar--inline"
+            role="search"
+            onSubmit={(e) => {
+              e.preventDefault();
+              box.commit();
+            }}
+          >
             <span className="searchbar__prompt" aria-hidden="true">
               ⌕
             </span>
             <input
-              type="search"
-              enterKeyHint="search"
               ref={box.ref}
+              type="search"
+              name="q"
+              enterKeyHint="search"
               value={box.draft}
               onChange={(e) => box.setDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") box.commit();
-              }}
               placeholder={group === "manufacturer" ? "Search manufacturers (e.g. Apex, Airbus)" : "Search bus models (e.g. Aries, LEOStar)"}
               aria-label={group === "manufacturer" ? "Search manufacturers" : "Search bus models"}
               autoComplete="off"
               spellCheck={false}
             />
-          </div>
-          <div className="tabs tabs--sub" aria-label="Minimum cohort size">
+          </form>
+          <div className="tabs tabs--sub" role="group" aria-label="Minimum cohort size">
             {MIN_N_OPTIONS.map((n) => (
               <button
                 key={n}
@@ -303,9 +334,13 @@ export function Buses() {
             ))}
           </div>
         </div>
-        <Async state={board} loadingLabel="Loading leaderboard" loadingRows={10}>
+        <Async state={board} loadingLabel="Loading leaderboard" loadingRows={searching ? 10 : 40}>
           {(data) => (
             <>
+              {/* the pager says how many there are, and goes with the last row */}
+              <p className="sr-only" role="status">
+                {data.total === 0 ? noneFound(data) : null}
+              </p>
               {pastTheEnd(data.rows.length, data.total) ? (
                 // a page past the end: the board shrank since it was counted
                 <EmptyState
@@ -315,19 +350,19 @@ export function Buses() {
               ) : data.rows.length === 0 ? (
                 // a search or a floor that nothing clears: say so instead of a header-only table
                 <EmptyState
-                  title={
-                    searching ? (
-                      <>
-                        No cohorts match <q className="state__q">{q.trim()}</q>
-                      </>
-                    ) : (
-                      "No cohorts at this floor"
-                    )
-                  }
+                  title={noneFound(data)}
                   message={
-                    searching
-                      ? "Try a manufacturer or bus-model name, or clear the search."
-                      : "Lower the cohort floor to see smaller fleets."
+                    !data.q ? (
+                      "Lower the cohort floor to see smaller fleets."
+                    ) : data.elsewhere?.total ? (
+                      <Link to={boardOf(data.elsewhere.group, data.q)}>
+                        {data.elsewhere.group === "bus"
+                          ? plural(data.elsewhere.total, "bus model does", "bus models do")
+                          : plural(data.elsewhere.total, "manufacturer does", "manufacturers do")}
+                      </Link>
+                    ) : (
+                      "Try a part of the name, or clear the search."
+                    )
                   }
                 />
               ) : (
@@ -344,53 +379,171 @@ export function Buses() {
                 />
               )}
               {data.total > 0 ? (
-                <Pager
-                  offset={offset}
-                  limit={LIMIT}
-                  total={data.total}
-                  shown={board.loading ? undefined : data.rows.length}
-                  onOffset={list.setOffset}
-                />
+                <>
+                  <Pager
+                    offset={offset}
+                    limit={LIMIT}
+                    total={data.total}
+                    shown={board.loading ? undefined : data.rows.length}
+                    onOffset={list.setOffset}
+                  />
+                  <p className="hint panel__lead">§ leads to the satellites behind a number.</p>
+                </>
               ) : null}
             </>
           )}
         </Async>
       </Panel>
 
-      {slug === undefined ? null : detail.error ? (
-        <div ref={heading}>
-          <ErrorState message={detail.error} onRetry={detail.reload} />
-        </div>
-      ) : detail.loading && detail.data === null ? (
-        <Loading label="Loading benchmark detail" />
-      ) : detail.data ? (
-        <BusDetailPanel detail={detail.data} slug={slug} heading={heading} />
-      ) : null}
-
-      <Async state={methodology} loadingLabel="Loading methodology">
-        {(m) => <MethodologyPanel m={m} />}
-      </Async>
+      {searching && board.loading && !board.data ? null : (
+        // nobody knows yet how many rows a search finds, so what stands below them waits for them
+        <Async state={methodology} loadingLabel="Loading methodology">
+          {(m) => <MethodologyPanel m={m} />}
+        </Async>
+      )}
     </div>
   );
 }
 
-function BusDetailPanel({
+/** Why the board is empty. */
+const noneFound = ({ q, group }: BusesResponse & { q: string }) =>
+  q ? (
+    <>
+      No {group === "bus" ? "bus model" : "manufacturer"} matches <q className="state__q">{q}</q>
+    </>
+  ) : (
+    "No cohorts at this floor"
+  );
+
+/** One cohort, from its name to its monthly record. While it is on its way its frame is there
+    already, with its name if anything knows it. */
+export function BusPage({
   detail,
   slug,
-  heading,
+  name,
+  kind,
+  board,
 }: {
-  detail: BusDetail;
+  detail: BusDetail | null;
   slug: string;
-  heading: RefObject<HTMLHeadingElement>;
+  /** its name, where the board has it already */
+  name?: string;
+  /** what the board below lists, and its address */
+  kind: BusGroup;
+  board: string;
 }) {
+  // an address without a kind has the makers below it, whatever its slug turns out to name
+  const its = detail?.kind ?? kind;
+  const b = detail?.benchmark;
+  const retired = detail?.retired;
+  const other = detail?.also_exists_as;
+  return (
+    <>
+      <header className="vhead">
+        <div>
+          <Name name={b?.name ?? name} />
+          <div className="idhead__badges">
+            <span className="badge">
+              {!detail
+                ? "····"
+                : detail.kind === "bus"
+                  ? "bus model"
+                  : b && isUnnamed(b.name)
+                    ? "without a named maker"
+                    : "manufacturer"}
+            </span>
+            {retired ? <span className="badge badge--conflict">retired</span> : null}
+            {b && detail.kind === "manufacturer" && b.manufacturer_country ? (
+              <span className="badge">{b.manufacturer_country}</span>
+            ) : null}
+            {b && detail.kind === "bus" && b.primary_manufacturer ? (
+              <span className="badge">{b.primary_manufacturer}</span>
+            ) : null}
+            {detail?.full_name ? <span>{detail.full_name}</span> : null}
+            {detail ? (
+              <span className="hint">
+                slug {slug} · methodology v
+                {detail.provenance?.methodology_version ?? retired?.methodology_version ?? "?"}
+              </span>
+            ) : null}
+          </div>
+          <p className="vhead__desc">
+            How soon these spacecraft go to work, how well they hold their orbit and how long they
+            last, measured from public orbit data. The methodology at the end of the page defines
+            every figure.
+          </p>
+          {b && its === "manufacturer" && isUnnamed(b.name) ? (
+            <p className="idhead__note">
+              GCAT lists the maker of these satellites as unknown. All they share is the country.
+            </p>
+          ) : null}
+          {other ? (
+            <p className="idhead__note">
+              The {other.kind === "bus" ? "bus model" : "manufacturer"}{" "}
+              <Link to={`/buses/${other.slug}?kind=${other.kind}`}>{other.name}</Link> has its own page.
+            </p>
+          ) : null}
+        </div>
+        <Link className="vhead__up" to={its === kind ? board : `/buses?kind=${its}`}>
+          {its === "bus" ? "Every bus model" : "Every manufacturer"}
+        </Link>
+      </header>
+      {detail ? <BusDetailPanel detail={detail} slug={slug} /> : <BusAhead />}
+    </>
+  );
+}
+
+/** What stands under a cohort's name until the numbers are there. */
+function BusAhead() {
+  return (
+    <div className="stack ahead">
+      <div className="grid grid--stats">
+        <StatTile label="Fleet" lead />
+        <StatTile label="Time to operational" />
+        <StatTile label="Station-keeping share" />
+        <StatTile label="Decayed share" />
+      </div>
+      <Loading label="Loading the benchmarks" rows={40} />
+    </div>
+  );
+}
+
+/** How many of a cohort's parts are listed before anybody asks for the rest. */
+const PARTS_SHOWN = 15;
+
+function BusDetailPanel({ detail, slug }: { detail: BusDetail; slug: string }) {
   const b = detail.benchmark;
+  const parts = detail.constituents;
+  // in the address, so that Back from one of the parts finds the list as it was
+  const [params, setParams] = useSearchParams();
+  const allParts = params.get("parts") === "all";
+  const toggleParts = () => {
+    const next = new URLSearchParams(params);
+    if (allParts) next.delete("parts");
+    else next.set("parts", "all");
+    setParams(next, { replace: true });
+  };
+  /** A number that leads to the satellites behind it. Nothing has them for a retired cohort. */
+  const traced = (of: string, value: string) =>
+    retired ? (
+      value
+    ) : (
+      <Link
+        className="receipt-link"
+        to={{ search: `${writeList(receiptsOf(of), RECEIPTS_LIST, params)}`, hash: RECEIPTS }}
+        title="The satellites behind this number"
+      >
+        {value}
+      </Link>
+    );
   // A retired cohort has no live provenance: it is served from its archived snapshot, so every
   // section that reads live receipts is skipped rather than rendered against nothing.
   const retired = detail.retired ?? null;
   const cov = detail.provenance?.metric_coverage ?? null;
   // a metric the provenance does not cover reads as 0 of 0, never as a crash
   const cv = (k: string) => cov?.[k] ?? { n: 0, of: 0 };
-  const history = useApi(() => getBusHistory(slug, detail.kind), [slug, detail.kind]);
+  // of the cohort that the page is about: the record under a slug that has merged ends with it
+  const history = useApi(() => getBusHistory(b.slug, detail.kind), [b.slug, detail.kind]);
 
   return (
     <div className="stack">
@@ -411,43 +564,11 @@ function BusDetailPanel({
           into this cohort; the figures below are the survivor&rsquo;s.
         </p>
       ) : null}
-      <div className="idhead">
-        <div>
-          <h2 ref={heading} className="idhead__name">
-            {b.name}
-          </h2>
-          <div className="idhead__badges">
-            <span className="badge">{detail.kind === "manufacturer" ? "manufacturer" : "bus model"}</span>
-            {retired ? <span className="badge badge--conflict">retired</span> : null}
-            {detail.kind === "manufacturer" && b.manufacturer_country ? (
-              <span className="badge">{b.manufacturer_country}</span>
-            ) : null}
-            {detail.kind === "bus" && b.primary_manufacturer ? (
-              <span className="badge">{b.primary_manufacturer}</span>
-            ) : null}
-            <span className="hint">
-              slug {slug} · methodology v
-              {detail.provenance?.methodology_version ?? retired?.methodology_version ?? "?"}
-            </span>
-          </div>
-        </div>
-      </div>
-
       <div className="grid grid--stats">
         <StatTile
           lead
           label="Fleet"
-          value={
-            <a
-              className="receipt-link"
-              href={`/api/buses/${slug}/provenance?metric=fleet&kind=${detail.kind}`}
-              target="_blank"
-              rel="noreferrer"
-              title={`Reconciles against ${fmtInt(b.fleet_total)} receipt rows, one per satellite`}
-            >
-              {fmtInt(b.fleet_total)}
-            </a>
-          }
+          value={traced("fleet", fmtInt(b.fleet_total))}
           sub={
             <>
               on-orbit <span className="num">{fmtInt(b.fleet_on_orbit)}</span> · active{" "}
@@ -466,12 +587,20 @@ function BusDetailPanel({
         />
         <StatTile
           label="Time to operational"
-          value={b.median_days_to_operational !== null ? `${fmtNum(b.median_days_to_operational, 0)} d` : "no data"}
+          value={
+            b.median_days_to_operational !== null
+              ? traced("tto", `${fmtNum(b.median_days_to_operational, 0)} d`)
+              : "no data"
+          }
           sub={nOf(b.tto_n, b.fleet_total)}
         />
         <StatTile
           label="Station-keeping share"
-          value={b.station_keeping_share_pct !== null ? fmtPct(b.station_keeping_share_pct) : "no data"}
+          value={
+            b.station_keeping_share_pct !== null
+              ? traced("station_keeping", fmtPct(b.station_keeping_share_pct))
+              : "no data"
+          }
           sub={
             <>
               {nOf(b.sk_n, b.fleet_total)}
@@ -491,8 +620,10 @@ function BusDetailPanel({
               <>
                 median life <span className="num">{fmtNum(b.median_lifetime_years, 1)} yrs</span>
               </>
+            ) : b.decayed_count || b.decayed_share_pct ? (
+              "no lifetime on record"
             ) : (
-              "no decayed cohort"
+              "none has decayed"
             )
           }
         />
@@ -501,10 +632,14 @@ function BusDetailPanel({
       <div className="grid grid--2">
         <Panel
           title={detail.kind === "manufacturer" ? "Bus models" : "Manufacturers"}
-          meta="constituents"
+          meta={
+            parts.length > PARTS_SHOWN && !allParts
+              ? `the ${PARTS_SHOWN} with the largest fleets, of ${fmtInt(parts.length)}`
+              : "largest fleet first"
+          }
           flush
         >
-          {detail.constituents.length === 0 ? (
+          {parts.length === 0 ? (
             <EmptyState title="No constituents attributed" />
           ) : (
             <div className="table-wrap">
@@ -517,7 +652,7 @@ function BusDetailPanel({
                   </tr>
                 </thead>
                 <tbody>
-                  {detail.constituents.map((c) => (
+                  {(allParts ? parts : parts.slice(0, PARTS_SHOWN)).map((c) => (
                     <tr key={c.slug ?? "none"}>
                       <td>
                         {c.slug ? (
@@ -539,6 +674,13 @@ function BusDetailPanel({
               </table>
             </div>
           )}
+          {parts.length > PARTS_SHOWN ? (
+            <div className="panel__lead">
+              <MoreButton open={allParts} onToggle={toggleParts}>
+                {allParts ? `Show the first ${PARTS_SHOWN}` : `Show all ${fmtInt(parts.length)}`}
+              </MoreButton>
+            </div>
+          ) : null}
           {detail.orgs.length > 0 ? (
             <div className="panel__body" style={{ borderTop: "1px solid var(--rule)" }}>
               <span className="label">Constituent GCAT orgs</span>
@@ -560,7 +702,7 @@ function BusDetailPanel({
                 <Link to={`/filings?applicant_slug=${detail.benchmark.slug}`}>Pending FCC applications</Link> ·{" "}
                 <span className="num">{fmtInt(detail.pending_applications.pending_n)}</span>
               </span>
-              <ul className="results" style={{ marginTop: 6 }}>
+              <ul className="results results--whole" style={{ marginTop: 6 }}>
                 {detail.pending_applications.sample.map((p) => (
                   <li key={p.file_number}>
                     <Link className="result-row" to={`/filings?q=${encodeURIComponent(p.file_number)}`}>
@@ -579,7 +721,7 @@ function BusDetailPanel({
           {detail.satellites_sample.length === 0 ? (
             <EmptyState title="No satellites" />
           ) : (
-            <ul className="results">
+            <ScrollList of="fleet">
               {detail.satellites_sample.map((s) => (
                 <li key={s.satellite_id}>
                   <Link className="result-row" to={`/resolver/${s.satellite_id}`}>
@@ -596,7 +738,7 @@ function BusDetailPanel({
                   </Link>
                 </li>
               ))}
-            </ul>
+            </ScrollList>
           )}
         </Panel>
       </div>
@@ -663,7 +805,13 @@ function BusDetailPanel({
         </Panel>
       </div>
 
-      <ReceiptsPanel slug={slug} kind={detail.kind} />
+      {retired ? null : (
+        <ReceiptsPanel
+          slug={slug}
+          kind={detail.kind}
+          settled={!history.loading}
+        />
+      )}
     </div>
   );
 }
@@ -726,6 +874,16 @@ const RECEIPT_METRICS: { key: string; label: string; value?: string }[] = [
   { key: "coverage", label: "GP coverage", value: "Days with data" },
 ];
 
+/** What the address holds of the receipts, beside the board's own: the figure, and the page of the
+    satellites behind it. */
+const RECEIPTS_LIST = {
+  limit: 15,
+  filters: { of: RECEIPT_METRICS.map((m) => m.key) },
+  prefix: "receipts_",
+};
+/** The satellites behind a figure, from the first one on. */
+const receiptsOf = (of: string) => ({ page: 1, sort: "", dir: "desc" as const, q: "", filters: { of } });
+
 /** Under a receipts table: which satellites the metric counts, and that this group has none when
     the table is empty. Most groups have no time to operational (methodology 5.2). */
 export function ReceiptsCohort({ total, cohort }: { total: number; cohort: string }) {
@@ -786,20 +944,46 @@ export function ReceiptsTable({ metric, rows }: { metric: string; rows: BusRecei
   );
 }
 
-/** The receipts: per-satellite rows behind one headline metric, straight from the API. */
-function ReceiptsPanel({ slug, kind }: { slug: string; kind: BusGroup }) {
-  const [metric, setMetric] = useState("fleet");
-  const [offset, setOffset] = useState(0);
-  const limit = 15;
+/** The receipts: per-satellite rows behind one headline metric, straight from the API. A number that
+    leads here opens them at that metric. */
+function ReceiptsPanel({
+  slug,
+  kind,
+  settled,
+}: {
+  slug: string;
+  kind: BusGroup;
+  /** whether the panels above have what they show, and will not push this one down */
+  settled: boolean;
+}) {
+  const list = useListParams(RECEIPTS_LIST);
+  const metric = list.filters.of;
+  const { offset } = list;
+  const { limit } = RECEIPTS_LIST;
   const receipts = useApi(
     () => getBusProvenance(slug, metric, kind, limit, offset),
     [slug, kind, metric, offset],
+    { keep: true, keepKey: [slug, kind, metric].join(" ") },
   );
+  // only a number leads here with the hash: the tabs and the pages below leave it out
+  const { hash } = useLocation();
+  const heading = useRevealDetail({
+    id: hash === RECEIPTS ? `${slug} ${metric}` : null,
+    ready: settled && !receipts.loading,
+  });
 
   return (
     <Panel
       title="Receipts"
-      meta="every number traces to source rows"
+      heading={heading}
+      meta={
+        <>
+          every number traces to source rows ·{" "}
+          <a href={`/api/buses/${slug}/provenance?metric=${metric}&kind=${kind}`} target="_blank" rel="noreferrer">
+            as JSON
+          </a>
+        </>
+      }
       flush
     >
       <div className="review-filters">
@@ -810,10 +994,7 @@ function ReceiptsPanel({ slug, kind }: { slug: string; kind: BusGroup }) {
               type="button"
               className={`tab${metric === m.key ? " is-active" : ""}`}
               aria-pressed={metric === m.key}
-              onClick={() => {
-                setMetric(m.key);
-                setOffset(0);
-              }}
+              onClick={() => list.set({ filters: { of: m.key } })}
             >
               {m.label}
             </button>
@@ -825,7 +1006,13 @@ function ReceiptsPanel({ slug, kind }: { slug: string; kind: BusGroup }) {
           <>
             <ReceiptsTable metric={data.metric} rows={data.rows} />
             <ReceiptsCohort total={data.total} cohort={data.cohort} />
-            <Pager offset={offset} limit={limit} total={data.total} shown={data.rows.length} onOffset={setOffset} />
+            <Pager
+              offset={offset}
+              limit={limit}
+              total={data.total}
+              shown={receipts.loading ? undefined : data.rows.length}
+              onOffset={list.setOffset}
+            />
           </>
         )}
       </Async>

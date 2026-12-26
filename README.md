@@ -161,6 +161,7 @@ demo mode the API serves the built SPA at `/`, so the whole terminal runs from o
 - **Reachability (`/reachability`)**: nearly every active satellite above a spot on Earth right now, computed from each one's latest element set when that set is no more than 14 days old, the transmitters each one carries (SatNOGS), and the next passes of any satellite you name.
 - **Filings (`/filings`)**: pending FCC space-station applications from IBFS bulk data and harvested ICFS documents: mostly the pre-launch pipeline of satellites that exist in no tracking catalog yet, although a modification or a special temporary authority can concern a satellite that is already in orbit.
 - **Reentries (`/reentries`)**: every object that Space-Track predicts will reenter in the next 60 days, week by week, with its type, its owner and the date the prediction was issued.
+- **Changes (`/changes`)**: night by night what the newest reads of SATCAT, GCAT and Space-Track changed: new objects, new names, changes of status, and what came down or broke up. Each night has a page with all its objects, and an Atom feed (`/changes.xml`) brings the news to a feed reader.
 
 ```bash
 make fe            # build the SPA, then serve the API + app from one process

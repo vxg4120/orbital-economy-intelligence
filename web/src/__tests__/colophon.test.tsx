@@ -9,17 +9,14 @@ import { Colophon } from "../components/Colophon";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-let stats: Stats;
-vi.mock("../api/client", () => ({
-  getStats: () => Promise.resolve(stats),
-  getBusMethodology: () => Promise.resolve({ version: "1.4" }),
-}));
+let stats: Stats | Promise<Stats>;
+vi.mock("../api/client", () => ({ getStats: () => Promise.resolve(stats) }));
 
 let host: HTMLDivElement;
 let root: Root;
 let mounts = 0;
-const footer = async (over: Partial<Stats>) => {
-  stats = { ...(statsFixture as unknown as Stats), ...over };
+const footer = async (over: Partial<Stats> | Promise<Stats>) => {
+  stats = over instanceof Promise ? over : { ...(statsFixture as unknown as Stats), ...over };
   // a new key each time: it loads once per mount
   await act(async () => root.render(<Colophon key={++mounts} />));
   return host.textContent!;
@@ -45,6 +42,12 @@ const catalog = [
   run("celestrak", "satcat_bulk", "ok", "2026-12-12"),
   run("gcat", "gcat_satcat", "ok", "2026-12-12"),
 ];
+
+/** Google's newer translator takes inline boxes in a row for one text, and wrote half of the line twice. */
+it("is a row of boxes, each with a text of its own", async () => {
+  await footer({});
+  expect([...host.querySelector(".colophon")!.children].map((part) => part.tagName)).toEqual(Array(5).fill("DIV"));
+});
 
 /** Audit 2026-12-22: the line closing every view took the newest run of any kind, so a night on
     which every pull failed still said "refreshed" with that night's date. */
@@ -74,6 +77,17 @@ describe("the refreshed date", () => {
   });
 });
 
+/** On a phone the lines broke elsewhere once the two were known, and the footer moved. */
+it("keeps the room of the version and the date until they are known, or known not to be had", async () => {
+  const known = await footer({ as_of: "2026-12-12", bus_methodology: "1.11" });
+  const ahead = await footer(new Promise(() => {}));
+  expect(ahead).toContain("bus benchmark methodology v·.··refreshed ····-··-··sources:");
+  expect(ahead.length).toBe(known.length);
+  expect(await footer(Promise.reject(new Error("Failed to fetch")))).toContain(
+    "bus benchmark methodology v—refreshed —sources:",
+  );
+});
+
 describe("the sources", () => {
   const links = () =>
     [...host.querySelectorAll<HTMLAnchorElement>("a")].map((a) => [a.textContent, a.getAttribute("href")]);
@@ -101,7 +115,9 @@ describe("the sources", () => {
     expect([kept.textContent, kept.style.whiteSpace]).toEqual(["SatNOGS,", "nowrap"]);
   });
   it("say whose methodology and which version the first line gives, and open it as a page", async () => {
-    expect(await footer({})).toContain("bus benchmark methodology v1.4");
+    expect(await footer({ bus_methodology: "1.4" })).toContain("bus benchmark methodology v1.4");
+    // an API that does not send it yet
+    expect(await footer({ bus_methodology: undefined })).toContain("bus benchmark methodology v—");
     // the link opened the raw JSON of the API
     expect(links()).toContainEqual(["bus benchmark methodology", methodology.doc_url]);
   });

@@ -9,6 +9,13 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/site.webmanifest" />
+    <!-- what each night's catalog reads changed, for a feed reader (api/nights.py) -->
+    <link
+      rel="alternate"
+      type="application/atom+xml"
+      title="Orbital Economy Terminal · what changed, night by night"
+      href="/changes.xml"
+    />
     <meta name="theme-color" content="#09090a" />
     <meta name="author" content="Vibhav Gupta" />
     <title>Orbital Economy Terminal</title>
@@ -21,8 +28,8 @@
     <!-- Share cards. The static values describe the landing page. The per-route values live in
          public/seo-routes.json: api/seo.py writes them into this head before the shell leaves the
          server, and src/seo.ts rewrites them again on client-side navigation. og.png is drawn by
-         scripts/make_og.py; a satellite, an operator and /starlink get a card of their own from
-         the server (api/share_card.py). -->
+         scripts/make_og.py; the pages that are about one thing get a card of their own from the
+         server (api/share_card.py). -->
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Orbital Economy Terminal" />
     <meta property="og:title" content="Orbital Economy Terminal" />
@@ -124,12 +131,62 @@
        The tag is left out while there is no token, because an empty one is noise. -->
   <meta name="google-site-verification" content="ZnCJ87Xezf_Ps2HFRqMWw2bQCscEqhy-cYu4oQwg_4Q">
   <!-- The server prerenders each route's heading, description and section links inside #root
-       for crawlers that run no script (api/seo.py); React clears it on its first render. While
-       script runs it stays hidden, so nobody sees it flash before the app paints. -->
+       for crawlers that run no script (api/seo.py). Where the app will run it stays hidden, and a
+       drawing of the page takes its place (api/first_paint.py) until the app is there. -->
   <style>.prerender { padding: 16px; max-width: 72ch; } .js .prerender { display: none; }</style>
-  <script>document.documentElement.classList.add("js");</script>
-  <!-- a browser without module support never mounts the app, so it keeps the prerender -->
-  <script nomodule>document.documentElement.classList.remove("js");</script>
+  <script>
+    // Where somebody has set colors of their own, Firefox writes on buttons as on a dark page, and so
+    // with white on their white, unless the page allows for both.
+    if (window.matchMedia && matchMedia("(forced-colors: active)").matches)
+      document.querySelector("meta[name=color-scheme]").content = "light dark";
+    // A browser that is too old to read the app, which is built for those of 2021, keeps the text.
+    try { new Function("a?.b"); document.documentElement.classList.add("js"); } catch (e) {}
+    // The app's script may not come: a deploy has replaced it, or it was lost on the way. Then the
+    // page is loaded anew, once a minute at most (web/src/lib/newVersion.ts), or shows the text.
+    // An extension can put a script of its own into the page, and losing that one means nothing.
+    var show = function () {
+      var root = document.getElementById("root");
+      var text = window.firstText || root.firstElementChild;
+      if (!text) return;
+      text.insertAdjacentHTML("afterbegin",
+        '<p role="alert">This page did not load completely. <a href="">Load it again</a></p>');
+      window.firstText = null;
+      root.removeAttribute("data-drawn");
+      root.replaceChildren(text);
+      document.documentElement.classList.remove("js");
+    };
+    var tell = function () {
+      if (document.readyState === "loading") addEventListener("DOMContentLoaded", show);
+      else show();
+    };
+    // Who sets out for another page stops the script, and loading this one anew would call them back.
+    // If they are still here after ten seconds and the app has not begun (main.tsx), it does not come:
+    // the link led to a file, or they have pressed Escape. Only Firefox reports the script as lost then.
+    var leaving = false;
+    addEventListener("beforeunload", function () {
+      leaving = true;
+      setTimeout(function () { if (window.firstText) tell(); }, 10000);
+    });
+    // Safari keeps a page as its reader has left it. If the app was still on its way then, it never
+    // comes: the way back would lead to a drawing for good.
+    addEventListener("pageshow", function (event) {
+      if (event.persisted && document.querySelector("#root[data-drawn]")) location.reload();
+    });
+    addEventListener("error", function (event) {
+      if (event.target.type !== "module" || !/^\/assets\//.test(event.target.getAttribute("src"))) return;
+      if (leaving) return;
+      try {
+        var key = "oei_new_version", now = Date.now();
+        if (navigator.onLine && !(now - sessionStorage.getItem(key) < 60000)) {
+          sessionStorage.setItem(key, now);
+          if (Number(sessionStorage.getItem(key)) === now) return location.reload();
+        }
+      } catch (e) { /* a tab that cannot remember its last try does not try */ }
+      tell();
+    }, true);
+  </script>
+  <!-- where the server puts the page's first requests (api/first_paint.py) -->
+  <!-- first-paint -->
   <script>
     (function () {
       var ids = { ga4: "", clarity: "", fingerprint: "" };

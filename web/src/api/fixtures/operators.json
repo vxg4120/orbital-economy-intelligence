@@ -2,7 +2,7 @@
   "total": 1435,
   "rows": [
     { "operator_id": 1, "canonical_name": "SpaceX", "country": "United States", "operator_class": "commercial", "parent_name": null, "fleet_total": 13675, "fleet_on_orbit": 11219, "fleet_active": 10851 },
-    { "operator_id": 40, "canonical_name": "Guojia Hangtian Ju (CNSA)", "country": "China", "operator_class": "civil", "parent_name": null, "fleet_total": 2587, "fleet_on_orbit": 641, "fleet_active": 598 },
+    { "operator_id": 40, "canonical_name": "Guojia Hangtian Ju", "country": "China", "operator_class": "civil", "parent_name": null, "fleet_total": 2587, "fleet_on_orbit": 641, "fleet_active": 598 },
     { "operator_id": 30, "canonical_name": "NASA Goddard Space Flight Center", "country": "United States", "operator_class": "civil", "parent_name": null, "fleet_total": 3112, "fleet_on_orbit": 214, "fleet_active": 134 },
     { "operator_id": 10, "canonical_name": "SES", "country": "Luxembourg", "operator_class": "commercial", "parent_name": null, "fleet_total": 428, "fleet_on_orbit": 402, "fleet_active": 366 },
     { "operator_id": 3, "canonical_name": "Eutelsat", "country": "France", "operator_class": "commercial", "parent_name": null, "fleet_total": 740, "fleet_on_orbit": 740, "fleet_active": 704 },

@@ -4,7 +4,7 @@ import { compact, fmtInt } from "../lib/format";
 interface StatTileProps {
   label: string;
   /** Rendered value. Omit it and pass `n` for a count: the tile shows compact(n) and
-      keeps the exact figure in the value's title. */
+      keeps the exact figure in the value's title. With neither, the value is on its way. */
   value?: ReactNode;
   n?: number | null;
   sub?: ReactNode;
@@ -21,7 +21,7 @@ export function StatTile({ label, value, n, sub, lead, hero }: StatTileProps) {
     <div className={`stat${lead ? " stat--lead" : ""}`}>
       <span className="stat__label">{label}</span>
       <span className={`stat__value num${hero ? " is-hero" : ""}`} title={exact}>
-        {value ?? compact(n)}
+        {value ?? (n === undefined ? "····" : compact(n))}
       </span>
       {sub !== undefined ? <span className="stat__sub">{sub}</span> : null}
     </div>

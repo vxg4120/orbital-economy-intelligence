@@ -12,13 +12,7 @@ www.{$ORBITAL_DOMAIN} {
 # Change of Address can read the redirects. The IndexNow key file still answers here with a 200,
 # so the old URLs can be resubmitted after the move and engines recrawl them into the 301s.
 orbital.{$BASE_DOMAIN} {
-	log {
-		output file /data/access/orbital-legacy.log {
-			roll_size 25MiB
-			roll_keep 5
-		}
-		format json
-	}
+	import orbital_log orbital-legacy
 	handle /8772f058e23a0521b19e03d2f3b9b89c.txt {
 		reverse_proxy oei-api:8600
 	}

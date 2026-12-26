@@ -56,6 +56,8 @@ export interface Stats {
     decay: number;
     stale_owners: number;
   };
+  /** the version of the bus benchmarks' methodology, for the line under every page */
+  bus_methodology?: string;
   ingest_runs: IngestRun[];
 }
 
@@ -600,6 +602,8 @@ export interface BusRow {
   slug: string;
   name: string;
   manufacturer_country?: string | null; // manufacturer rows
+  /** manufacturer rows of a search: the longer name that it found, "Hughes …" for HEC */
+  found_as?: string | null;
   org_count?: number;
   bus_model_count?: number;
   primary_manufacturer?: string | null; // bus rows
@@ -628,6 +632,8 @@ export interface BusesResponse extends Paginated<BusRow> {
   sort: string;
   dir?: "asc" | "desc"; // the direction actually applied (the key's natural one when unsent)
   min_n: number;
+  /** for a search that finds nothing: how many the other board has */
+  elsewhere?: { group: BusGroup; total: number } | null;
 }
 
 /* ---- GET /api/buses/{slug} ---- */
@@ -711,6 +717,8 @@ export interface BusPendingApplications {
 export interface BusDetail {
   kind: BusGroup;
   benchmark: BusRow & Record<string, unknown>;
+  /** the manufacturer's name in full, where that says more than the one in `benchmark` */
+  full_name?: string | null;
   constituents: BusConstituent[];
   orgs: BusOrgRef[];
   satellites_sample: BusSatellite[];
@@ -719,6 +727,8 @@ export interface BusDetail {
   /** Null on a retired cohort: live receipts cannot be offered for a cohort that no longer
    *  resolves, and a link that resolved to something else would be worse than none. */
   provenance: BusProvenanceSummary | null;
+  /** What else has this slug: the bus model called as a manufacturer is, or the other way round. */
+  also_exists_as?: { kind: BusGroup; slug: string; name: string; fleet_total: number } | null;
   /** Set when the requested slug retired into another cohort by a merge; names the slug asked
    *  for, while the payload is the survivor's. */
   aliased_from?: string | null;
@@ -1178,8 +1188,9 @@ export interface StoriesResponse {
    What the newest catalog reads changed on this site, against the reads before them. */
 export interface ChangesFeed {
   source: "satcat" | "gcat" | "spacetrack_decay";
-  as_of: string; // the UTC day of its newest read
-  since: string | null; // the day of the read before it; null when no value was replaced
+  run?: number; // the number of its newest read; an API of before nights were kept has none
+  as_of: string; // the UTC day of that read
+  since: string | null; // the day of the read it is compared with; null when that is not known
   opened: number; // values it had not given before
   left_out: "bulk" | "other_night" | null; // why the groups hold nothing from it; null: they do
 }
@@ -1194,7 +1205,7 @@ export interface ChangedObject {
 export interface ChangesGroup<T extends ChangedObject> {
   total: number;
   payloads: number;
-  rows: T[]; // at most ten, payloads first
+  rows: T[]; // payloads first; at most ten, except on the page of a night
 }
 
 export type CatalogedObject = ChangedObject & { launched: string | null };
@@ -1212,6 +1223,29 @@ export interface ChangesResponse {
   renamed: ChangesGroup<RenamedObject>;
   status: ChangesGroup<StatusChange>;
   reentered: ChangesGroup<ReenteredObject>;
+}
+
+/** GET /api/nights/{as_of}: a night the graph build kept, with all its rows. */
+export interface NightResponse extends ChangesResponse {
+  as_of: string;
+  told_at: string; // when what it says last changed
+  earlier: string | null; // the days of the nights beside it
+  later: string | null;
+}
+
+/** One line of GET /api/nights: how many of each group. */
+export interface NightInNumbers {
+  as_of: string;
+  reloaded: ChangesFeed["source"][]; // catalogs that changed all at once: not news, so not counted
+  cataloged: number;
+  renamed: number;
+  status: number;
+  reentered: number;
+}
+
+export interface NightsResponse {
+  total: number;
+  rows: NightInNumbers[]; // newest first
 }
 
 /* ---- GET /api/starlink (api/routers/starlink.py) ----

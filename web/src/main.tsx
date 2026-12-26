@@ -2,9 +2,13 @@ import { Component, StrictMode, type ErrorInfo, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import App from "./App";
-import { leaveSearchOnEnter } from "./lib/keyboard";
-import { loadNewVersion, reloading } from "./lib/newVersion";
-import "@fontsource-variable/fraunces/full.css";
+import { fetchAhead } from "./lib/fetchAhead";
+import { leaveSearchOnEnter, reachScrollers } from "./lib/keyboard";
+import { ignoreSecondClick } from "./lib/secondClick";
+import { takeOver, whenAtRest } from "./lib/takeOver";
+import { outliveTranslation } from "./lib/translated";
+import { pageAt } from "./pages";
+import "./fonts/fonts.css";
 import "./theme.css";
 
 /** Screen-level error boundary: a single React fault anywhere in the tree used to unmount the
@@ -22,7 +26,6 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | 
   }
 
   render() {
-    if (this.state.error && reloading) return null;
     if (this.state.error) {
       return (
         <div className="fault" role="alert">
@@ -44,19 +47,36 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | 
   }
 }
 
-// Vite's word for "a page's script could not be loaded"
-window.addEventListener("vite:preloadError", () => loadNewVersion());
+window.addEventListener("pointerover", fetchAhead); // a finger that comes down counts too
+window.addEventListener("focusin", fetchAhead);
 window.addEventListener("keyup", leaveSearchOnEnter);
+window.addEventListener("keydown", reachScrollers, true);
+window.addEventListener("click", ignoreSecondClick, true);
 
 const container = document.getElementById("root");
 if (!container) throw new Error("root element missing");
+// The app is here. What does not come from now on, it says itself (lib/lazyView.tsx), not index.html.
+delete window.firstText;
+outliveTranslation(container);
 
-createRoot(container).render(
-  <StrictMode>
-    <ErrorBoundary>
-      <BrowserRouter>
-        <App />
-      </BrowserRouter>
-    </ErrorBoundary>
-  </StrictMode>,
-);
+const root = createRoot(container);
+const start = () =>
+  takeOver(container, () =>
+    root.render(
+      <StrictMode>
+        <ErrorBoundary>
+          <BrowserRouter>
+            <App />
+          </BrowserRouter>
+        </ErrorBoundary>
+      </StrictMode>,
+    ),
+  );
+
+// The page that the server drew stays until the app can show all of it, the view included. Without
+// one (the development server) the frame comes first, as after a click.
+if (container.dataset.drawn === undefined) start();
+else {
+  const ready = () => whenAtRest(container, start);
+  pageAt(window.location.pathname).View.load().then(ready, ready);
+}

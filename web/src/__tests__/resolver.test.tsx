@@ -28,11 +28,11 @@ const render = (props: Partial<Parameters<typeof ResultsList>[0]>) =>
   renderToStaticMarkup(
     <StaticRouter location="/resolver">
       <ResultsList
-        debounced=""
+        q=""
+        found={null}
         loading={false}
         error={null}
         reload={noop}
-        results={[]}
         activeId={null}
         to={(id) => `/resolver/${id}?q=star`}
         {...props}
@@ -44,34 +44,56 @@ const render = (props: Partial<Parameters<typeof ResultsList>[0]>) =>
     query and brings the examples back, and an empty box shows the examples alone. */
 describe("ResultsList", () => {
   it("offers Retry when the search failed", () => {
-    const html = render({ debounced: "star", error: "Failed to fetch" });
+    const html = render({ q: "star", error: "Failed to fetch" });
     expect(html).toContain("Signal lost");
     expect(html).toContain(">Retry<");
   });
   it("echoes a query that matched nothing and restores the examples", () => {
-    const html = render({ debounced: "zzzzqqq" });
+    const html = render({ q: "zzzzqqq", found: { q: "zzzzqqq", results: [] } });
     expect(html).toContain('No matches for <q class="state__q">zzzzqqq</q>');
     expect(html).toContain('class="example-list"');
   });
   it("shows the examples alone while the box is empty", () => {
-    const html = render({ debounced: "" });
-    expect(html).toContain("Try an example");
-    expect(html).not.toContain("No matches");
+    // also in the moment in which the hits of the last search are still there
+    for (const found of [null, { q: "star", results: [row] }]) {
+      const html = render({ q: "", found });
+      expect(html).toContain("Try an example");
+      expect(html).not.toMatch(/No matches|result-row/);
+    }
   });
   it("offers no example that only the offline data holds", () => {
-    const html = render({ debounced: "" });
+    const html = render({ q: "" });
     expect(html).toContain('href="/resolver/10321"');
     expect(html).not.toContain("/resolver/900001");
   });
   it("says by which other name a row was found", () => {
-    const html = render({ debounced: "starlink 1007", results: [{ ...row, matched_name: "STARLINK-1007" }] });
+    const q = "starlink 1007";
+    const html = render({ q, found: { q, results: [{ ...row, matched_name: "STARLINK-1007" }] } });
     expect(html).toContain("Starlink V1.0-L1-01");
     expect(html).toContain("also cataloged as STARLINK-1007");
   });
   it("adds no other name when the shown one matched, or when an older API does not say", () => {
     for (const results of [[{ ...row, matched_name: null }], [row]]) {
-      expect(render({ debounced: "starlink", results })).not.toContain("also cataloged as");
+      const html = render({ q: "starlink", found: { q: "starlink", results } });
+      expect(html).toContain("Starlink V1.0-L1-01");
+      expect(html).not.toContain("also cataloged as");
     }
+  });
+  it("says of what it shows which search it answers, and dims it while the next one is on its way", () => {
+    const next = { q: "starl", loading: true };
+    const none = render({ ...next, found: { q: "stax", results: [] } });
+    expect(none).toContain('<div class="reloading" aria-busy="true">');
+    expect(none).toContain('No matches for <q class="state__q">stax</q>');
+    const some = render({ ...next, found: { q: "star", results: [row] } });
+    expect(some).toContain('<div class="reloading" aria-busy="true"><ul class="results">');
+    expect(render({ q: "star", found: { q: "star", results: [row] } })).toContain('<div><ul class="results">');
+  });
+  it("keeps the room of a full list on a phone, and less above a card", () => {
+    const lines = (html: string) => html.match(/class="skeleton"/g)!.length;
+    expect(lines(render({ q: "star", loading: true }))).toBe(13);
+    // also before the search has begun: nothing is known of its hits yet
+    expect(lines(render({ q: "star" }))).toBe(13);
+    expect(lines(render({ q: "star", loading: true, activeId: 1 }))).toBe(4);
   });
 });
 
@@ -196,7 +218,8 @@ describe("AssertionLine", () => {
   it("says what a code stands for, behind the code itself", () => {
     const line = (value: string, meaning?: string | null) =>
       renderToStaticMarkup(<AssertionLine a={{ ...claim, attribute: "status", value, meaning }} />);
-    expect(line("O", "in orbit")).toContain('>O<span class="assert-mean">in orbit</span>');
+    // read aloud and copied, it was "Oin orbit"
+    expect(line("O", "in orbit")).toContain('>O <span class="assert-mean">in orbit</span>');
     expect(line("ONEWEB", null)).not.toContain("assert-mean");
     expect(line("O")).not.toContain("assert-mean"); // an older API
   });
@@ -267,12 +290,33 @@ describe("the offline search", () => {
     expect((await find("o", false)).indexOf("Orbcomm FM16")).toBe(2);
     expect((await find("o", true)).pop()).toBe("Orbcomm FM16");
   });
+  it("puts only the first with exactly that name before what is up, and none when one of them is", async () => {
+    const file = "../api/fixtures/search.json";
+    const [any] = (await import("../api/fixtures/search.json")).default.results;
+    const find = async (q: string, down: (string | null)[]) => {
+      const names = ["SL-3 R/B", "SL-3 R/B", "SL-3 R/B(2)", "AN SL-3 R/B"];
+      const results = names.map((canonical_name, i) => ({
+        ...any, satellite_id: i + 1, canonical_name, decay_date: down[i],
+      }));
+      vi.doMock(file, () => ({ default: { results, truncated: false } }));
+      const { searchSatellites } = await offline();
+      return (await searchSatellites(q, true)).results.map((r) => r.satellite_id);
+    };
+    try {
+      const three = ["1970-01-01", "1971-01-01", "1972-01-01", null];
+      expect(await find("sl-3 r/b", three)).toEqual([1, 4, 2, 3]);
+      expect(await find("sl-3 r/b", ["1970-01-01", null, "1972-01-01", null])).toEqual([2, 4, 1, 3]);
+      expect(await find("sl-3", three)).toEqual([4, 1, 2, 3]);
+    } finally {
+      vi.doUnmock(file);
+    }
+  });
   it("offers the object that only the fixtures hold", async () => {
     await offline();
     const { ResultsList: Offline } = await import("../views/Resolver");
     const html = renderToStaticMarkup(
       <StaticRouter location="/resolver">
-        <Offline debounced="" loading={false} error={null} reload={noop} results={[]} activeId={null} to={String} />
+        <Offline q="" found={null} loading={false} error={null} reload={noop} activeId={null} to={String} />
       </StaticRouter>,
     );
     expect(html).toContain('href="/resolver/900001"');

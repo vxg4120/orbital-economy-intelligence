@@ -27,6 +27,8 @@ import type {
   FleetSatellite,
   PendingFilingsResponse,
   LifeTrack,
+  NightResponse,
+  NightsResponse,
   OperatorDetail,
   OperatorRow,
   OperatorSort,
@@ -84,10 +86,12 @@ import reachabilityFixture from "./fixtures/reachability.json";
 import reachabilityPassesFixture from "./fixtures/reachability_passes.json";
 import storiesFixture from "./fixtures/stories.json";
 import changesFixture from "./fixtures/changes.json";
+import nightsFixture from "./fixtures/nights.json";
 import starlinkFixture from "./fixtures/starlink.json";
 import upcomingReentriesFixture from "./fixtures/reentries_upcoming.json";
 
 import { naturalDir, type SortDir } from "../lib/busSort";
+import { whileHere } from "../lib/leaving";
 import { operatorName } from "../lib/stories";
 
 export const MOCK = import.meta.env.VITE_API_MOCK === "1";
@@ -109,26 +113,60 @@ export class ApiError extends Error {
     Retry control. Generous, because the slowest honest answers (a cold /api/stats) take ~10 s. */
 export const REQUEST_TIMEOUT_MS = 30_000;
 
-async function realGet<T>(path: string, params?: Record<string, string | number>): Promise<T> {
-  const qs = params
-    ? "?" +
-      new URLSearchParams(
-        Object.entries(params).map(([k, v]) => [k, String(v)]),
-      ).toString()
-    : "";
+declare global {
+  interface Window {
+    /** What the page has asked for before any script of the app was there, by address. */
+    firstData?: Record<string, Promise<Response>>;
+  }
+}
+
+/** How long after the start of the visit an answer to that is still taken, in milliseconds. */
+const FIRST_DATA_MS = 60_000;
+
+/** fetch, or the answer to the same request if the page has sent it ahead (api/first_paint.py). An
+    answer is good for one time: whoever asks again wants to know what holds now. */
+function ask(url: string, init: RequestInit): Promise<Response> {
+  const sent = typeof window === "undefined" ? undefined : window.firstData?.[url];
+  if (!sent) return fetch(url, init);
+  delete window.firstData![url];
+  if (performance.now() > FIRST_DATA_MS) return fetch(url, init);
+  // lost on the way, as on a phone between two cells: as if it had never been sent
+  return sent.catch(() => fetch(url, init));
+}
+
+const realGet = <T,>(path: string, params?: Record<string, string | number>): Promise<T> =>
+  whileHere(
+    () => getOnce<T>(path, params),
+    (error) => error instanceof ApiError && error.status >= 400,
+  );
+
+async function getOnce<T>(path: string, params: Record<string, string | number> = {}): Promise<T> {
+  const wants = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)])).toString();
+  // no lone "?": what the page has asked for ahead is found by its address
+  const qs = wants && `?${wants}`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  // the signal ends a request of this one's own, but not one that the page has sent ahead
+  const inTime = <R,>(answer: Promise<R>): Promise<R> =>
+    Promise.race([
+      answer,
+      new Promise<never>((_, reject) =>
+        controller.signal.addEventListener("abort", () => reject(controller.signal.reason)),
+      ),
+    ]);
   try {
-    const res = await fetch(`/api${path}${qs}`, {
-      headers: { accept: "application/json" },
-      signal: controller.signal,
-    });
+    const res = await inTime(
+      ask(`/api${path}${qs}`, {
+        headers: { accept: "application/json" },
+        signal: controller.signal,
+      }),
+    );
     if (!res.ok) {
       // the API's own words when it gave any (a 422 names the bad parameter); the status line
       // otherwise, which visitorMessage turns into a sentence
       let detail = `${res.status} ${res.statusText} for ${path}`;
       try {
-        const j = (await res.json()) as { detail?: unknown };
+        const j = (await inTime(res.json())) as { detail?: unknown };
         if (typeof j?.detail === "string") detail = `${res.status} ${j.detail} for ${path}`;
       } catch {
         /* non-JSON error body: keep the status line */
@@ -136,12 +174,15 @@ async function realGet<T>(path: string, params?: Record<string, string | number>
       throw new ApiError(detail, res.status);
     }
     try {
-      return (await res.json()) as T;
+      return (await inTime(res.json())) as T;
     } catch {
       // a proxy's HTML error page served with a 200, or a truncated body
       throw new ApiError(`Not JSON from the API for ${path}`, res.status);
     }
   } catch (err) {
+    // whatever ailed the API then, the other answers from that moment say nothing of what holds when
+    // somebody presses Retry
+    delete window.firstData;
     if (controller.signal.aborted) {
       throw new ApiError(
         `No answer from the API within ${REQUEST_TIMEOUT_MS / 1000}s for ${path}`,
@@ -208,7 +249,8 @@ function namesOf(row: SatelliteSummary): string[] {
 }
 
 /** An exact name first, then the start of one, then the rest; payloads before the other types. A
-    row says which name matched when it is not the one shown. */
+    row says which name matched when it is not the one shown. With `inOrbitFirst` what came down is
+    behind all of that, except the first with exactly that name when none with it is up. */
 function mockNameSearch(q: string, inOrbitFirst: boolean): SatelliteSummary[] {
   const key = nameKey(q);
   if (!key) return [];
@@ -225,13 +267,14 @@ function mockNameSearch(q: string, inOrbitFirst: boolean): SatelliteSummary[] {
     .filter((hit) => hit.rank < 3)
     .sort(
       (a, b) =>
-        Number(a.down && a.rank > 0) - Number(b.down && b.rank > 0) ||
         a.rank - b.rank ||
         Number(a.down) - Number(b.down) ||
         SEARCH_TYPES.indexOf(a.row.object_type) - SEARCH_TYPES.indexOf(b.row.object_type) ||
         a.row.canonical_name.localeCompare(b.row.canonical_name) ||
         a.row.satellite_id - b.row.satellite_id,
     )
+    .map((hit, i) => ({ row: hit.row, last: hit.down && (hit.rank > 0 || i > 0) }))
+    .sort((a, b) => Number(a.last) - Number(b.last))
     .map((hit) => hit.row);
 }
 
@@ -463,9 +506,10 @@ function mockBusProvenance(
 /* ---- mock review store ---------------------------------------------------- */
 // A mutable in-memory copy of the fixtures so labeling "sticks" for a mock session: progress
 // meters climb, accuracy updates, and auto-advance walks the queue exactly like the real API.
-const reviewStore: ReviewCaseDetail[] = structuredClone(
-  reviewCasesFixture as unknown as ReviewCaseDetail[],
-);
+// The real site has no use for them, and its script leaves them out.
+const reviewStore: ReviewCaseDetail[] = MOCK
+  ? structuredClone(reviewCasesFixture as unknown as ReviewCaseDetail[])
+  : [];
 
 const VERDICTS: Verdict[] = ["correct", "incorrect", "partial", "unresolvable"];
 const STRATUM_ORDER = [
@@ -593,8 +637,8 @@ export function getStats(): Promise<Stats> {
   return statsInFlight;
 }
 
-/** `inOrbitFirst`: what has a past decay date comes behind every other match, except where `q` is
-    its full name. */
+/** `inOrbitFirst`: what has a past decay date comes behind every other match, except the first whose
+    full name is `q` when none with that name is up. */
 export function searchSatellites(q: string, inOrbitFirst = false): Promise<SearchResponse> {
   if (MOCK) return delay(mockSearch(q, inOrbitFirst));
   return realGet<SearchResponse>("/satellites/search", inOrbitFirst ? { q, in_orbit_first: "true" } : { q });
@@ -720,6 +764,50 @@ export function getChanges(): Promise<ChangesResponse> {
   return realGet<ChangesResponse>("/changes");
 }
 
+/** The same as a feed for a feed reader (api/routers/nights.py). The example data has none. */
+export const CHANGES_FEED = MOCK ? null : "/changes.xml";
+
+/** The nights that were kept, newest first, in numbers (api/routers/nights.py). */
+export function getNights(limit: number, offset = 0): Promise<NightsResponse> {
+  if (MOCK) {
+    const { total, rows } = nightsFixture as NightsResponse;
+    return delay({ total, rows: rows.slice(offset, offset + limit) });
+  }
+  return realGet<NightsResponse>("/nights", { limit, offset });
+}
+
+/** One of them, with all its rows. */
+export async function getNight(day: string): Promise<NightResponse> {
+  if (MOCK) return delay(mockNight(day));
+  return realGet<NightResponse>(`/nights/${encodeURIComponent(day)}`);
+}
+
+/** The one night of the example data, cut to the numbers its list gives for the others. */
+function mockNight(day: string): NightResponse {
+  const { rows } = nightsFixture as NightsResponse;
+  const at = rows.findIndex((n) => n.as_of === day);
+  if (at < 0) throw new ApiError(`404 no such night for /nights/${day}`, 404);
+  const c = changesFixture as ChangesResponse;
+  const cut = <T extends { rows: unknown[] }>(group: T, total: number): T => ({
+    ...group,
+    total,
+    payloads: total,
+    rows: group.rows.slice(0, total),
+  });
+  return {
+    as_of: day,
+    told_at: `${day}T20:41:00Z`,
+    earlier: rows[at + 1]?.as_of ?? null,
+    later: rows[at - 1]?.as_of ?? null,
+    // no catalog answered on the day before the oldest of them
+    feeds: c.feeds.map((f) => ({ ...f, as_of: day, since: rows[at + 1]?.as_of ?? "2026-10-11" })),
+    cataloged: cut(c.cataloged, rows[at].cataloged),
+    renamed: cut(c.renamed, rows[at].renamed),
+    status: cut(c.status, rows[at].status),
+    reentered: cut(c.reentered, rows[at].reentered),
+  };
+}
+
 /** The Starlink hub (api/routers/starlink.py): counts by name rule, as of the latest ingest. */
 export function getStarlink(): Promise<StarlinkResponse> {
   if (MOCK) return delay(starlinkFixture as StarlinkResponse);
@@ -755,11 +843,11 @@ export function getBuses(
 }
 
 export function getBus(slug: string, kind?: BusGroup): Promise<BusDetail> {
-  if (MOCK) {
-    const d = busDetailMap[slug];
-    if (!d) return Promise.reject(new ApiError("no manufacturer or bus with that slug", 404));
-    return delay(d);
+  // the API has the methodology under the address that a cohort of that name would have
+  if (slug === "methodology" || (MOCK && !busDetailMap[slug])) {
+    return Promise.reject(new ApiError(`404 no manufacturer or bus with that slug for /buses/${slug}`, 404));
   }
+  if (MOCK) return delay(busDetailMap[slug]);
   const params: Record<string, string | number> = {};
   if (kind) params.kind = kind;
   return realGet<BusDetail>(`/buses/${slug}`, params);

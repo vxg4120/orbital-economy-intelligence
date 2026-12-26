@@ -204,9 +204,9 @@ The landing page, Caddy's file and the nightly's script are not in an image. The
 straight from `~/apps/space`, so the landing page changes with the pull at the beginning. When there
 is no update after all, because it was refused or went wrong, the folder returns to the commit it
 was at. What was pulled by hand in the ten minutes before counts as a part of the update, and is
-taken back with it. The first time that takes `update.sh` away again: it says so, and the line above
-brings it back. Only when another update is running does it leave the folder alone, because that one
-builds from there.
+taken back with it, unless it has been put in since by the steps below. The first time that takes
+`update.sh` away again: it says so, and the line above brings it back. Only when another update is
+running does it leave the folder alone, because that one builds from there.
 
 What an update that went wrong had changed in the tables of the databases by then stays, and the
 version from before can read that. Its figures can differ until an update works: ExoDossier's version
@@ -218,16 +218,18 @@ one refuses to start another: the folder, both apps with their settings and the 
 back to the version from before. While a nightly runs only the folder does, which it says, and the
 run after that does the rest. It finds such an update in git's own log of the folder, where
 `git reflog` shows `update.sh: from ...` and no `update.sh: over` above it. It leaves everything as
-it is when somebody has put the folder at a commit of their own since, or when both apps run the new
-version by then.
+it is when somebody has put the folder at a commit of their own since, when both apps run the new
+version by then, and when they run a repair that was put in by the steps below.
 
 `~/apps/space/deploy/update.sh --back` returns both apps to the images they ran before the last
-update that brought something new, and the bus pages' views to the ones of that version. The tables
-keep what the update has added, and the folder stays at the new commit. If the older version does not
-answer any more, because the update has dropped a column or a setting that it needs, say, the newer
-one returns. `docker system prune -a` deletes the older images, and with them this way back. Meant
-for the hour in which the repair is made: the older code would build the bus figures by its own
-rules at the next nightly.
+update that brought something new, and the bus pages' views to the ones of that version. An update by
+the steps below counts too, and several of them in a row count as one. The tables keep what the
+update has added. The folder stays where it is, but a pull of the last ten minutes that neither this
+script nor the steps below have put in is taken back here too. If the older version does not answer
+any more, because the update has dropped a column or a setting that it needs, say, the newer one
+returns. `docker system prune -a` deletes the older images, and with them this way back. Meant for
+the hour in which the repair is made: the older code would build the bus figures by its own rules at
+the next nightly. November's version of Orbital has no `/sitemap.xml` of its own, which was Caddy's.
 
 The same steps by hand, outside the 07:10 and 19:10 UTC windows. A nightly can take more than an
 hour. The last one is over when `grep ===== refresh.log | tail -1`, run in `deploy/`, says `done`:
@@ -271,7 +273,16 @@ the middle of a file is safe too: the database undoes the file, and the next sta
   forward. What one added stays, which the older code can read, though a row it added to a mapping
   counts there too; what one dropped or rewrote has to come back from a backup image or a dump.
 
-**Logs:** `docker compose logs -f oei-api` (or `exo-api`, `caddy`, `db`).
+**Logs:** `docker compose logs -f oei-api` (or `exo-api`, `caddy`, `db`). The requests to the sites
+are in Caddy's access logs, which `deploy/visitors.sh` sums up.
+
+Until December 2026 some of Caddy's logs kept the place that a visitor asked about on `/reachability`,
+beside the visitor's address. To take the places out of what is there already, once, after the update,
+in `deploy/` (the sites are away for some seconds, and `docker compose logs caddy` begins anew):
+
+```bash
+docker compose exec -T caddy sh -c 'cd /data/access && for f in orbital*.gz; do [ ! -e "$f" ] || gunzip "$f"; done; sed -E -i "s/(lat|lon)(=|%(25)*3d)[^&\"\\ ]*&?//gI" orbital*.log' && docker compose up -d --force-recreate caddy
+```
 
 ### Disk and snapshot retention
 

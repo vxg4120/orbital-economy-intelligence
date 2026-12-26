@@ -18,6 +18,7 @@
     "decay": 214,
     "stale_owners": 128
   },
+  "bus_methodology": "1.11",
   "ingest_runs": [
     {
       "source": "celestrak",

@@ -283,7 +283,8 @@ def test_a_database_that_is_still_starting_is_waited_for(scratch, run, session, 
 
 
 MIGRATE = "python scripts/migrate.py --wait 60"
-SERVE = "uvicorn api.main:app --host 0.0.0.0 --port 8600 --timeout-graceful-shutdown 3"
+SERVE = ("uvicorn api.main:app --host 0.0.0.0 --port 8600 --timeout-graceful-shutdown 3 "
+         "--no-access-log")  # it would keep the places that visitors ask about
 
 
 @pytest.fixture

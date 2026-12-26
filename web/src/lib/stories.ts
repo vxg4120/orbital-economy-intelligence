@@ -27,7 +27,7 @@ export const CONSTELLATION_NAMES: Record<string, { name: string; owner: string }
   starlink: { name: "Starlink", owner: "SpaceX" },
   oneweb: { name: "OneWeb", owner: "Eutelsat" },
   kuiper: { name: "Amazon Leo", owner: "Amazon" }, // Project Kuiper until 2025-11-13
-  qianfan: { name: "Qianfan", owner: "Shanghai Spacecom" },
+  qianfan: { name: "Qianfan", owner: "Shanghai Spacesail" },
   guowang: { name: "Guowang", owner: "China SatNet" },
 };
 
@@ -43,10 +43,16 @@ export function longDate(iso: string, ref?: string): string {
   return `${MONTHS[m - 1]} ${d}${sameYear ? "" : `, ${y}`}`;
 }
 
-/** "2026-10-10" -> "Oct 10". */
-export function shortDate(iso: string): string {
-  const [, m, d] = parts(iso);
-  return `${MONTHS[m - 1].slice(0, 3)} ${d}`;
+/** "2026-10-10" -> "October 10, 2026". */
+export function fullDate(iso: string): string {
+  return `${longDate(iso)}, ${parts(iso)[0]}`;
+}
+
+/** "2026-10-10" -> "Oct 10", with the year when it is not the one of `ref`. */
+export function shortDate(iso: string, ref?: string): string {
+  const [y, m, d] = parts(iso);
+  const sameYear = ref ? parts(ref)[0] === y : true;
+  return `${MONTHS[m - 1].slice(0, 3)} ${d}${sameYear ? "" : `, ${y}`}`;
 }
 
 /** "2026-06" -> "June 2026". */

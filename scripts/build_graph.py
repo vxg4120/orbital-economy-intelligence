@@ -19,6 +19,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from api import nights  # noqa: E402
 from common.db import get_conn  # noqa: E402
 from identity import (  # noqa: E402
     churn,
@@ -411,12 +412,28 @@ def _print_summary(s: dict) -> None:
         print(f"claims:                  {changed}")
 
 
+def _keep_night(conn) -> str:
+    """Keep what the catalogs changed on the site (api/nights.py), and say it in a line, starting
+    with "!!" when that failed. The graph is committed by then, so the build has succeeded all the
+    same, and the next one that keeps a night tells what this one could not."""
+    label = f"{'night kept:':<25}"
+    try:
+        with conn.transaction():
+            night = nights.keep(conn)
+    except Exception as exc:
+        return f"!! {label}none ({exc!r})"
+    if night["as_of"] is None:
+        return f"{label}none, no catalog has been read yet"
+    return f"{label}{night['as_of']}, {nights.in_words(nights.in_numbers(night))}"
+
+
 def main() -> None:
     conn = get_conn()
     try:
         summary = run_pipeline(conn)
         conn.commit()
         _print_summary(summary)
+        print(_keep_night(conn))
     finally:
         conn.close()
 

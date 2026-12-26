@@ -47,7 +47,7 @@ afterEach(async () => {
   }
 });
 
-/** With ten views the strip is more than twice as wide as a phone, and the last ones start far
+/** With eleven views the strip is more than twice as wide as a phone, and the last ones start far
     past its edge. */
 describe("the rail as a strip", () => {
   it("shows the link of the page that is open, in the middle of the screen", async () => {
@@ -63,7 +63,7 @@ describe("the rail as a strip", () => {
   });
 });
 
-/** The tour and ten views stand before the content, on every page. */
+/** The tour and every view stand before the content, on every page. */
 describe("the keyboard's way past the rail", () => {
   it("is the first stop, and leads to the page without a step in the history", async () => {
     const first = host.querySelector<HTMLElement>("a, button, input, [tabindex]")!;

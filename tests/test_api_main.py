@@ -47,10 +47,10 @@ def test_unknown_api_path_keeps_real_404_json(client):
 
 @_needs_spa
 def test_spa_deep_link_still_serves_index_html(client):
-    # a bus cohort: a deep link whose head never needs the database. A satellite's or an
+    # a case to review: a deep link whose head never needs the database. A satellite's or an
     # operator's id is looked up for its own head, and 404s when it names nothing
     # (tests/test_entity_head.py), so its status depends on what the database holds.
-    r = client.get("/buses/starlink-v2-mini")
+    r = client.get("/review/1")
     assert r.status_code == 200
     assert r.headers["content-type"].startswith("text/html")
     assert r.text.lstrip().startswith("<")
@@ -101,3 +101,35 @@ def test_head_is_rewritten_for_the_api_only():
     assert pass_through(type="http", method="HEAD", path="/") == "HEAD"
     assert pass_through(type="http", method="HEAD", path="/sitemap.xml") == "HEAD"
     assert pass_through(type="lifespan") is None
+
+
+@_needs_spa
+@pytest.mark.parametrize("asked, page", [
+    ("//operators/1", "/operators/1"),
+    ("/operators//1?fleet_page=2", "/operators/1?fleet_page=2"),
+    ("/operators/1%2F", "/operators/1"),
+    ("/operators%2F1", "/operators/1"),
+    ("/index.html", "/"),
+    ("//", "/"),
+    ("//elsewhere.example/x", "/elsewhere.example/x"),
+    ("/a%20b//c%3Fd", "/a%20b/c%3Fd"),
+])
+def test_an_address_that_only_the_server_would_know_is_sent_to_its_page(client, asked, page):
+    """StaticFiles tidies it up and found the page, with its title and a 200. The app reads the
+    address as it is, and put "Page not found" there."""
+    r = client.get(f"http://testserver{asked}", follow_redirects=False)
+    assert (r.status_code, r.headers["location"]) == (308, page)
+
+
+@_needs_spa
+@pytest.mark.parametrize("asked", [
+    "/", "/operators", "/operators/", "/buses/50%25", "/buses/a%5Cb", "/x%FF", "/%E2%82%AC/",
+    "/operators%0A"])
+def test_no_other_is_sent_anywhere(client, asked):
+    assert client.get(f"http://testserver{asked}", follow_redirects=False).status_code in (200, 404)
+
+
+@_needs_spa
+def test_a_line_break_at_the_end_is_a_part_of_the_address(client):
+    """The app takes it for one as well."""
+    assert client.get("/filings%0A").status_code == 404

@@ -8,6 +8,7 @@ import { useSearchBox } from "../hooks/useSearchBox";
 import { fmtInt } from "../lib/format";
 import { emptyCopy } from "../lib/filingsCopy";
 import { Panel } from "../components/Panel";
+import { ScrollList } from "../components/ScrollList";
 import { Pager, pastTheEnd } from "../components/DataTable";
 import { Async, EmptyState } from "../components/States";
 
@@ -50,10 +51,10 @@ export function Filings() {
   const slug = list.filters.applicant_slug;
   const box = useSearchBox(q, list.search);
   // keep: a page or search change dims the list in place instead of swapping it for a spinner.
-  // Each page carries the filter it answered for, so a kept page's empty-state copy describes
-  // that page, never the filter that is still loading.
+  // Each page carries what it answered for, so a kept page's empty-state copy describes that page,
+  // never the filter that is still loading.
   const filings = useApi(
-    () => getPendingFilings(q, slug, LIST.limit, offset).then((d) => ({ ...d, q, slug })),
+    () => getPendingFilings(q, slug, LIST.limit, offset).then((d) => ({ ...d, q, slug, offset })),
     [q, slug, offset],
     { keep: true },
   );
@@ -90,6 +91,7 @@ export function Filings() {
         <input
           ref={box.ref}
           type="search"
+          name="q"
           enterKeyHint="search"
           placeholder="Search applicant, satellite, file number or description"
           value={box.draft}
@@ -132,6 +134,10 @@ export function Filings() {
                   filings may have been decided since.
                 </p>
               ) : null}
+              {/* the pager says how many there are, and goes with the last row */}
+              <p className="sr-only" role="status">
+                {empty?.message}
+              </p>
               {pastTheEnd(f.rows.length, f.total) ? (
                 // a page past the end: the list shrank since it was counted
                 <EmptyState
@@ -151,11 +157,11 @@ export function Filings() {
                   }
                 />
               ) : (
-                <ul className="results">
+                <ScrollList of={`${f.offset} ${f.slug} ${f.q}`}>
                   {f.rows.map((r) => (
                     <FilingRow key={r.filing_key} filing={r} />
                   ))}
-                </ul>
+                </ScrollList>
               )}
               {f.total > 0 ? (
                 <Pager

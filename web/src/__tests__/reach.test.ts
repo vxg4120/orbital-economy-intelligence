@@ -6,6 +6,7 @@ import {
   nextStep,
   parseNorad,
   passLine,
+  readPasted,
   readSpot,
   sweepCount,
   untilNextTurn,
@@ -19,6 +20,31 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
+});
+
+/** A number field made "52.52000813404954" of the first, and "33.87" of one in the south. */
+describe("a pasted place", () => {
+  it.each([
+    ["52.520008, 13.404954", ["52.520008", "13.404954"]],
+    ["-33.87,151.21", ["-33.87", "151.21"]],
+    ["\u221233.87 151.21\n", ["-33.87", "151.21"]],
+    ["52.52; 13.4", ["52.52", "13.4"]],
+    ["52, 13", ["52", "13"]],
+    ["33.86785\u00b0 S, 151.20732\u00b0 E", ["-33.86785", "151.20732"]],
+    ["40.7128\u00b0N 74.006\u00b0W", ["40.7128", "-74.006"]],
+    ["\u221233.87", ["-33.87"]],
+    [" 74.006\u00b0 w ", ["-74.006"]],
+    ["+52.5", ["52.5"]],
+  ])("is read as a map writes it: %s", (text, angles) => {
+    expect(readPasted(text)).toEqual(angles);
+  });
+
+  it.each(["52.52", " -33.87 ", "52,52", "52\u00b031\u2032N", "52.52 13.4 7", "Berlin", ""])(
+    "is left to the field where it is a plain number, or no place: %s",
+    (text) => {
+      expect(readPasted(text)).toBeNull();
+    },
+  );
 });
 
 describe("the place", () => {

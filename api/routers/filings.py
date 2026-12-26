@@ -127,7 +127,11 @@ def pending(
             ) o ON o.file_number = p.file_number
             -- Docket summary: how many filings share this callsign, granted and pending. Null on
             -- filings without a callsign, which is a fact about the filing, not a gap to fill.
-            LEFT JOIN v_fcc_docket d ON d.callsign = p.callsign
+            -- A callsign has one docket. The LIMIT says so to the planner, which would count all
+            -- dockets there are for these few rows.
+            LEFT JOIN LATERAL (
+                SELECT * FROM v_fcc_docket v WHERE v.callsign = p.callsign LIMIT 1
+            ) d ON true
             ORDER BY p.date_filed DESC NULLS LAST, p.file_number
             """,
             params,

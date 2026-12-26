@@ -146,7 +146,7 @@ def test_every_app_route_is_in_the_table():
     """The patterns the SPA router declares (App.tsx) all resolve to a titled entry."""
     for path in ("/", "/resolver", "/resolver/1", "/conflicts", "/operators", "/operators/7",
                  "/review", "/review/42", "/buses", "/buses/x", "/reachability", "/filings",
-                 "/starlink", "/reentries"):
+                 "/starlink", "/reentries", "/changes", "/changes/2026-12-22"):
         assert seo.match(ROUTES, path) is not None, path
 
 
@@ -187,15 +187,18 @@ def test_landing_is_served_from_the_static_shell_that_matches_the_table(client):
 
 @_needs_spa
 def test_deep_link_gets_its_own_head(client):
-    r = client.get("/buses/x")
+    r = client.get("/review/7")  # nothing of a case is looked up for its head
     assert r.status_code == 200
     h = _head(r.text)
-    assert h["title"] == "Bus benchmarks · Orbital Economy Terminal"
-    assert h["canonical"] == f"{ORIGIN}/buses/x"
+    route = seo.match(ROUTES, "/review").route
+    assert (h["title"], h["canonical"]) == (route.title, f"{ORIGIN}/review/7")
 
-    r = client.get("/buses/starlink-v2-mini?kind=bus")
-    assert r.status_code == 200
-    assert _head(r.text)["canonical"] == f"{ORIGIN}/buses/starlink-v2-mini?kind=bus"
+
+def test_the_kind_of_a_bus_page_is_part_of_its_address():
+    """In the route's head too, which it gets while the database does not answer."""
+    out, status = seo.render_head(SHELL, "/buses/starlink-v2-mini", "sort=name&kind=bus", ROUTES)
+    assert (status, _head(out)["canonical"]) == (
+        200, f"{ORIGIN}/buses/starlink-v2-mini?kind=bus")
 
 
 # ---- the prerendered body --------------------------------------------------------------------
@@ -263,8 +266,3 @@ def test_a_root_div_with_attributes_or_whitespace_is_still_filled_and_keeps_them
     shell = SHELL.replace('<div id="root"></div>', '<div id="root" class="app">\n  </div>')
     out, _ = seo.render_head(shell, "/conflicts", routes=ROUTES)
     assert '<div id="root" class="app"><div class="prerender"><h1>Conflicts</h1>' in out
-
-
-def test_a_browser_without_modules_keeps_the_prerender():
-    shell = (pathlib.Path(__file__).resolve().parent.parent / "web" / "index.html").read_text()
-    assert re.search(r'<script nomodule>[^<]*classList\.remove\("js"\)', shell)

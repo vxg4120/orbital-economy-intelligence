@@ -9,8 +9,42 @@
 # old subdomain to the new apex) live in move/<app>-on.caddy and are imported only when that
 # app's *_MOVE flag is "on" (bottom of this file). deploy/README.md "Domain move" has the order.
 
+# How the logs with Orbital's requests are written. The place a visitor asks about on /reachability is
+# in the address of the page and of its requests, and in the Location of an answer that sends them on.
+# These logs have the visitor's own address too, so they keep each request without the place. By a
+# pattern, because the filter for parameters leaves an address as it is that somebody's program has
+# mangled: with an encoded question mark, /reachability%3Flat=, it has none.
+(placeless) {
+	format filter {
+		wrap json
+		fields {
+			import no_place request>uri
+			import no_place request>headers>Referer
+			import no_place resp_headers>Location
+		}
+	}
+}
+(no_place) {
+	{args[0]} regexp `(?i)(lat|lon)(=|%(25)*3d)[^&]*&?` ``
+}
+
 {
 	email {$ACME_EMAIL}
+	# Caddy's own log: a request that the app did not answer is in it as well
+	log {
+		import placeless
+	}
+}
+
+# Orbital's access log; {args[0]} is the file's name
+(orbital_log) {
+	log {
+		output file /data/access/{args[0]}.log {
+			roll_size 25MiB
+			roll_keep 5
+		}
+		import placeless
+	}
 }
 
 # The two SPA hosts, orbital and exo; {args[0]} is the app's upstream. The app serves its built
@@ -127,28 +161,7 @@ www.{$BASE_DOMAIN} {
 
 # Satellite platform — Orbital Economy Intelligence
 {$ORBITAL_DOMAIN} {
-	log {
-		output file /data/access/orbital.log {
-			roll_size 25MiB
-			roll_keep 5
-		}
-		# The place a visitor asks about on /reachability is in the address of the page and of its
-		# requests. The log has the visitor's own address too, so it keeps each request without
-		# the place.
-		format filter {
-			wrap json
-			fields {
-				request>uri query {
-					delete lat
-					delete lon
-				}
-				request>headers>Referer query {
-					delete lat
-					delete lon
-				}
-			}
-		}
-	}
+	import orbital_log orbital
 	encode zstd gzip
 	header {
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"

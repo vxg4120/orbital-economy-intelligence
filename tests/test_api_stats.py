@@ -18,6 +18,7 @@ with warnings.catch_warnings():
 
 from api.deps import get_db
 from api.main import app
+from identity.bus import METHODOLOGY_VERSION
 
 
 @pytest.fixture
@@ -34,7 +35,7 @@ def test_stats_shape_and_spot_checks(client):
 
     for key in ("as_of", "satellites", "in_orbit_objects", "on_orbit_payloads", "operators",
                 "identifier_rows", "merge_events", "gp_elements", "coverage", "conflicts",
-                "ingest_runs"):
+                "bus_methodology", "ingest_runs"):
         assert key in body, f"missing top-level key {key}"
 
     # Spot check: the real build has > 60k satellites.
@@ -247,6 +248,7 @@ def test_stats_payload_adds_keys_and_keeps_the_old_ones(monkeypatch):
     assert body["in_orbit_objects"] == 6
     assert body["on_orbit_payloads"] == 4
     assert body["gp_elements"] == 900
+    assert body["bus_methodology"] == METHODOLOGY_VERSION
     assert body["coverage"] == {
         "operator_pct": 100.0, "status_pct": 75.0, "multi_source_pct": 100.0,
         "both_catalogs_pct": 75.0,

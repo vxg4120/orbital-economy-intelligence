@@ -1,8 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { StaticRouter } from "react-router-dom/server";
-import { MethodologyPanel, MonthlyRecord, ReceiptsCohort, ReceiptsTable } from "../views/Buses";
-import type { BusMethodology, BusProvenanceResponse, BusSnapshot } from "../api/types";
+import { getBus } from "../api/client";
+import { BusPage, MethodologyPanel, MonthlyRecord, ReceiptsCohort, ReceiptsTable } from "../views/Buses";
+import type { BusDetail, BusMethodology, BusProvenanceResponse, BusSnapshot } from "../api/types";
+import detailFixture from "../api/fixtures/bus_detail.json";
 import methodologyFixture from "../api/fixtures/bus_methodology.json";
 import provenanceFixture from "../api/fixtures/bus_provenance.json";
 
@@ -85,6 +87,52 @@ describe("ReceiptsTable", () => {
     expect(table("station_keeping", 0.042).heads[3]).toBe("Altitude spread, km");
     expect(table("tto", null).cells[3]).toBe("—");
   });
+});
+
+/** The head of a page said "HEC" and no more. And where a company and a bus have one slug, nothing on
+    the page of the one led to the other: the plain address opens the company, whichever was meant. */
+describe("BusPage", () => {
+  const spacex = Object.values(detailFixture as unknown as Record<string, BusDetail>)[0];
+  const head = (more: Partial<BusDetail>) => {
+    const html = renderToStaticMarkup(
+      <StaticRouter location="/buses/spx">
+        <BusPage detail={{ ...spacex, ...more }} slug="spx" kind="manufacturer" board="/buses" />
+      </StaticRouter>,
+    );
+    return /<header class="vhead">.*?<\/header>/s.exec(html)![0];
+  };
+  it("gives a company's full name where the answer has one", () => {
+    const full = "Space Exploration Technologies & Co";
+    expect(head({ full_name: full })).toContain("<span>Space Exploration Technologies &amp; Co</span>");
+    expect(head({ full_name: null })).toBe(head({}));
+  });
+  it("says of a maker that nobody names that it is no company", () => {
+    const named = (name: string) => head({ benchmark: { ...spacex.benchmark, name } });
+    expect(named("Unknown (US)")).toContain("GCAT lists the maker of these satellites as unknown.");
+    expect(named("Unknown Worlds")).not.toContain("GCAT lists");
+  });
+  it("leads to what else has its slug", () => {
+    expect(head({})).not.toContain("its own page");
+    const other = { slug: "spx", name: "SPX", fleet_total: 3 };
+    expect(head({ also_exists_as: { ...other, kind: "bus" } })).toContain(
+      'The bus model <a href="/buses/spx?kind=bus">SPX</a> has its own page.',
+    );
+    expect(head({ kind: "bus", also_exists_as: { ...other, kind: "manufacturer" } })).toContain(
+      'The manufacturer <a href="/buses/spx?kind=manufacturer">SPX</a> has its own page.',
+    );
+  });
+});
+
+/** The API has the methodology at /api/buses/methodology, and its page fell over that. */
+it("has no cohort by the name of methodology", async () => {
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  try {
+    await expect(getBus("methodology")).rejects.toMatchObject({ status: 404, message: /^404 / });
+    expect(fetch).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 describe("MethodologyPanel", () => {

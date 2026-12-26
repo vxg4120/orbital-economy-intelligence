@@ -20,6 +20,7 @@ from api.routers import (
     congestion,
     environment,
     filings,
+    nights,
     operators,
     reachability,
     reentries,
@@ -105,9 +106,12 @@ app.include_router(stories.router, prefix="/api")
 app.include_router(changes.router, prefix="/api")
 app.include_router(starlink.router, prefix="/api")
 app.include_router(reentries.router, prefix="/api")
+app.include_router(nights.router, prefix="/api")
 # /sitemap.xml at the root, before the SPA's catch-all below (the XML is built from the route
-# table's origin, so a domain move cannot leave stale <loc>s behind), and the pages' share cards
+# table's origin, so a domain move cannot leave stale <loc>s behind), /changes.xml, and the pages'
+# share cards
 app.include_router(sitemap.router)
+app.include_router(nights.feed)
 app.include_router(share.router)
 
 
@@ -122,23 +126,27 @@ def health():
 _WEB_DIST = pathlib.Path(__file__).resolve().parent.parent / "web" / "dist"
 if (_WEB_DIST / "index.html").exists():
     # Imported lazily so the API has no hard dependency on the SPA being built.
+    from urllib.parse import quote, unquote
+
     from fastapi.responses import HTMLResponse, RedirectResponse
     from fastapi.staticfiles import StaticFiles
     from starlette.concurrency import run_in_threadpool
 
-    from api import entity_head, seo
+    from api import entity_head, first_paint, seo
 
     # The shell and the route table are read once: every fallback response is a rewrite of
     # the same string, and a deploy ships a new image rather than editing dist in place.
     _SHELL = (_WEB_DIST / "index.html").read_text(encoding="utf-8")
     _ROUTES = seo.load_routes()
+    first_paint.pages()  # read now as well: it names the files of the same build
 
     class _SpaStaticFiles(StaticFiles):
         """StaticFiles that falls back to the SPA shell so deep links survive hard refresh.
 
         The fallback is not the shell verbatim: api.seo rewrites its head for the requested
         path (title, description, canonical, social tags), and a path no route matches gets a
-        noindex and a real 404 while the SPA still renders its NotFound view.
+        noindex and a real 404 while the SPA still renders its NotFound view. api.first_paint adds
+        the page as it looks before the app is there.
 
         Unknown ``/api/*`` paths are exempt: they keep their real 404 (a JSON error) instead of
         being swallowed into the SPA shell, so a mistyped/removed endpoint surfaces as an error
@@ -167,22 +175,34 @@ if (_WEB_DIST / "index.html").exists():
 
         @staticmethod
         async def _shell(path, scope):
-            # a satellite's or an operator's deep link gets that entity's own head (one cached
-            # read, off the event loop); every other path, and any lookup the database cannot
-            # answer, gets its route's head
+            query = scope.get("query_string", b"").decode("latin-1")
+            asked = scope["raw_path"].decode("latin-1")
+            if [unquote(part) for part in asked.removesuffix("/").split("/")] != (
+                    f"/{path}".rstrip("/").split("/")):
+                # //operators/1, say, or /index.html: StaticFiles finds a page there, and the app
+                # would not. ``path`` has no slash at its start, so this stays on the site.
+                tidy = quote("/" + path, safe=seo.PATH_SAFE + "/")
+                return RedirectResponse(tidy + (f"?{query}" if query else ""), status_code=308)
+            # the deep link of a satellite, an operator, a maker or a bus gets that entity's own
+            # head (one cached read, off the event loop); every other path, and any lookup the
+            # database cannot answer, gets its route's head
             m = seo.match(_ROUTES, "/" + path)
             entity = None
             if m is not None:
                 entity = await run_in_threadpool(
-                    entity_head.lookup, m.route.pattern, m.params, _ROUTES.origin,
-                    _ROUTES.site_name,
+                    entity_head.lookup, m.route.pattern, entity_head.named(m, query),
+                    _ROUTES.origin, _ROUTES.site_name,
                 )
-            query = scope.get("query_string", b"")
             if isinstance(entity, seo.Moved):
                 # a satellite merged into another: its old URL keeps its standing on the survivor
-                qs = query.decode("latin-1") if isinstance(query, bytes) else query
-                return RedirectResponse(entity.path + (f"?{qs}" if qs else ""), status_code=301)
+                return RedirectResponse(entity.path + (f"?{query}" if query else ""), status_code=301)
             body, status = seo.render_head(_SHELL, "/" + path, query, _ROUTES, entity)
+            if m is None:
+                # the page that says there is nothing here names the address as the browser has it
+                name = asked
+            else:
+                name = entity.name if isinstance(entity, seo.EntityHead) else None
+            body = first_paint.add(body, m, query, name, found=entity is not seo.NOT_FOUND)
             # never heuristically cached: a deploy renames the hashed assets the shell loads
             return HTMLResponse(body, status_code=status, headers={"cache-control": "no-cache"})
 
