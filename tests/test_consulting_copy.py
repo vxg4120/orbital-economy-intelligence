@@ -1065,6 +1065,7 @@ CHATGPT_GUIDE_SOURCES = (
     "https://help.shopify.com/en/manual/online-sales-channels/agentic-storefronts/chatgpt",
     "https://help.shopify.com/en/manual/shopify-catalog/requirements",
     "https://help.shopify.com/en/manual/online-sales-channels/agentic-storefronts/products",
+    "https://changelog.shopify.com/posts/manage-whether-ai-agents-can-buy-your-products-for-shoppers-through-chatgpt",
     "https://help.shopify.com/en/manual/promoting-marketing/seo/editing-robots-txt",
     "https://help.shopify.com/en/manual/promoting-marketing/seo/find-site-map",
     "https://www.bing.com/webmasters/help/add-and-verify-site-12184f8b",
@@ -1303,7 +1304,8 @@ def test_chatgpt_guide_is_linked_from_the_homepage_and_sitemap():
     card = home[start:home.index("</section>", start)]
     assert f'href="{CHATGPT_GUIDE_PATH}"' in card
     sitemap = (LANDING / "sitemap.xml").read_text(encoding="utf-8")
-    assert (f"<loc>https://vibcreates.com{CHATGPT_GUIDE_PATH}</loc><lastmod>2026-12-22</lastmod>") in sitemap
+    changed = _ld(CHATGPT_GUIDE.read_text(encoding="utf-8"))["dateModified"]
+    assert f"<loc>https://vibcreates.com{CHATGPT_GUIDE_PATH}</loc><lastmod>{changed}</lastmod>" in sitemap
 
 
 def test_chatgpt_guide_is_linked_from_the_snapshot_page():
